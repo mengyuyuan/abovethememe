@@ -79,6 +79,21 @@ public final class Photos {
         var d=p.getPersistentData();
         return p.level().dimension()==STUDIO && d.hasUUID(IN)?album.get(d.getUUID(IN)):null;
     }
+    // The coordinates of a print can be reused. A reset begins a new scene even
+    // when its photograph, visitors and location are unchanged.
+    static String page(Photo f) {
+        return f==null?"":f.id+"/"+f.data.getLong("Reset");
+    }
+    public static String pageAt(BlockPos pos) {
+        if (current!=null) for (Photo f:current.album.active.values())
+            if (!f.writing && !f.loaded.isEmpty() && f.contains(pos)) return page(f);
+        return "";
+    }
+    public static String pageOf(ServerPlayer visitor) {
+        if (visitor==null || current==null || visitor.level().dimension()!=STUDIO) return "";
+        var data=visitor.getPersistentData();
+        return data.hasUUID(IN)?page(current.album.active.get(data.getUUID(IN))):"";
+    }
     public static boolean inPrint(ServerPlayer p,UUID id) {
         var d=p.getPersistentData();
         return p.level().dimension()==STUDIO && d.hasUUID(IN) && id.equals(d.getUUID(IN));
@@ -587,6 +602,7 @@ public final class Photos {
 
     void reset(Photo f) {
         Scene.reset(f,studio());
+        com.abovethememe.core.authorbrush.RealityLogLedger.resetPhoto(Photos.page(f));
         f.data.putLong("Reset",f.data.getLong("Reset")+1);
         for (ServerPlayer p:studio().players()) if (inside(p)==f) {
             afterReset(p,f);

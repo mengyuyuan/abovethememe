@@ -40,6 +40,9 @@ class InkLayoutTest {
     @Test void revisingTheResultDoesNotRepeatThePreviousInjuryOrHostility() {
         assertEquals("小满死于末者的箭。",TraceStory.tell(trace("DEATH","末者","小满","arrow",0)));
         assertEquals("小满的伤口已然愈合。",TraceStory.tell(trace("DAMAGE","末者","小满","healed",0)));
+        assertEquals("小满恢复了 2.5 点生命。",TraceStory.tell(trace("DAMAGE","末者","小满","healed",25)));
+        assertEquals("这一箭擦过小满，敲响了钟。",TraceStory.tell(trace("DAMAGE","末者","小满","ink_bell",0)));
+        assertEquals("小满从高处坠下，所幸落脚处还有一格水。",TraceStory.tell(trace("DAMAGE","","小满","ink_water",0)));
         assertEquals("小满躲过一劫，毫发无伤。",TraceStory.tell(trace("DAMAGE","末者","小满","arrow",0)));
         assertEquals("小满被末者的箭击中，损失了 2.5 点生命。",TraceStory.tell(trace("DAMAGE","末者","小满","arrow",25)));
         assertEquals("狼放弃了对小满的追赶。",TraceStory.tell(trace("TARGET","狼","小满","clear",0)));

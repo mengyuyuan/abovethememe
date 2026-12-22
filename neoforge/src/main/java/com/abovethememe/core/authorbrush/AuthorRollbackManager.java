@@ -37,7 +37,6 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.util.FakePlayer;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
-import net.neoforged.neoforge.event.level.ExplosionEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.bus.api.EventPriority;
@@ -69,7 +68,6 @@ public final class AuthorRollbackManager {
     public static final int MAX_BLOCK_HISTORY = 32768;
     public static final int MAX_DEATH_HISTORY = 64;
     private static final int MAX_BATCH_HISTORY = 6;
-    private static final int MAX_EXPLOSION_CAPTURE = 512;
 
     public record BlockBatchRecord(
             String dimId,
@@ -90,6 +88,7 @@ public final class AuthorRollbackManager {
     ) {}
 
     public static final class EntityDeathRecord {
+        UUID inkDeath;
         public final int eventId;
         public final String dimId;
         public final String entityTypeId;
@@ -228,41 +227,21 @@ public final class AuthorRollbackManager {
         }
     }
 
-    @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onExplosionDetonate(ExplosionEvent.Detonate event) {
-        if (SUPPRESS_HISTORY.get() || !(event.getLevel() instanceof ServerLevel sl) || sl.isClientSide) {
-            return;
+    /** Keep the old shortcuts, but refer to the very same confirmed holes as X.
+     * A second pre-blast copy would resurrect inventory and overwrite later work. */
+    static void confirmedExplosion(ServerLevel sl,RealityLogEntry event,net.minecraft.nbt.ListTag cells) {
+        if (SUPPRESS_HISTORY.get() || cells.isEmpty()) return;
+        int group=NEXT_EVENT_ID.getAndIncrement();
+        for (int i=0;i<cells.size();i++) {
+            var row=cells.getCompound(i);
+            var original=row.getCompound("state").copy();
+            original.putInt("inkBlast",event.id());
+            pushBlockRecord(new BlockChangeRecord(event.dimensionId(),BlastHistory.pos(row),original,
+                    null,sl.getGameTime(),"explosion",group));
         }
-        List<BlockPos> affected = event.getAffectedBlocks();
-        if (affected.isEmpty()) {
-            return;
-        }
-        int groupId = NEXT_EVENT_ID.getAndIncrement();
-        long tick = sl.getGameTime();
-        String dim = sl.dimension().location().toString();
-        int captured = 0;
-        for (BlockPos bp : affected) {
-            if (captured >= MAX_EXPLOSION_CAPTURE) {
-                break;
-            }
-            BlockState oldState = sl.getBlockState(bp);
-            if (oldState.isAir()) {
-                continue;
-            }
-            BlockEntity be = sl.getBlockEntity(bp);
-            CompoundTag beTag = be != null ? Port.saveWithFullMetadata(be) : null;
-            pushBlockRecord(new BlockChangeRecord(dim, bp.immutable(), NbtUtils.writeBlockState(oldState),
-                    beTag, tick, "explosion", groupId));
-            captured++;
-        }
-        if (captured >= 4) {
-            Vec3 center = event.getExplosion().center();
-            notifyBrushHoldersClickable(sl, center,
-                    "✦ [实录捕捉] 爆炸改写了 " + captured + " 个方块 ",
-                    "[■ 浓墨涂黑并复原]",
-                    "点击直接抹除此次爆炸痕迹并恢复原地形",
-                    groupId);
-        }
+        if (cells.size()>=4) notifyBrushHoldersClickable(sl,Vec3.atCenterOf(event.originPos()),
+                "✦ [实录捕捉] 爆炸改写了 "+cells.size()+" 个方块 ","[■ 浓墨涂黑并复原]",
+                "只补上这一场爆炸仍敞开的缺口",group);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -275,8 +254,8 @@ public final class AuthorRollbackManager {
         if (oldState.isAir()) {
             return;
         }
-        BlockEntity be = sl.getBlockEntity(bp);
-        CompoundTag beTag = be != null ? Port.saveWithFullMetadata(be) : null;
+        // The contents may already have been picked up, including boxed items.
+        CompoundTag beTag=null;
         BlockChangeRecord cell=new BlockChangeRecord(
                 sl.dimension().location().toString(),
                 bp.immutable(),
@@ -328,16 +307,7 @@ public final class AuthorRollbackManager {
         if (victim instanceof ServerPlayer sp) {
             playerUuid = sp.getUUID();
         } else {
-            snap = new CompoundTag();
-            try {
-                victim.saveWithoutId(snap);
-            } catch (Throwable ignored) {
-                snap = new CompoundTag();
-            }
-            snap.remove("UUID");
-            snap.remove("HurtTime");
-            snap.remove("DeathTime");
-            snap.putFloat("Health", Math.max(1.0f, victim.getMaxHealth()));
+            snap = LifeHistory.snapshot(victim);
         }
         String cause = event.getSource().getLocalizedDeathMessage(victim).getString();
         EntityDeathRecord rec = new EntityDeathRecord(
@@ -345,6 +315,7 @@ public final class AuthorRollbackManager {
                 victim.position(), snap, playerUuid, cause, sl.getGameTime()
         );
         rec.formerId=victim.getUUID();
+        rec.inkDeath=LifeHistory.ticket(victim);
         synchronized (DEATH_HISTORY) {
             while (DEATH_HISTORY.size() >= MAX_DEATH_HISTORY) {
                 DEATH_HISTORY.removeFirst();
@@ -526,10 +497,17 @@ public final class AuthorRollbackManager {
         }
 
         var blockLookup = level.holderLookup(Registries.BLOCK);
+        var byBlast=new java.util.LinkedHashMap<Integer,java.util.Set<BlockPos>>();
+        int[] countBlocks={0};
         withSuppressedHistory(() -> {
             for (var entry : restoreTargets.entrySet()) {
                 BlockChangeRecord rec = entry.getValue();
                 if (!level.isLoaded(rec.pos())) {
+                    continue;
+                }
+                if (rec.oldStateTag().contains("inkBlast")) {
+                    int id=rec.oldStateTag().getInt("inkBlast");
+                    byBlast.computeIfAbsent(id,ignored->new java.util.LinkedHashSet<>()).add(rec.pos());
                     continue;
                 }
                 BlockState state = NbtUtils.readBlockState(blockLookup, rec.oldStateTag());
@@ -537,7 +515,8 @@ public final class AuthorRollbackManager {
                 if (existingBe != null) {
                     Clearable.tryClear(existingBe);
                 }
-                level.setBlock(rec.pos(), state, 2 | 16);
+                if (!level.setBlock(rec.pos(),state,2 | 16)) continue;
+                countBlocks[0]++;
                 if (inkSites.size() < AuthorInk.MAX_SITES) inkSites.add(rec.pos().immutable());
                 if (rec.oldBeTag() != null) {
                     BlockEntity be = BlockEntity.loadStatic(rec.pos(), state, rec.oldBeTag(), com.abovethememe.port.Port.registries());
@@ -548,8 +527,13 @@ public final class AuthorRollbackManager {
                     }
                 }
             }
+            byBlast.forEach((id,sites)->{
+                var event=RealityLogLedger.findById(id);
+                if (event==null || event.locked() || event.redacted() || !event.dimensionId().equals(dim)) return;
+                countBlocks[0]+=BlastHistory.repairOnly(level,actor,event,sites,inkSites);
+            });
         });
-        int restoredBlocks = restoreTargets.size();
+        int restoredBlocks=countBlocks[0];
 
         int revivedEntities = 0;
         synchronized (DEATH_HISTORY) {
@@ -562,6 +546,7 @@ public final class AuthorRollbackManager {
                     if (deadP != null && deadP.isDeadOrDying()) {
                         if (RealityLogRewriter.tryRewritePlayerDeathAndRevive(actor, deadP)) {
                             rec.redacted = true;
+                            LifeHistory.redeemed(rec.formerId,rec.inkDeath);
                             revivedEntities++;
                         }
                     } else if (deadP != null) {
@@ -582,11 +567,13 @@ public final class AuthorRollbackManager {
                             deadP.addEffect(new net.minecraft.world.effect.MobEffectInstance(
                                     net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE, 80, 3, false, false));
                             rec.redacted = true;
+                            LifeHistory.redeemed(rec.formerId,rec.inkDeath);
                             revivedEntities++;
                         }
                     }
                 } else if (reviveRecordedEntity(level, rec)) {
                     rec.redacted = true;
+                    LifeHistory.redeemed(rec.formerId,rec.inkDeath);
                     revivedEntities++;
                 }
             }
@@ -629,6 +616,7 @@ public final class AuthorRollbackManager {
                 if (deadP != null && deadP.isDeadOrDying()) {
                     if (RealityLogRewriter.tryRewritePlayerDeathAndRevive(actor, deadP)) {
                         matchedDeath.redacted = true;
+                        LifeHistory.redeemed(matchedDeath.formerId,matchedDeath.inkDeath);
                         return true;
                     }
                 } else if (deadP != null) {
@@ -650,6 +638,7 @@ public final class AuthorRollbackManager {
                             net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE, 80, 3, false, false));
                     deadP.setHealth(deadP.getMaxHealth());
                     matchedDeath.redacted = true;
+                    LifeHistory.redeemed(matchedDeath.formerId,matchedDeath.inkDeath);
                     notifyConceptToolHolders(actor.getServer(), actor,
                             Component.literal("████ [涂黑修订] 「" + matchedDeath.cause + "」已被执笔人抹除，现实回溯！")
                                     .withStyle(ChatFormatting.RED));
@@ -663,6 +652,7 @@ public final class AuthorRollbackManager {
             neutralizeHazardsAround(targetLevel, BlockPos.containing(matchedDeath.pos));
             if (reviveRecordedEntity(targetLevel, matchedDeath)) {
                 matchedDeath.redacted = true;
+                LifeHistory.redeemed(matchedDeath.formerId,matchedDeath.inkDeath);
                 notifyConceptToolHolders(actor.getServer(), actor,
                         Component.literal("████ [涂黑修订] 「" + matchedDeath.displayName + "」之死已被朱笔否定，原地重返现实！")
                                 .withStyle(ChatFormatting.RED));
@@ -686,35 +676,14 @@ public final class AuthorRollbackManager {
                 }
             }
             if (!batch.isEmpty()) {
-                if (!RealityLogRewriter.consumeTension(actor, 16)) {
-                    return false;
-                }
-                synchronized (q) {
-                    q.removeIf(rec -> rec.eventGroupId() == eventId);
-                }
-                var lookup = sl.holderLookup(Registries.BLOCK);
-                withSuppressedHistory(() -> {
-                    for (BlockChangeRecord rec : batch) {
-                        if (!sl.isLoaded(rec.pos())) {
-                            continue;
-                        }
-                        BlockState st = NbtUtils.readBlockState(lookup, rec.oldStateTag());
-                        BlockEntity existingBe = sl.getBlockEntity(rec.pos());
-                        if (existingBe != null) {
-                            Clearable.tryClear(existingBe);
-                        }
-                        sl.setBlock(rec.pos(), st, 3);
-                        if (rec.oldBeTag() != null) {
-                            BlockEntity be = BlockEntity.loadStatic(rec.pos(), st, rec.oldBeTag(), com.abovethememe.port.Port.registries());
-                            if (be != null) {
-                                sl.setBlockEntity(be);
-                                be.setChanged();
-                                sl.sendBlockUpdated(rec.pos(), st, st, 3);
-                            }
-                        }
-                    }
-                });
-                restored += batch.size();
+                var blast=RealityLogLedger.findById(batch.get(0).oldStateTag().getInt("inkBlast"));
+                if (blast==null || blast.locked() || blast.redacted() || !blast.dimensionId().equals(dim)
+                        || !RealityLogRewriter.canSpendTension(actor)) return false;
+                int n=BlastHistory.repair(sl,actor,blast,0,null);
+                if (n<=0) return false;
+                RealityLogRewriter.consumeTension(actor,16);
+                synchronized (q) { q.removeIf(rec->rec.eventGroupId()==eventId); }
+                restored+=n;
             }
         }
         if (restored > 0) {

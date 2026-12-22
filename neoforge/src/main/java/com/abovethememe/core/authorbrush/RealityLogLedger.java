@@ -34,7 +34,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
@@ -68,7 +67,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class RealityLogLedger {
 
     public static final int MAX_ENTRIES = 120;
-    public static final int MAX_EXPLOSION_BLOCKS = 256;
+    public static final int MAX_EXPLOSION_BLOCKS = 512;
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
 
     private static final Deque<RealityLogEntry> ENTRIES = new ArrayDeque<>();
@@ -96,6 +95,7 @@ public final class RealityLogLedger {
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
         clear();
+        NEXT_ID.set(InkArchive.attach(event.getServer()));
         ExternalRealityLogWatcher.markDirty();
     }
 
@@ -104,7 +104,14 @@ public final class RealityLogLedger {
         clear();
     }
 
+    public static synchronized void resetPhoto(String page) {
+        if (page.isEmpty()) return;
+        ENTRIES.removeIf(e->page.equals(e.meta().getString("inkPrint")));
+        InkArchive.forgetPrint(page);
+    }
+
     public static synchronized void clear() {
+        InkArchive.detach();
         ENTRIES.clear();
         NEXT_ID.set(1);
         TARGET_DEDUP_MS.clear();
@@ -134,9 +141,13 @@ public final class RealityLogLedger {
     }
 
     public static synchronized List<RealityLogEntry.ClientView> getClientViews() {
+        return getClientViews(null);
+    }
+
+    public static synchronized List<RealityLogEntry.ClientView> getClientViews(@Nullable ServerPlayer viewer) {
         List<RealityLogEntry.ClientView> list = new ArrayList<>(ENTRIES.size());
         for (RealityLogEntry e : ENTRIES) {
-            list.add(e.toClientView());
+            if (InkArchive.visible(viewer,e)) list.add(e.toClientView());
         }
         return list;
     }
@@ -163,7 +174,7 @@ public final class RealityLogLedger {
                 return e;
             }
         }
-        return null;
+        return InkArchive.find(id);
     }
 
     public static synchronized RealityLogEntry appendEntry(
@@ -176,10 +187,7 @@ public final class RealityLogLedger {
             CompoundTag meta
     ) {
         while (ENTRIES.size() >= MAX_ENTRIES) {
-            RealityLogEntry removed = ENTRIES.pollFirst();
-            if (removed != null && !removed.meta().isEmpty()) {
-                removed.meta().remove("explosionBlocks");
-            }
+            ENTRIES.pollFirst();
         }
         RealityLogEntry entry = new RealityLogEntry(
                 NEXT_ID.getAndIncrement(),
@@ -194,6 +202,7 @@ public final class RealityLogLedger {
                 meta
         );
         ENTRIES.addLast(entry);
+        InkArchive.record(entry);
         AboveTheMemeMod.LOGGER.info("[RealityLog] {}", entry.formattedLine());
         ExternalRealityLogWatcher.markDirty();
         return entry;
@@ -326,6 +335,8 @@ public final class RealityLogLedger {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onEntityJoinLevel(EntityJoinLevelEvent event) {
+        if (event.getLevel() instanceof ServerLevel && !event.loadedFromDisk() && !event.isCanceled()
+                && event.getEntity() instanceof net.minecraft.world.entity.projectile.Projectile shot) LiveScene.launch(shot);
         if (SUPPRESS_RECORDING.get() || event.getLevel().isClientSide || event.loadedFromDisk() || event.isCanceled()) {
             return;
         }
@@ -391,64 +402,37 @@ public final class RealityLogLedger {
         );
     }
 
+    public static void wound(ServerLevel sl,LivingEntity victim,DamageSource src,float before,float absorbed) {
+        if (SUPPRESS_RECORDING.get() || !sl.getServer().isSameThread()) return;
+        float dmg=before-Math.max(0,victim.getHealth());
+        if (!(dmg>0) || !Float.isFinite(dmg)) return;
+        Entity attacker=src.getEntity();
+        if (!(victim instanceof Player) && dmg<4 && !CATALOGED_ENTITIES.contains(victim.getUUID())
+                && !(src.getDirectEntity() instanceof net.minecraft.world.entity.projectile.Projectile)
+                && BlastHistory.cause(src)==null && attacker==null && !victim.hasCustomName()
+                && victim.getHealth()>0 && !src.getMsgId().equals("fall")) return;
+        var meta=new CompoundTag();
+        BrushTraces.describe(meta,attacker,victim,BrushTraces.cause(src));
+        LifeHistory.origin(meta,victim,src,false);
+        meta.putFloat("damageAmount",dmg);
+        meta.putFloat("originalDamage",dmg);
+        meta.putFloat("absorbed",absorbed);
+        meta.putFloat("prevHp",before);
+        meta.putLong("createdMs",System.currentTimeMillis());
+        List<UUID> ids=new ArrayList<>();
+        ids.add(victim.getUUID());
+        if (attacker!=null) ids.add(attacker.getUUID());
+        String text=String.format(Locale.ROOT,"%s dealt %.1f dmg to %s (hp=%.1f)",
+                attacker!=null?attacker.getName().getString():src.getMsgId(),dmg,victim.getName().getString(),victim.getHealth());
+        var injury=appendEntry(RealityLogEntry.Category.DAMAGE,text,false,sl.dimension().location().toString(),
+                victim.blockPosition(),ids,meta);
+        LifeHistory.measured(victim,src,injury);
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onLivingDamage(LivingDamageEvent.Pre event) {
-        if (SUPPRESS_RECORDING.get() || Port.canceledDamage(event) || event.getEntity().level().isClientSide
-                || !(event.getEntity().level() instanceof ServerLevel sl)) {
-            return;
-        }
-        LivingEntity victim = event.getEntity();
-        float dmg = event.getNewDamage();
-        if (!(victim instanceof Player) && dmg < 4.0f && !CATALOGED_ENTITIES.contains(victim.getUUID())) {
-            return;
-        }
-        DamageSource src = event.getSource();
-        Entity attacker = src.getEntity();
-        String detail = BrushTraces.cause(src);
-        String attackerName = attacker != null ? attacker.getName().getString() : src.getMsgId();
-        float afterHp = Math.max(0.0f, victim.getHealth() - dmg);
-
-        synchronized (RealityLogLedger.class) {
-            RealityLogEntry tail = ENTRIES.peekLast();
-            if (tail != null && tail.category() == RealityLogEntry.Category.DAMAGE && !tail.redacted()
-                    && !tail.meta().contains("inkHealed")
-                    && !tail.entityUuids().isEmpty() && tail.entityUuids().get(0).equals(victim.getUUID())
-                    && tail.meta().getString("inkSubject").equals(BrushTraces.name(attacker))
-                    && tail.meta().getString("inkDetail").equals(detail)
-                    && tail.dimensionId().equals(sl.dimension().location().toString())
-                    && tail.originPos().distSqr(victim.blockPosition()) <= 4
-                    && (System.currentTimeMillis() - tail.meta().getLong("createdMs")) <= 1000L) {
-                float totalDmg = tail.meta().getFloat("damageAmount") + dmg;
-                tail.meta().putFloat("damageAmount", totalDmg);
-                tail.setText(String.format(Locale.ROOT, "%s dealt %.1f dmg to %s (hp=%.1f)",
-                        attackerName, totalDmg, victim.getName().getString(), afterHp));
-                tail.setTimestamp(nowTimestamp());
-                ExternalRealityLogWatcher.markDirty();
-                return;
-            }
-        }
-
-        CompoundTag meta = new CompoundTag();
-        BrushTraces.describe(meta, attacker, victim, detail);
-        meta.putFloat("damageAmount", dmg);
-        meta.putFloat("prevHp", victim.getHealth());
-        meta.putLong("createdMs", System.currentTimeMillis());
-        List<UUID> uuids = new ArrayList<>();
-        uuids.add(victim.getUUID());
-        if (attacker != null) {
-            uuids.add(attacker.getUUID());
-        }
-        String text = String.format(Locale.ROOT, "%s dealt %.1f dmg to %s (hp=%.1f)",
-                attackerName, dmg, victim.getName().getString(), afterHp);
-        appendEntry(
-                RealityLogEntry.Category.DAMAGE,
-                text,
-                false,
-                sl.dimension().location().toString(),
-                victim.blockPosition(),
-                uuids,
-                meta
-        );
+    public static void onInkImpact(net.neoforged.neoforge.event.entity.ProjectileImpactEvent event) {
+        if (event.getProjectile().level() instanceof ServerLevel sl && !event.isCanceled())
+            LiveScene.collision(sl,event.getProjectile(),event.getRayTraceResult());
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -465,6 +449,7 @@ public final class RealityLogLedger {
         meta.putBoolean("isPlayer", victim instanceof Player);
         meta.putFloat("maxHp", victim.getMaxHealth());
         meta.putLong("deathTick",sl.getGameTime());
+        LifeHistory.origin(meta,victim,event.getSource(),true);
         if (victim instanceof net.minecraft.server.level.ServerPlayer observer) {
             String line=event.getSource().getLocalizedDeathMessage(observer).getString();
             com.abovethememe.yulong.FieldLog.incident(observer,"overview",
@@ -474,7 +459,7 @@ public final class RealityLogLedger {
         BrushTraces.describe(meta, event.getSource().getEntity(), victim, BrushTraces.cause(event.getSource()));
         String text = String.format(Locale.ROOT, "%s died by %s at (%d,%d,%d)",
                 victim.getName().getString(), cause, bp.getX(), bp.getY(), bp.getZ());
-        appendEntry(
+        var death=appendEntry(
                 RealityLogEntry.Category.DEATH,
                 text,
                 false,
@@ -483,6 +468,7 @@ public final class RealityLogLedger {
                 List.of(victim.getUUID()),
                 meta
         );
+        LifeHistory.fell(victim,death);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -612,19 +598,15 @@ public final class RealityLogLedger {
         }
         Explosion exp = event.getExplosion();
         List<BlockPos> rawBlocks = event.getAffectedBlocks();
-        if (rawBlocks.isEmpty()) {
-            return;
-        }
+        if (rawBlocks==null) rawBlocks=List.of();
         List<BlockPos> snapshotCandidates = new ArrayList<>();
         for (BlockPos bp : rawBlocks) {
             if (!sl.getBlockState(bp).isAir()) {
                 snapshotCandidates.add(bp.immutable());
             }
         }
-        if (snapshotCandidates.isEmpty()) {
-            return;
-        }
-        // Prioritize containers / block entities first so chests aren't dropped if > 256 blocks
+
+        // Prioritize containers / block entities first so chests aren't dropped if over the snapshot budget
         snapshotCandidates.sort(Comparator.comparingInt(bp -> {
             BlockEntity be = sl.getBlockEntity(bp);
             return be != null ? 0 : 1;
@@ -639,10 +621,7 @@ public final class RealityLogLedger {
             bt.putInt("y", bp.getY());
             bt.putInt("z", bp.getZ());
             bt.put("state", NbtUtils.writeBlockState(st));
-            BlockEntity be = sl.getBlockEntity(bp);
-            if (be != null) {
-                bt.put("be", Port.saveWithFullMetadata(be));
-            }
+            // Rebuild the shell only. Drops and inventory transfers remain real.
             snapList.add(bt);
         }
 
@@ -653,16 +632,19 @@ public final class RealityLogLedger {
         var direct = exp.getDirectSourceEntity();
         var owner = exp.getIndirectSourceEntity();
         String material = "";
-        var first = sl.getBlockState(snapshotCandidates.get(0)).getBlock();
-        if (snapshotCandidates.stream().allMatch(bp -> sl.getBlockState(bp).is(first)))
-            material = first.getDescriptionId();
+        if (!snapshotCandidates.isEmpty()) {
+            var first = sl.getBlockState(snapshotCandidates.get(0)).getBlock();
+            if (snapshotCandidates.stream().allMatch(bp -> sl.getBlockState(bp).is(first)))
+                material = first.getDescriptionId();
+        }
+        BlastHistory.begin(((com.abovethememe.mixin.BlastSourceAccess)(Object)exp).above$blastCause(),direct,meta);
         BrushTraces.describe(meta, owner != direct ? owner : null, direct, material);
         meta.put("explosionBlocks", snapList);
         meta.putInt("blockCount", snapshotCandidates.size());
         List<UUID> uuids = srcEnt != null ? List.of(srcEnt.getUUID()) : List.of();
         String text = String.format(Locale.ROOT, "%s destroyed %d blocks at (%d,%d,%d)",
                 srcName, snapshotCandidates.size(), center.getX(), center.getY(), center.getZ());
-        appendEntry(
+        var blast=appendEntry(
                 RealityLogEntry.Category.EXPLOSION,
                 text,
                 false,
@@ -671,5 +653,7 @@ public final class RealityLogLedger {
                 uuids,
                 meta
         );
+        BlastDrops.watch(exp,blast);
+        BlastHistory.queue(sl,blast);
     }
 }

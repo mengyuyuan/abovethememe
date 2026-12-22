@@ -33,6 +33,78 @@ public final class InkSentence {
     }
 
     /** Short inscriptions used on the old marks and when pointing straight at a subject. */
+    // Parse only complete clauses. A valid first half cannot consume an unknown second half.
+    private static final Pattern GAPS=Pattern.compile("^(?:那面墙|墙|东墙|这面墙|房子)?(?:只塌|只剩|只留|只炸掉|只炸毁)了?\\s*([0-9]{1,4}|[零一二两三四五六七八九]?十[一二三四五六七八九]?|[零一二两三四五六七八九])\\s*格$");
+    private static final Pattern SURVIVORS=Pattern.compile("^(铁傀儡及时赶到,)?(?:这)?([1-9][0-9]{0,3}|[一二两三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])(?:人|名村民|位村民|位)都活了下来$");
+    private static int numeral(String value) {
+        if (Character.isDigit(value.charAt(0))) return Integer.parseInt(value);
+        String digits="零一二三四五六七八九";
+        String n=value.replace('两','二');
+        int ten=n.indexOf('十');
+        if (ten<0) return digits.indexOf(n);
+        return (ten==0?10:10*digits.indexOf(n.charAt(0)))+(ten==n.length()-1?0:digits.indexOf(n.charAt(ten+1)));
+    }
+
+    /** Translations shared by the paper, speech-like input and server preview. Names
+     * are matched to the already selected subject, never used for a fuzzy world search. */
+    public static String meaning(String subject,String raw,String who) {
+        String t=normal(raw);
+        if (t.contains("=") || t.contains("；") || t.contains(";")) return t;
+        if (subject.equals("EXPLOSION")) {
+            var holes=GAPS.matcher(t);
+            if (holes.matches()) return "保留="+numeral(holes.group(1));
+            return switch(t) {
+                case "下一声爆炸,会把这条街修好","下一声爆炸会把这条街修好","下一次爆炸会修好这条街" -> "下次爆炸修街";
+                case "只修墙","只补墙","把墙补好","墙没有倒","墙没塌" -> "只补缺口";
+                case "只救人","他们都活了下来" -> "只救回遇难者";
+                case "墙没有倒,人也活了下来","墙没倒,人也没事","修墙救人" -> "修墙并救人";
+                case "苦力怕只打了个喷嚏","它只是打了个喷嚏" -> "它只打了个喷嚏";
+                default -> t;
+            };
+        }
+        if (subject.equals("DAMAGE") || subject.equals("TARGET")) {
+            String clause=t.replaceFirst("^(?:那|这)(?:一)?(?:支)?箭","");
+            if (!who.isBlank() && clause.startsWith("擦过"+who)) clause="擦过"+clause.substring(2+who.length());
+            return switch(clause) {
+                case "擦过","擦身而过","没有射中","射偏了" -> "擦过";
+                case "擦过,敲响了钟","擦过,敲响了那口钟","擦身而过,敲响了钟","敲响了钟","射向了钟","射中了钟" -> "敲响钟";
+                case "治好了他的伤","治好了她的伤","治好了它的伤","治好了我","反而治好了伤" -> "治疗=10000";
+                case "只受了一半的伤","伤害减半" -> "减半";
+                case "井底还有一格水","所幸井底还有一格水","他掉进了井里,所幸井底还有一格水","落在了水里" -> "井底多了一格水";
+                default -> t;
+            };
+        }
+        if (subject.equals("STORY")) {
+            return switch(t) {
+                case "村民原谅了我","他原谅了我","原谅他","原谅我","原谅了这一次" -> "原谅这一次";
+                default -> t;
+            };
+        }
+        if (subject.equals("DEATH")) {
+            var survivors=SURVIVORS.matcher(t);
+            if (survivors.matches()) return (survivors.group(1)==null?"合救村民=":"铁傀儡及时赶到=")+numeral(survivors.group(2));
+            String clause=!who.isBlank() && t.startsWith(who)?t.substring(who.length()):t;
+            return switch(clause) {
+                case "活了下来","躲过了这一劫","没有死","踉跄着走完了最后两步","踉跄着走完了回家的最后两步","走完了回家的最后两步" -> "躲过了";
+                case "在原地长出一棵树","这里长出了一棵树" -> "原地长出一棵树";
+                case "每逢天亮,这里就开一朵花","此后每逢天亮,这里就开一朵花","每天清晨,这里都会开一朵花" -> "每天清晨开一朵花";
+                case "回到了现场" -> "回到现场";
+                default -> t;
+            };
+        }
+        if (subject.equals("此刻")) return switch(t) {
+            case "这支箭折返","原路返回","回到发射者" -> "折返";
+            case "敲响钟","转向那口钟","飞向钟","射向钟","这一箭敲响了钟" -> "转向钟";
+            case "只打了个喷嚏","苦力怕打了个喷嚏","苦力怕只打了个喷嚏" -> "打了个喷嚏";
+            case "引信熄灭","掐灭引信" -> "熄灭";
+            case "变成烟花","绽成烟花" -> "绽成焰火";
+            case "放弃追赶","放弃追逐","停止追逐" -> "追逐=无";
+            case "轻轻落地","平安落地" -> "轻轻落下";
+            default -> t;
+        };
+        return t;
+    }
+
     public static String phrase(String subject,String raw,int count,int saved) {
         String text=raw.strip();
         if (text.contains("=") || text.contains("：")) return text;

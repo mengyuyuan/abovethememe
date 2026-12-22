@@ -70,6 +70,7 @@ public class RealityLogEntry {
 
     public void setTimestamp(String timestamp) {
         this.timestamp = timestamp;
+        InkArchive.changed(this);
     }
 
     public String text() {
@@ -78,7 +79,10 @@ public class RealityLogEntry {
 
     public void setText(String text) {
         this.text = text;
+        InkArchive.changed(this);
     }
+
+    boolean rawLock() { return locked; }
 
     public boolean locked() {
         // Completion is historical. Editability follows the current world policy.
@@ -91,6 +95,7 @@ public class RealityLogEntry {
 
     public void setLocked(boolean locked) {
         this.locked = locked;
+        InkArchive.changed(this);
     }
 
     public boolean redacted() {
@@ -99,6 +104,7 @@ public class RealityLogEntry {
 
     public void setRedacted(boolean redacted) {
         this.redacted = redacted;
+        InkArchive.changed(this);
     }
 
     public String dimensionId() {

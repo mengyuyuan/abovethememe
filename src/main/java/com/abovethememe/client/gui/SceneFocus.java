@@ -32,6 +32,12 @@ record SceneFocus(String scope,String address,String expect,String title,Entity 
         var visible=WorldWriting.mark(e.id());
         return record(visible!=null?visible:new Mark(e,Minecraft.getInstance().player.blockPosition()));
     }
+    static SceneFocus ongoing(Entity e) {
+        return new SceneFocus(com.abovethememe.core.authorbrush.LiveScene.NOW,e.getUUID().toString(),"",
+                InkMoment.describe(e),e,e.blockPosition(),null);
+    }
+    String key() { return scope+"@"+address; }
+    SceneFocus expected(String stamp) { return new SceneFocus(scope,address,stamp,title,entity,place,trace); }
     static SceneFocus entity(Entity e) {
         if (e instanceof ItemEntity drop)
             return new SceneFocus(DROP,e.getUUID().toString(),BuiltInRegistries.ITEM.getKey(drop.getItem().getItem()).toString(),
@@ -56,6 +62,8 @@ record SceneFocus(String scope,String address,String expect,String title,Entity 
         var mc=Minecraft.getInstance();
         var player=mc.player;
         List<SceneFocus> pages=new ArrayList<>();
+        Entity moment=mc.screen==null?InkMoment.pick(mc):null;
+        if (moment!=null) { pages.add(ongoing(moment));InkMoment.alternatives(pages,moment); }
         if (mark!=null && !mark.entry().locked() && !mark.entry().redacted()) pages.add(record(mark));
         Vec3 eye=player.getEyePosition(),end=eye.add(player.getLookAngle().scale(SceneWriting.REACH-.6));
         var hit=mc.level.clip(new ClipContext(eye,end,ClipContext.Block.OUTLINE,player.isInWater()?ClipContext.Fluid.NONE:ClipContext.Fluid.ANY,player));
@@ -81,6 +89,8 @@ record SceneFocus(String scope,String address,String expect,String title,Entity 
         pages.add(new SceneFocus(SELF,"","",player.getName().getString(),player,null,null));
         var held=otherHand();
         if (held!=null) pages.add(held);
+        if (player.getDeltaMovement().y<-.37 && !player.onGround() && moment==null && !player.isInWater())
+            pages.add(0,ongoing(player));
         if (!WORLD.equals(pages.get(0).scope())) pages.add(world());
         return pages;
     }

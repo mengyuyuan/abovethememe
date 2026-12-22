@@ -329,7 +329,7 @@ public final class WorldCodexEngine {
             }
             case 5 -> {
                 sb.append("# 实录修订指南：把死亡行改为 survived / 存活，或直接删掉整行，落笔即回溯现实！\n");
-                var views = RealityLogLedger.getClientViews();
+                var views = RealityLogLedger.getClientViews(actor);
                 for (var v : views) {
                     sb.append(v.formattedLine()).append('\n');
                 }

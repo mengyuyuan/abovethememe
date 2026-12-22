@@ -44,7 +44,8 @@ public abstract class NativeBlockDisplayMixin {
 
     @WrapOperation(method="tickNonPassenger",at=@At(value="INVOKE",target="Lnet/minecraft/world/entity/Entity;tick()V"))
     private void abovethememe$trail(Entity entity,Operation<Void> original) {
-        FlightVisuals.tick(entity,()->original.call(entity));
+        if (!com.abovethememe.core.authorbrush.SuspendedInk.clientTick(entity))
+            FlightVisuals.tick(entity,()->original.call(entity));
     }
 
     @WrapOperation(method = "doAnimateTick", at = @At(value = "INVOKE",

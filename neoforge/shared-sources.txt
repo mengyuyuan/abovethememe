@@ -38,6 +38,7 @@ com/abovethememe/client/gui/InkArt.java
 com/abovethememe/client/gui/InkCatalog.java
 com/abovethememe/client/gui/InkContour.java
 com/abovethememe/client/gui/InkEcho.java
+com/abovethememe/client/gui/InkWitness.java
 com/abovethememe/client/gui/InkLexicon.java
 com/abovethememe/client/gui/InkNames.java
 com/abovethememe/client/gui/SceneFocus.java
@@ -46,6 +47,8 @@ com/abovethememe/client/gui/TraceStory.java
 com/abovethememe/client/gui/TraceEditor.java
 com/abovethememe/client/gui/InkHeadings.java
 com/abovethememe/client/gui/InkLayout.java
+com/abovethememe/client/gui/InkMargin.java
+com/abovethememe/client/gui/InkMoment.java
 com/abovethememe/client/gui/InkPage.java
 com/abovethememe/client/gui/LoomPatternSync.java
 com/abovethememe/client/gui/MinedEntityConfigScreen.java
@@ -111,6 +114,7 @@ com/abovethememe/core/authorbrush/FireContact.java
 com/abovethememe/core/authorbrush/InkData.java
 com/abovethememe/core/authorbrush/InkReply.java
 com/abovethememe/core/authorbrush/InkSentence.java
+com/abovethememe/core/authorbrush/InkWound.java
 com/abovethememe/core/authorbrush/MountainSite.java
 com/abovethememe/core/authorbrush/OceanPassage.java
 com/abovethememe/core/authorbrush/PrisonBounds.java
@@ -123,6 +127,18 @@ com/abovethememe/core/authorbrush/SceneMachine.java
 com/abovethememe/core/authorbrush/SceneMatter.java
 com/abovethememe/core/authorbrush/SceneObjects.java
 com/abovethememe/core/authorbrush/SceneTanks.java
+com/abovethememe/core/authorbrush/BlastHistory.java
+com/abovethememe/core/authorbrush/BlastDrops.java
+com/abovethememe/core/authorbrush/InkArchive.java
+com/abovethememe/core/authorbrush/InkGrudge.java
+com/abovethememe/core/authorbrush/InkVillage.java
+com/abovethememe/core/authorbrush/InkBells.java
+com/abovethememe/core/authorbrush/InkFuture.java
+com/abovethememe/core/authorbrush/InkRevision.java
+com/abovethememe/core/authorbrush/LifeHistory.java
+com/abovethememe/core/authorbrush/LiveScene.java
+com/abovethememe/core/authorbrush/StoryPage.java
+com/abovethememe/core/authorbrush/SuspendedInk.java
 com/abovethememe/core/authorbrush/SceneWriting.java
 com/abovethememe/core/authorbrush/StoryProof.java
 com/abovethememe/core/authorbrush/StoryScriptCompiler.java
@@ -301,6 +317,11 @@ com/abovethememe/mixin/BowReleaseMixin.java
 com/abovethememe/mixin/BrewingStandProgressMixin.java
 com/abovethememe/mixin/BrewingWaitMixin.java
 com/abovethememe/mixin/ContactMotionMixin.java
+com/abovethememe/mixin/BrushArrowMixin.java
+com/abovethememe/mixin/BrushWoundMixin.java
+com/abovethememe/mixin/BrushOfferAccess.java
+com/abovethememe/mixin/BrushGossipMixin.java
+com/abovethememe/mixin/BrushVillagerMixin.java
 com/abovethememe/mixin/CreeperMixin.java
 com/abovethememe/mixin/CurioQueriesMixin.java
 com/abovethememe/mixin/DragonArmorMixin.java

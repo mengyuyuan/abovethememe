@@ -224,7 +224,7 @@ public final class RealityLogRewriter {
             return applyEnvEdit(server, actor, clean);
         }
         RealityLogEntry entry = RealityLogLedger.findById(entryId);
-        if (entry == null || entry.redacted()) {
+        if (entry == null || entry.redacted() || !InkArchive.visible(actor,entry)) {
             return false;
         }
         if (entry.locked()) {
@@ -275,7 +275,7 @@ public final class RealityLogRewriter {
             return true;
         }
         RealityLogEntry entry = RealityLogLedger.findById(entryId);
-        if (entry == null || entry.redacted()) {
+        if (entry == null || entry.redacted() || !InkArchive.visible(actor,entry)) {
             return false;
         }
         if (entry.locked()) {
@@ -521,57 +521,30 @@ public final class RealityLogRewriter {
     }
 
     private static boolean editDamageEntry(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, String clean) {
-        if (entry.entityUuids().isEmpty()) {
-            return false;
-        }
-        LivingEntity victim = findLivingByUuids(level.getServer(), List.of(entry.entityUuids().get(0)));
-        if (victim == null) {
-            return false;
-        }
-        if (!consumeTension(actor, 15)) {
-            return false;
-        }
-        float recordedDmg = entry.meta().getFloat("damageAmount");
-        String low = clean.toLowerCase(Locale.ROOT);
-        Matcher hm = Pattern.compile("healed\\s+(\\d+(?:\\.\\d+)?)").matcher(low);
-        if (hm.find()) {
-            float h = safeParseFloat(hm.group(1), 0.0f, 0.0f, 10000.0f);
-            victim.heal(recordedDmg + h);
-            entry.meta().putFloat("damageAmount", 0.0F);
-            entry.meta().putString("inkResult", "healed");
+        Matcher amount = Pattern.compile("\\b(healed|dealt)\\s+(-?\\d+(?:\\.\\d+)?)",Pattern.CASE_INSENSITIVE).matcher(clean);
+        if (!amount.find()) return false;
+        String key = "healed".equalsIgnoreCase(amount.group(1)) ? "治疗" : "伤害";
+        String value = amount.group(2);
+        try {
+            var hit=SceneHistory.plan(level,actor,entry,java.util.Map.of(key,value));
+            if (!consumeTension(actor,15)) return false;
+            var before=entry.toClientView();
+            SceneHistory.apply(level,actor,entry,hit);
+            entry.meta().putString("inkDetail",entry.meta().getString("originalCause"));
             entry.setText(clean);
+            if (actor!=null) InkRevision.stamp(actor,entry,before,key+"="+value);
+            else { entry.meta().remove("inkWriter"); entry.meta().remove("beforeDamage"); }
             return true;
-        }
-        Matcher dm = Pattern.compile("dealt\\s+(-?\\d+(?:\\.\\d+)?)").matcher(low);
-        if (dm.find()) {
-            float newDmg = safeParseFloat(dm.group(1), recordedDmg, 0.0f, 10000.0f);
-            float delta = newDmg - recordedDmg;
-            if (delta < 0) {
-                victim.heal(-delta);
-            } else if (delta > 0) {
-                forceSetHealthOrKill(level, victim, actor, victim.getHealth() - delta);
-            }
-            entry.meta().putFloat("damageAmount", newDmg);
-            entry.meta().remove("inkResult");
-            entry.setText(clean);
-            return true;
-        }
-        return false;
+        } catch (InkSentence.Mistake unavailable) { return false; }
     }
 
     private static boolean redactDamageEntry(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry) {
-        if (entry.entityUuids().isEmpty() || !consumeTension(actor, 14)) {
-            return false;
-        }
-        LivingEntity victim = findLivingByUuids(level.getServer(), List.of(entry.entityUuids().get(0)));
-        if (victim == null) {
-            return false;
-        }
-        float recordedDmg = entry.meta().getFloat("damageAmount");
-        if (recordedDmg > 0.0f) {
-            victim.heal(recordedDmg);
-        }
-        return true;
+        try {
+            var hit=SceneHistory.plan(level,actor,entry,java.util.Map.of("伤害","0"));
+            if (hit.wound().restored()<=0 || !consumeTension(actor,14)) return false;
+            SceneHistory.apply(level,actor,entry,hit);
+            return true;
+        } catch (InkSentence.Mistake unavailable) { return false; }
     }
 
     private static boolean editDeathEntry(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, String clean) {
@@ -737,7 +710,7 @@ public final class RealityLogRewriter {
         }
         if (!restoreExplosionBlocks(level, actor, entry, keep)) return false;
         entry.setText(keep==0?"地貌已复原":"爆炸遗留 "+entry.meta().getInt("blockCount")+" 格缺口");
-        if (keep==0) entry.setRedacted(true);
+        // A repaired wall can be undone without undoing a rescued villager.
         return true;
     }
 
@@ -746,34 +719,10 @@ public final class RealityLogRewriter {
     }
 
     private static boolean restoreExplosionBlocks(ServerLevel level, @Nullable ServerPlayer actor, RealityLogEntry entry, int keep) {
-        if (!entry.meta().contains("explosionBlocks", Tag.TAG_LIST)) return false;
-        ListTag list=entry.meta().getList("explosionBlocks", Tag.TAG_COMPOUND);
-        if (keep<0 || keep>=list.size() || !consumeTension(actor, 20)) return false;
-        // Restore the rim first. Keep the still-missing states for the next edit or a final erasure.
-        var blocks=new java.util.ArrayList<CompoundTag>();
-        for (int i=0;i<list.size();i++) blocks.add(list.getCompound(i));
-        if (keep>0) blocks.sort(java.util.Comparator.comparingDouble(bt ->
-                entry.originPos().distSqr(new BlockPos(bt.getInt("x"),bt.getInt("y"),bt.getInt("z")))));
-        var holderGetter = level.holderLookup(Registries.BLOCK);
-        for (int i=keep;i<blocks.size();i++) {
-            CompoundTag bt = blocks.get(i);
-            BlockPos bp = new BlockPos(bt.getInt("x"), bt.getInt("y"), bt.getInt("z"));
-            BlockState st = NbtUtils.readBlockState(holderGetter, bt.getCompound("state"));
-            level.setBlock(bp, st, 3);
-            if (bt.contains("be", Tag.TAG_COMPOUND)) {
-                BlockEntity be = BlockEntity.loadStatic(bp, st, bt.getCompound("be"), com.abovethememe.port.Port.registries());
-                if (be != null) {
-                    level.setBlockEntity(be);
-                }
-            }
-        }
-        ListTag remaining=new ListTag();
-        for (int i=0;i<keep;i++) remaining.add(blocks.get(i));
-        entry.meta().put("explosionBlocks",remaining);
-        entry.meta().putInt("blockCount",Math.max(0,entry.meta().getInt("blockCount")-(blocks.size()-keep)));
-        BlockPos c = entry.originPos();
-        if (actor == null || !BrushTraces.held(actor))
-            level.sendParticles(ParticleTypes.SQUID_INK, c.getX() + 0.5, c.getY() + 1.0, c.getZ() + 0.5, 28, 2.0, 1.0, 2.0, 0.05);
+        if (!canSpendTension(actor)) return false;
+        int count=BlastHistory.repair(level,actor,entry,keep,null);
+        if (count==0) return false;
+        consumeTension(actor,20);
         return true;
     }
 
@@ -893,13 +842,11 @@ public final class RealityLogRewriter {
         data.markStateDirty();
 
         // Mark latest player DEATH log entry as survived
-        List<RealityLogEntry> entries = RealityLogLedger.getEntriesSnapshot();
-        for (int i = entries.size() - 1; i >= 0; i--) {
-            RealityLogEntry e = entries.get(i);
-            if (e.category() == RealityLogEntry.Category.DEATH && e.entityUuids().contains(revived.getUUID())) {
-                e.setText(revived.getName().getString() + " survived (rewritten by Author's Brush)");
-                break;
-            }
+        for (var e:InkArchive.of(revived.getUUID(),Integer.MAX_VALUE)) {
+            if (e.category()!=RealityLogEntry.Category.DEATH) continue;
+            if (!e.redacted() && !e.meta().getBoolean("superseded") && e.dimensionId().equals(destLevel.dimension().location().toString()))
+                LifeHistory.claim(server,e);
+            break;
         }
         ExternalRealityLogWatcher.markDirty();
 

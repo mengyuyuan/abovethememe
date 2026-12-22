@@ -22,8 +22,9 @@ def eggTest = project.hasProperty('eggTest')
 def photoTest = project.hasProperty('photoTest')
 def spineTest = project.hasProperty('spineTest')
 def returnTest = project.hasProperty('returnTest')
-def isolatedTest = returnTest || eggTest || bodyTest || photoTest || spineTest
-def gameTestDir = returnTest ? 'build/returnQA/gametest' : spineTest ? 'build/spineQA/gametest' : photoTest ? 'build/photoQA/gametest' : bodyTest ? 'build/bodyQA/gametest' : eggTest ? 'build/eggQA/gametest' : 'run-compat-gametest'
+def inkHistoryTest = project.hasProperty('inkHistoryTest')
+def isolatedTest = inkHistoryTest || returnTest || eggTest || bodyTest || photoTest || spineTest
+def gameTestDir = inkHistoryTest ? 'build/inkQA/gametest' : returnTest ? 'build/returnQA/gametest' : spineTest ? 'build/spineQA/gametest' : photoTest ? 'build/photoQA/gametest' : bodyTest ? 'build/bodyQA/gametest' : eggTest ? 'build/eggQA/gametest' : 'run-compat-gametest'
 def spineWithWeapons = project.findProperty('spineTest') == 'alexsmobs'
 def loadCompatMods = (!isolatedTest || spineWithWeapons) && !project.hasProperty('vanillaOnly') && project.file('compat-mods').isDirectory()
 
@@ -129,7 +130,10 @@ if (project.hasProperty('spineClientTest')) sourceSets.main.java.srcDir('src/spi
 if (project.hasProperty('photoPairTest')) sourceSets.main.java.srcDir('src/photoPairTest/java')
 if (project.hasProperty('photoClientTest')) sourceSets.main.java.srcDir('src/photoClientTest/java')
 if (bodyTest || project.hasProperty('compatExtremeTest')) sourceSets.main.java.srcDir('src/sealTest/java')
-if (returnTest) {
+if (inkHistoryTest) {
+    sourceSets.main.java.srcDir('src/inkHistoryTest/java')
+    sourceSets.main.resources.srcDir('src/compatTest/resources')
+} else if (returnTest) {
     sourceSets.main.java.srcDir('src/returnTest/java')
     sourceSets.main.resources.srcDir('src/compatTest/resources')
 } else if (spineTest) {

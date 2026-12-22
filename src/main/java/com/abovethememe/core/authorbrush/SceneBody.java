@@ -188,6 +188,13 @@ final class SceneBody {
 
     static LivingEntity find(ServerPlayer writer,Entity source,String text) {
         if (clear(text) || "停下".equals(text)) return null;
+        if (text.startsWith("对象#")) {
+            var target=writer.serverLevel().getEntity(LiveScene.uuid(text.substring(3)));
+            if (!(target instanceof LivingEntity body) || target==source || target.level()!=source.level()
+                    || !body.isAlive() || body.isSpectator() || body.distanceToSqr(writer)>REACH*REACH)
+                throw error("刚才指向的对象已经离开");
+            return body;
+        }
         if ("我".equals(text) || "执笔人".equals(text)) {
             if (source.level()!=writer.level()) throw error("执笔人与目标在不同维度");
             if (source==writer) throw error("请选另一个对象");

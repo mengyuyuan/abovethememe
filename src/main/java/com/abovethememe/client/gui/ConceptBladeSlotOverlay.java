@@ -92,7 +92,7 @@ public final class ConceptBladeSlotOverlay {
         return hovered.container == player.getInventory() || !(screen instanceof CreativeModeInventoryScreen);
     }
 
-    private static boolean isDissectKeyDown(Minecraft mc) {
+    static boolean isDissectKeyDown(Minecraft mc) {
         InputConstants.Key key = ClientSetup.KEY_OPEN_DISSECT_PANEL.getKey();
         if (key.equals(InputConstants.UNKNOWN) || key.getValue() < 0) {
             return false;

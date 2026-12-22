@@ -29,6 +29,14 @@ public final class SceneHistory {
         return view.categoryName()+"/"+view.timestamp()+"/"+view.count()+"/"+view.saved()+"/"+
                 com.abovethememe.network.PacketWireUtil.clampUtf(view.text(),512).hashCode();
     }
+    static String current(RealityLogEntry entry) {
+        return base(entry)+"|"+InkRevision.groupKey(entry);
+    }
+    static String base(RealityLogEntry entry) {
+        var m=entry.meta();
+        return stamp(entry.toClientView())+"#"+entry.id()+"."+m.getInt("revision")+"."+m.getInt("touchedVersion")
+                +"."+m.getInt("lastRun")+"."+(m.getBoolean("kept")?1:0);
+    }
     private static RealityLogEntry entry(int id) {
         var e=RealityLogLedger.findById(id);
         if (e==null || e.redacted()) throw error("经过已被抹去或淡出了实录");
@@ -70,11 +78,17 @@ public final class SceneHistory {
     }
     static String write(ServerPlayer writer,int id,String expected,String line) {
         var e=entry(id);
-        if (!stamp(e.toClientView()).equals(expected)) throw error("这件事有了新变化，请再读一次");
+        if (!InkArchive.visible(writer,e)) throw error("这一页只留在当时的世界里");
         var server=writer.serverLevel().getServer();
         var level=RealityLogRewriter.resolveDim(server,e.dimensionId());
         if (!level.dimension().location().toString().equals(e.dimensionId())) throw error("原来的维度尚未加载");
-        String raw=normal(line);
+        String raw=meaning(e.category().name(),line,e.meta().getString("inkObject"));
+        InkRevision.verify(e,expected,raw);
+        var oldLine=e.toClientView();
+        String special=InkRevision.write(writer,level,e,raw);
+        if (special!=null) return special;
+        if (raw.equals("只补缺口")) raw="保留=0";
+        if (raw.matches("只塌[0-9]+格")) raw="保留="+raw.substring(2,raw.length()-1);
         boolean erase="涂掉".equals(raw) || "抹去".equals(raw);
         int cost=0;
         if (erase) {
@@ -86,7 +100,7 @@ public final class SceneHistory {
             case ENTITY -> {
                 var living=body(level,e,0);
                 var after=SceneBody.revise(writer,living,read(raw,"名字"));
-                e.entityUuids().set(0,after.getUUID());
+                InkArchive.retarget(e,0,after.getUUID());
                 String key=BuiltInRegistries.ENTITY_TYPE.getKey(after.getType()).toString();
                 e.meta().putString("entityType",key);
                 BrushTraces.describe(e.meta(),after,null,"revised");
@@ -119,8 +133,7 @@ public final class SceneHistory {
                         if (mob.getTarget()!=who) throw error("这个目标没有被追逐者接纳");
                         if (!mob.isNoAi()) mob.getNavigation().moveTo(who,1.1);
                         BrushTraces.describe(e.meta(),mob,who,"");
-                        if (e.entityUuids().size()>1) e.entityUuids().set(1,who.getUUID());
-                        else e.entityUuids().add(who.getUUID());
+                        InkArchive.retarget(e,1,who.getUUID());
                     } else {
                         mob.setLastHurtByMob(null);
                         mob.getNavigation().stop();
@@ -132,6 +145,7 @@ public final class SceneHistory {
             }
             case DAMAGE -> {
                 damage(level,writer,e,read(raw,"伤害"));
+                e.meta().putString("inkDetail",e.meta().getString("originalCause"));
                 cost=15;
             }
             case DEATH -> {
@@ -152,18 +166,10 @@ public final class SceneHistory {
                 String material=fields.getOrDefault("填充",fields.get("填成"));
                 if (material!=null) {
                     BlockState state=SceneMatter.block(material).defaultBlockState();
-                    Map<BlockPos,BlockState> cells=new LinkedHashMap<>();
-                    var saved=e.meta().getList("explosionBlocks",Tag.TAG_COMPOUND);
-                    for (int i=0;i<saved.size();i++) {
-                        var row=saved.getCompound(i);
-                        BlockPos p=new BlockPos(row.getInt("x"),row.getInt("y"),row.getInt("z"));
-                        if (!SceneWriting.editable(level,p)) throw error("缺口尚未加载，走近再写");
-                        if (level.getBlockState(p).isAir() || level.getBlockState(p).canBeReplaced()) cells.put(p,state);
-                    }
-                    if (cells.isEmpty() || state.isAir()) throw error("这里没有能填补的空缺");
-                    int changed=SceneMatter.replace(writer,level,e.originPos(),cells);
+                    if (state.isAir()) throw error("材料不能是空气");
+                    int changed=BlastHistory.repair(level,writer,e,0,state);
+                    if (changed==0) throw error("这里没有能填补的空缺");
                     e.setText("爆炸留下的 "+changed+" 格缺口被填成了"+material);
-                    e.setRedacted(true);
                     cost=20;
                 } else {
                     String n=fields.get("保留");
@@ -189,13 +195,28 @@ public final class SceneHistory {
             }
         }
         if (cost>0) RealityLogRewriter.consumeTension(writer,cost);
-        e.setTimestamp(RealityLogLedger.nowTimestamp());
-        ExternalRealityLogWatcher.markDirty();
+        InkRevision.stamp(writer,e,oldLine,raw);
         AuthorInk.mark(writer,erase?AuthorInk.Kind.REDACT:AuthorInk.Kind.EDIT,-1,e.id(),e.originPos());
         return erase?"这一行已涂掉":"经过已改写";
     }
 
-    private static void damage(ServerLevel level,ServerPlayer writer,RealityLogEntry e,Map<String,String> input) {
+    record Hit(LivingEntity before,LivingEntity after,InkWound wound) {
+        private static String hearts(float hp) { return decimal(Math.round(hp*100.0)/100.0); }
+        private static String change(LivingEntity who,float hp) {
+            return who.getName().getString()+" "+hearts(who.getHealth())+" → "+hearts(hp);
+        }
+        String describe(List<BlockPos> positions) {
+            if (before!=after) {
+                positions.add(after.blockPosition());
+                return change(before,wound.restored())+"  ·  "+change(after,wound.next());
+            }
+            float gain=wound.next()-after.getHealth();
+            return (gain==0?"生命不变":(gain>0?"收回 ":"失去 ")+hearts(Math.abs(gain))+" 点生命")
+                    +"  ·  "+change(after,wound.next());
+        }
+    }
+    static Hit plan(ServerLevel level,ServerPlayer writer,RealityLogEntry e,Map<String,String> input) {
+        LifeHistory.requireSameLife(e);
         LivingEntity before=body(level,e,0);
         var fields=new LinkedHashMap<>(input);
         String who=fields.remove("转给");
@@ -207,21 +228,32 @@ public final class SceneHistory {
         if (fields.containsKey("治疗")) value=-(float)number(fields.remove("治疗"),0,10000);
         else if (fields.containsKey("伤害")) value=(float)number(fields.remove("伤害"),0,10000);
         if (!fields.isEmpty()) throw error("伤害可写伤害、治疗和转给，请检查「"+fields.keySet().iterator().next()+"」");
-        // Undo only the previous actual delta. Repeating a heal must not create extra health.
-        float baseline=Math.min(before.getMaxHealth(),before.getHealth()+previous);
+        return new Hit(before,after,InkWound.plan(before.getHealth(),before.getMaxHealth(),previous,before!=after,
+                after.getHealth(),after.getMaxHealth(),value));
+    }
+    static void damage(ServerLevel level,ServerPlayer writer,RealityLogEntry e,Map<String,String> input) {
+        apply(level,writer,e,plan(level,writer,e,input));
+    }
+    static void apply(ServerLevel level,ServerPlayer writer,RealityLogEntry e,Hit hit) {
+        LivingEntity before=hit.before,after=hit.after;
+        var wound=hit.wound;
+        if (before!=after && before.getHealth()!=wound.restored())
+            RealityLogRewriter.forceSetHealthOrKill(level,before,writer,wound.restored());
+        if (after.getHealth()!=wound.next())
+            RealityLogRewriter.forceSetHealthOrKill(level,after,writer,wound.next());
+        e.meta().putFloat("beforeDamage",wound.undo());
         if (before!=after) {
-            if (baseline<=0) throw error("上次的治疗正在维持原对象的生命，不能移走");
-            RealityLogRewriter.forceSetHealthOrKill(level,before,writer,baseline);
-            baseline=after.getHealth();
-        }
-        RealityLogRewriter.forceSetHealthOrKill(level,after,writer,baseline-value);
-        e.meta().putFloat("damageAmount",Math.max(0,baseline-after.getHealth()));
-        e.meta().putFloat("inkHealed",Math.max(0,after.getHealth()-baseline));
-        if (value<0) e.meta().putString("inkResult","healed");
+            e.meta().putUUID("priorVictim",before.getUUID());
+            InkArchive.retarget(e,0,after.getUUID());
+        } else e.meta().remove("priorVictim");
+        if (after.isDeadOrDying()) e.meta().putInt("lifeEnded",e.id());
+        float actual=-wound.balance(after.getHealth());
+        e.meta().putFloat("damageAmount",Math.max(0,-actual));
+        e.meta().putFloat("inkHealed",Math.max(0,actual));
+        if (actual>0) e.meta().putString("inkResult","healed");
         else e.meta().remove("inkResult");
-        e.entityUuids().set(0,after.getUUID());
         e.meta().putString("inkObject",BrushTraces.name(after));
-        e.setText((value<0?"healed ":"dealt ")+decimal(Math.abs(value))+" to "+after.getName().getString());
+        e.setText(after.getName().getString()+(actual>0?"恢复了 ":"失去了 ")+Hit.hearts(Math.abs(actual))+" 点生命。");
     }
 
     private static final Pattern LEGACY_POS=Pattern.compile("pos=\\((-?\\d+),\\s*(-?\\d+),\\s*(-?\\d+)\\)");
@@ -297,8 +329,11 @@ public final class SceneHistory {
     }
 
     static boolean revive(ServerLevel level,ServerPlayer actor,RealityLogEntry e,Map<String,String> input) {
-        if (e.redacted() || !RealityLogRewriter.canSpendTension(actor)) return false;
+        if (e.redacted() || e.meta().getBoolean("redeemed") || e.meta().getBoolean("superseded")
+                || !RealityLogRewriter.canSpendTension(actor)) return false;
         var fields=new LinkedHashMap<>(input);
+        fields.remove("回到现场");
+        boolean remember="是".equals(fields.remove("记恩"));
         String who=fields.remove("复活成");
         if (who==null) who=fields.remove("复活");
         if (who==null || List.of("是","开","原身","原样","幸存","survived").contains(who)) who=e.meta().getString("entityType");
@@ -317,8 +352,19 @@ public final class SceneHistory {
             var player=level.getServer().getPlayerList().getPlayer(e.entityUuids().get(0));
             if (player==null) return false;
             if (player.isDeadOrDying()) {
+                if (input.containsKey("回到现场")) throw error("本人还没醒来，请写「躲过了」");
                 if (!RealityLogRewriter.tryRewritePlayerDeathAndRevive(actor,player)) return false;
-            } else if (snap==null || actor==null || !AuthorRollbackManager.redactChatEvent(actor,snap.eventId)) return false;
+            } else {
+                if (!input.containsKey("回到现场")) throw error("本人已经醒来，写「回到现场」才会移动本人");
+                if (actor==null || VoidPrisonManager.isImprisoned(player.getUUID()) || player.isSpectator()
+                        || !SceneWriting.editable(level,e.originPos())) return false;
+                var site=LifeHistory.stand(level,player,Vec3.atBottomCenterOf(e.originPos()),java.util.Set.of());
+                com.abovethememe.network.ModNetwork.safeTeleport(player,level,site.x,site.y,site.z,player.getYRot(),player.getXRot());
+                player.setDeltaMovement(Vec3.ZERO);
+                player.fallDistance=0;
+                player.setHealth(player.getMaxHealth());
+                RealityLogRewriter.consumeTension(actor,20);
+            }
             if (hp!=null) {
                 // Respawning replaces the ServerPlayer. The record's UUID now points at the live body.
                 var revived=level.getServer().getPlayerList().getPlayer(player.getUUID());
@@ -331,18 +377,27 @@ public final class SceneHistory {
             var type=SceneBody.species(who);
             Vec3 at=snap!=null?snap.pos:Vec3.atBottomCenterOf(e.originPos());
             var living=SceneBody.fresh(level,type,at,0,0);
-            if (snap!=null && snap.entityTag!=null && snap.entityTypeId.equals(BuiltInRegistries.ENTITY_TYPE.getKey(type).toString())) {
-                var nbt=snap.entityTag.copy();
-                nbt.remove("UUID");
+            if (who.equals(e.meta().getString("entityType")) && (e.meta().contains("body") || snap!=null && snap.entityTag!=null)) {
+                var nbt=e.meta().contains("body")?e.meta().getCompound("body").copy():snap.entityTag.copy();
+                if (nbt.isEmpty()) throw error("原身没有留下可用的记录");
+                CalligraphyDeathLedger.sanitizeResurrectNbt(nbt);
                 living.load(nbt);
+                living.moveTo(at.x,at.y+.1,at.z,living.getYRot(),living.getXRot());
+                living.deathTime=0;
+                living.hurtTime=0;
                 living.refreshDimensions();
             }
+            var site=LifeHistory.stand(level,living,at,java.util.Set.of());
+            living.moveTo(site.x,site.y,site.z,living.getYRot(),living.getXRot());
             if (!full) SceneBody.makeRoom(living,health);
             living.setHealth(full?living.getMaxHealth():health);
             living.clearFire();
             SceneBody.introduce(level,List.of(living));
+            InkVillage.back(e,living,remember?actor:null);
+            AuthorInk.show(level,actor,AuthorInk.Path.RISE,List.of(living.blockPosition()));
             RealityLogRewriter.consumeTension(actor,24);
         }
+        LifeHistory.claim(level.getServer(),e);
         if (snap!=null) snap.redacted=true;
         e.setRedacted(true);
         e.setText("survived");

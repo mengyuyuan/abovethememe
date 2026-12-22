@@ -13,7 +13,24 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(Creeper.class)
-public abstract class CreeperMixin {
+public abstract class CreeperMixin implements com.abovethememe.core.authorbrush.SuspendedInk.Fuse {
+    @org.spongepowered.asm.mixin.Shadow private int swell;
+    @org.spongepowered.asm.mixin.Shadow private int oldSwell;
+    @org.spongepowered.asm.mixin.Shadow @org.spongepowered.asm.mixin.Final
+    private static net.minecraft.network.syncher.EntityDataAccessor<Boolean> DATA_IS_IGNITED;
+
+    @Override public void above$extinguish() {
+        var mob=(Creeper)(Object)this;
+        swell=oldSwell=0;
+        mob.getEntityData().set(DATA_IS_IGNITED,false);
+        mob.setSwellDir(-1);
+    }
+
+    @Inject(method="getSwellDir",at=@At("HEAD"),cancellable=true)
+    private void above$holdFuse(CallbackInfoReturnable<Integer> cir) {
+        if (com.abovethememe.core.authorbrush.SuspendedInk.held((Creeper)(Object)this)) cir.setReturnValue(0);
+    }
+
 
     private boolean above$boxing() {
         return com.abovethememe.core.longji.SpineDuel.engaged((Creeper)(Object)this);
@@ -21,6 +38,10 @@ public abstract class CreeperMixin {
 
     @Inject(method = "explodeCreeper()V", at = @At("HEAD"), cancellable = true)
     private void abovethememe$severCreeperExplode(CallbackInfo ci) {
+        if (com.abovethememe.core.authorbrush.InkFuture.sneeze((Creeper)(Object)this)) {
+            ci.cancel();
+            return;
+        }
         if (above$boxing() || NativeMobMechanicEngine.hasSeveredActiveSkillPrefix((Creeper) (Object) this, "creeper_blast")) {
             ci.cancel();
         }

@@ -8,7 +8,8 @@ import net.minecraft.server.level.ServerPlayer;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One server-confirmed stroke, visible to its writer only. No text, item or entity snapshots. */
+/** Positive record IDs are private receipts. An EDIT with ID zero is only the visible path
+ * of a completed stroke. It never carries draft text, entity data or a history address. */
 public record AuthorInk(Kind kind, int target, int count, int revived, List<BlockPos> sites) {
     public enum Kind { STUDY, REPLAY, ITEM, SUBJECT, BLOCK, CAPTURE, ZONE, UNDO, ERASE, REDACT, EDIT, FAILED }
     public static final int MAX_SITES = 18;
@@ -16,6 +17,25 @@ public record AuthorInk(Kind kind, int target, int count, int revived, List<Bloc
     public AuthorInk {
         if (sites.size() > MAX_SITES) throw new IllegalArgumentException("Too many ink marks");
         sites = List.copyOf(sites);
+    }
+
+    public enum Path { BELL, WALL, RISE, TURN }
+
+    public Path path() {
+        if (kind!=Kind.EDIT || count!=0 || sites.isEmpty() || revived<0 || revived>=Path.values().length) return null;
+        return Path.values()[revived];
+    }
+
+    static void show(net.minecraft.server.level.ServerLevel level, ServerPlayer writer, Path path, List<BlockPos> sites) {
+        if (sites.isEmpty()) return;
+        var points=sites.stream().limit(MAX_SITES).map(BlockPos::immutable).toList();
+        int pen=writer!=null && writer.level()==level?writer.getId():-1;
+        var light=new AuthorInk(Kind.EDIT,pen,0,path.ordinal(),points);
+        for (ServerPlayer eye:level.players()) {
+            if (eye.connection==null || path==Path.TURN && eye==writer) continue;
+            if (points.stream().noneMatch(p->p.distSqr(eye.blockPosition())<32*32)) continue;
+            ModNetwork.sendToPlayer(eye,light);
+        }
     }
 
     public static void mark(ServerPlayer actor, Kind kind, int target, int count, BlockPos pos) {

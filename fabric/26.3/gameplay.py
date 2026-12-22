@@ -70,6 +70,22 @@ def common_call(m,a):
 
 CALLS = re.compile(r'\.(displayClientMessage|setLastHurtByPlayer|drop|teleportTo|swing|isOnCooldown|addCooldown)\(')
 def translate(name,s,calls):
+    if name=='BrushArrowMixin':
+        s=s.replace('@Shadow protected boolean inGround;', '@Shadow protected abstract boolean isInGround();')
+        s=s.replace('return inGround;', 'return isInGround();')
+    if name=='InkVillage':
+        s=s.replace('BuiltInRegistries.VILLAGER_PROFESSION.getKey(v.getVillagerData().getProfession())',
+                    'v.getVillagerData().profession().unwrapKey().map(k->k.identifier().toString()).orElse("")')
+        s=s.replace('v.getVillagerData().getLevel()','v.getVillagerData().level()')
+        s=s.replace('offer.getResult().getDescriptionId()', 'offer.getResult().getItem().getDescriptionId()')
+    if name=='BrushBlastMixin':
+        s=s.replace('finalizeExplosion','interactWithBlocks').replace('boolean particles','java.util.List<BlockPos> particles')
+    if name in ('BlastSourceAccess','BrushBlastMixin'):
+        s=s.replace('import net.minecraft.world.level.Explosion;', 'import net.minecraft.world.level.ServerExplosion;')
+        s=s.replace('@Mixin(Explosion.class)', '@Mixin(ServerExplosion.class)')
+    if name=='BrushWoundMixin':
+        s=s.replace('above$measureWound(DamageSource','above$measureWound(ServerLevel level,DamageSource')
+        s=s.replace('next.call(source,amount)', 'next.call(level,source,amount)')
     if "IntArrayList" in s:
         s = re.sub(r'\b(points|out|ticks)\.getIntOr\(((?:\w+\.size\(\)|[\wi])(?:[+-]\d+)?), 0\)',r'\1.getInt(\2)',s)
     s = re.sub(r'\b(\w+)\.getMaxBuildHeight\(\)', r'(\1.getMaxY() + 1)',s)

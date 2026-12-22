@@ -66,6 +66,7 @@ public record BrushTraces(String dimension,List<Mark> marks) {
             case EXPLOSION, DEATH -> 0;
             case DAMAGE, ITEM, TARGET, ANOMALY -> 1;
             case SPAWN, ENTITY, TERRAIN -> 2;
+            case STORY -> e.meta().getBoolean("trade") || InkGrudge.memory(e)?2:-1;
             default -> -1;
         };
     }
@@ -80,11 +81,17 @@ public record BrushTraces(String dimension,List<Mark> marks) {
         switch(e.category()) {
             case EXPLOSION -> {
                 amount=meta.getInt("blockCount");
-                saved=meta.getList("explosionBlocks",Tag.TAG_COMPOUND).size();
+                saved=BlastHistory.remaining(e);
+                if (meta.getBoolean("sneezed")) detail="sneeze";
+                else if (meta.contains("street")) detail="street#"+meta.getInt("street");
+                else if (meta.getBoolean("mended")) detail="mended";
             }
             case DAMAGE -> {
                 amount=Math.round(meta.getFloat("damageAmount")*10);
-                if ("healed".equals(meta.getString("inkResult"))) detail="healed";
+                if ("healed".equals(meta.getString("inkResult"))) {
+                    detail="healed";
+                    amount=Math.round(meta.getFloat("inkHealed")*10);
+                }
             }
             case ANOMALY -> amount=meta.getInt("progress");
             case TERRAIN -> amount=meta.getList("terrain",Tag.TAG_COMPOUND).size();
@@ -105,7 +112,7 @@ public record BrushTraces(String dimension,List<Mark> marks) {
     // Living events can trail their actual subject while it is still at the scene.
     // Never attach a historical death to a respawned player, or a group to a single lookalike.
     private static int body(ServerPlayer p,RealityLogEntry e) {
-        if(e.entityUuids().isEmpty()) return -1;
+        if(e.entityUuids().isEmpty() || e.meta().contains("lifeEnded")) return -1;
         switch(e.category()) {
             case DAMAGE, ANOMALY, TARGET, ENTITY -> { }
             case SPAWN -> { if(e.entityUuids().size()!=1) return -1; }
@@ -120,20 +127,33 @@ public record BrushTraces(String dimension,List<Mark> marks) {
     public static void update(ServerPlayer p) {
         if(p.connection==null) return;
         if(!held(p)) {
+            LiveScene.tellChases(p,false);
             if(SENT.remove(p)!=null) ModNetwork.sendToPlayer(p,new BrushTraces("",List.of()));
             return;
         }
         if(SENT.containsKey(p) && (p.tickCount+p.getId())%10!=0) return;
         String dim=p.serverLevel().dimension().location().toString();
         var visible=new ArrayList<Mark>();
-        if(RealityLogRewriter.canObserve(p.serverLevel().getServer(),p,false)) {
-            var history=RealityLogLedger.getEntriesSnapshot();
+        boolean observe=RealityLogRewriter.canObserve(p.serverLevel().getServer(),p,false);
+        LiveScene.tellChases(p,observe);
+        if(observe) {
             var at=p.blockPosition();
+            var pinned=new java.util.HashSet<Integer>();
+            for (var e:InkArchive.pinned(p.serverLevel(),at,RANGE,LIMIT/4)) {
+                if (e.locked() || !InkArchive.visible(p,e)) continue;
+                pinned.add(e.id());
+                visible.add(new Mark(e.toClientView(),InkArchive.point(e,at).immutable(),body(p,e)));
+            }
+            var merged=new java.util.TreeMap<Integer,RealityLogEntry>();
+            for (var e:InkArchive.near(p.serverLevel(),at,RANGE,144)) merged.put(e.id(),e);
+            for (var e:RealityLogLedger.getEntriesSnapshot()) merged.put(e.id(),e);
+            var history=new ArrayList<>(merged.values());
             for(int rank=0;rank<3;rank++) {
                 for(int i=history.size()-1;i>=0 && visible.size()<LIMIT;i--) {
                     var e=history.get(i);
-                    if(e.redacted() || priority(e)!=rank || !dim.equals(e.dimensionId())) continue;
-                    if(e.originPos().distSqr(at)<=RANGE*RANGE) visible.add(new Mark(e.toClientView(),e.originPos().immutable(),body(p,e)));
+                    if(pinned.contains(e.id()) || e.redacted() || priority(e)!=rank || !dim.equals(e.dimensionId()) || !InkArchive.visible(p,e)) continue;
+                    var point=InkArchive.point(e,at);
+                    if(point.distSqr(at)<=RANGE*RANGE) visible.add(new Mark(e.toClientView(),point.immutable(),body(p,e)));
                 }
             }
         }
