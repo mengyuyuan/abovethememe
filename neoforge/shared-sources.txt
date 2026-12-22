@@ -571,6 +571,8 @@ com/abovethememe/photo/FilmStudio.java
 com/abovethememe/photo/FilmDisplay.java
 com/abovethememe/photo/FilmItemRenderer.java
 com/abovethememe/photo/AvatarData.java
+com/abovethememe/photo/AvatarCatalog.java
+com/abovethememe/photo/AvatarPack.java
 com/abovethememe/photo/AvatarSource.java
 com/abovethememe/photo/PhotoMotion.java
 com/abovethememe/photo/AvatarLink.java
@@ -579,6 +581,7 @@ com/abovethememe/photo/PhotoPlayhead.java
 com/abovethememe/mixin/client/PhotoLidMixin.java
 com/abovethememe/photo/PhotoCrossing.java
 com/abovethememe/photo/SkinExposure.java
+com/abovethememe/photo/SkinTrack.java
 com/abovethememe/entity/DragonCarriage.java
 com/abovethememe/core/longji/DragonSpine.java
 com/abovethememe/core/longji/SpineForm.java

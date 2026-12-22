@@ -207,6 +207,11 @@ public final class PhotoActions {
         if (m==null || m.server!=p.getServer() || !p.isAlive()) return;
         if (op.equals("filmReply")) { FilmLink.reply(p,n); return; }
         if (op.equals("filmPose")) { FilmStream.reply(p,n); return; }
+        if (op.equals("filmSkin")) { FilmStream.skin(p,n); return; }
+        if (op.equals("filmEmote")) {
+            if (n.contains("Slot",3)) m.motion.emote(p,n.getInt("Slot"),m.now());
+            return;
+        }
         if (op.equals("filmForm")) { FilmStream.form(p,n); return; }
         if (op.equals("filmDust")) { FilmStream.dust(p,n); return; }
         if (op.equals("cover")) { expose(p,n); return; }

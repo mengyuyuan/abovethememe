@@ -29,7 +29,8 @@ final class FilmObjects {
             extras.add(mobKey(pose.getString("Mob"),actorId(pose)));
     }
 
-    FilmObjects(CompoundTag data) { this.data=data; }
+    final SkinTrack skins;
+    FilmObjects(CompoundTag data) { this.data=data; skins=new SkinTrack(data); }
     static boolean foreign(ResourceLocation key) {
         return key!=null && !key.getNamespace().equals("minecraft") && !key.getNamespace().equals("abovethememe");
     }

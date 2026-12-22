@@ -1,6 +1,7 @@
 package com.abovethememe.photo;
 
 import com.abovethememe.client.render.ItemSurface;
+import com.abovethememe.client.slice.PaperPlayer;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.*;
 import com.mojang.math.Axis;
@@ -26,7 +27,7 @@ final class FilmCapture {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final Map<UUID,Deque<Sample>> recent=new LinkedHashMap<>();
     private static final Map<UUID,Sample> sampled=new HashMap<>();
-    record Sample(long tick,List<FilmAtlas.Layer> textures,List<FilmArt.Quad> mesh) {}
+    record Sample(long tick,List<FilmAtlas.Layer> textures,List<FilmArt.Quad> mesh,boolean body) {}
     private static final java.util.regex.Pattern LAYER=java.util.regex.Pattern.compile(
             "[a-z0-9_.-]+:[a-z0-9_./-]+");
     private static final FilmVertices discard=new FilmVertices(null);
@@ -39,12 +40,39 @@ final class FilmCapture {
     }
     static void clear() {
         recent.clear();sampled.clear();requestedUntil=0;pending=null;
+        emotes=null;heldEmotes=0;
         FilmStudio.clear();FilmObserver.clear();FilmAtlas.clear();SparkRecorder.clear();
     }
 
+    private static net.minecraft.client.KeyMapping[] emotes;
+    private static int heldEmotes;
+    // Observe public YSM animation actions, without consuming clicks or recording physical keys.
+    private static void gestures() {
+        if (mc.player==null || mc.level==null) return;
+        if (emotes==null) {
+            emotes=new net.minecraft.client.KeyMapping[8];
+            if (PhotoPort.ysm()) for (var binding:mc.options.keyMappings) {
+                String name=binding.getName();
+                if (!name.startsWith("key.yes_steve_model.extra_animation.")) continue;
+                for (int i=0;i<8;i++)
+                    if (name.equals("key.yes_steve_model.extra_animation."+i+".desc")) emotes[i]=binding;
+            }
+        }
+        int active=0;
+        for (int i=0;i<emotes.length;i++)
+            if (emotes[i]!=null && emotes[i].isDown()) active|=1<<i;
+        int pressed=active & ~heldEmotes;
+        heldEmotes=active;
+        if (pressed==0 || mc.screen!=null || mc.level.dimension()==Photos.STUDIO) return;
+        var packet=new CompoundTag();
+        packet.putInt("Slot",Integer.numberOfTrailingZeros(pressed));
+        Viewer.send("filmEmote",packet);
+    }
     static void aim() {
+        gestures();
         sampled.clear();
         FilmObserver.tick();
+        SkinExposure.tick();
         SparkRecorder.tick();
         develop();
         if (mc.level==null || mc.player==null || mc.player.tickCount%3!=0) return;
@@ -88,13 +116,70 @@ final class FilmCapture {
                 path.startsWith("textures/item/"))) return false;
         return mc.getResourceManager().getResource(id).isPresent();
     }
-    private static ResourceLocation material(RenderType type) {
+    private static ResourceLocation material(RenderType type,PlayerSurface avatar) {
         var match=LAYER.matcher(type.toString());
         while (match.find()) {
             var id=ResourceLocation.tryParse(match.group());
-            if (available(id)) return id;
+            if (available(id) || avatar!=null && avatar.worn(id)) return id;
         }
         return null;
+    }
+    // A renderer can replace a player entirely, draw new geometry using the original
+    // skin, or just add accessories. Only a complete body may suppress the normal double.
+    private static final class PlayerSurface {
+        final ResourceLocation skin,cape,wings;
+        final List<FilmArt.Quad> skinFaces=new ArrayList<>();
+        final FilmVertices body=new FilmVertices(skinFaces);
+        PlayerSurface(net.minecraft.client.player.AbstractClientPlayer player) {
+            skin=PaperPlayer.surface(player);
+            cape=PaperPlayer.cloak(player);
+            wings=PaperPlayer.elytra(player);
+        }
+        boolean worn(ResourceLocation id) {
+            return id!=null && (id.equals(skin) || id.equals(cape) || id.equals(wings));
+        }
+        private boolean accessory(FilmAtlas.Layer layer) {
+            var id=layer.sprite()!=null?layer.sprite():layer.texture();
+            return !worn(id) && FilmObjects.foreign(id);
+        }
+        // Equipment may be drawn before a mod adds its last skin layer. Decide only
+        // once we know whether the replay will render the vanilla player underneath.
+        void keepAccessories(FilmAtlas atlas,List<FilmArt.Quad> faces) {
+            if (faces.isEmpty()) return;
+            int[] remap=new int[atlas.layers.size()];
+            int n=0;
+            for (int i=0;i<remap.length;i++) {
+                var layer=atlas.layers.get(i);
+                if (!accessory(layer)) { remap[i]=-1;continue; }
+                remap[i]=n;
+                atlas.layers.set(n++,layer);
+            }
+            if (n==remap.length) return;
+            atlas.layers.subList(n,remap.length).clear();
+            faces.removeIf(q->remap[q.material()]<0);
+            faces.replaceAll(q->new FilmArt.Quad(remap[q.material()],q.color(),q.points()));
+        }
+        boolean merge(FilmAtlas atlas,List<FilmArt.Quad> extras,float height) {
+            body.finish();
+            if (body.overflow) return false;
+            if (skinFaces.isEmpty()) return fullHeight(extras,height) && atlas.layers.stream().anyMatch(this::accessory);
+            // Vanilla's six cuboids and six second layers use at most 72 faces.
+            if (skinFaces.size()<=72 || skinFaces.size()+extras.size()>FilmArt.QUADS ||
+                    !fullHeight(skinFaces,height)) return false;
+            int slot=atlas.slot(new FilmAtlas.Layer(skin,null));
+            if (slot<0) return false;
+            for (var q:skinFaces) extras.add(new FilmArt.Quad(slot,q.color(),q.points()));
+            return true;
+        }
+        private static boolean fullHeight(List<FilmArt.Quad> faces,float height) {
+            if (faces.size()<24 || height<=0) return false;
+            int low=Integer.MAX_VALUE,high=Integer.MIN_VALUE;
+            for (var q:faces) for (int i=1;i<20;i+=5) {
+                low=Math.min(low,q.points()[i]);
+                high=Math.max(high,q.points()[i]);
+            }
+            return low<.22f*height*512 && high>.74f*height*512;
+        }
     }
     static Sample sample(Entity mob) {
         var hit=sampled.get(mob.getUUID());
@@ -103,25 +188,23 @@ final class FilmCapture {
         var atlas=new FilmAtlas();
         var faces=new ArrayList<FilmArt.Quad>();
         var stream=new FilmVertices(faces);
+        var avatar=mob instanceof net.minecraft.client.player.AbstractClientPlayer player?new PlayerSurface(player):null;
         var pose=new PoseStack();
         // Store vertices in body space. The negative supplies position and heading at playback.
         pose.mulPose(Axis.YP.rotationDegrees(FilmObjects.facing(mob)));
         MultiBufferSource capture=type->{
             if (!FilmFaces.accepts(type.mode())) return discard;
             // Resolve the texture bound by each public draw pass. No class or path is supplied by a photo.
-            var layer=material(type);
+            var layer=material(type,avatar);
             if (layer==null) return discard;
-            // A vanilla atlas can contain a mod's weapon or armour. Filter each stitched
-            // sprite, keeping the player's skin and ordinary equipment on the native path.
             var texture=mc.getTextureManager().getTexture(layer,null);
-            boolean avatar=mob instanceof net.minecraft.client.player.AbstractClientPlayer;
-            if (mob instanceof net.minecraft.client.player.AbstractClientPlayer player &&
-                    (!(texture instanceof TextureAtlas) && !FilmObjects.foreign(layer) ||
-                            layer.equals(com.abovethememe.client.slice.PaperPlayer.surface(player))))
-                return discard;
             int offset=type instanceof FilmOffset shift?shift.above$photoOffset():0;
+            if (avatar!=null && layer.equals(avatar.skin)) {
+                avatar.body.layer(0,type.mode(),offset);
+                return avatar.body;
+            }
             if (texture instanceof TextureAtlas sheet) {
-                stream.layer(-1,type.mode(),offset,atlas.pass(layer,sheet,avatar));
+                stream.layer(-1,type.mode(),offset,atlas.pass(layer,sheet));
             } else {
                 int slot=atlas.slot(new FilmAtlas.Layer(layer,null));
                 if (slot<0) return discard;
@@ -131,8 +214,10 @@ final class FilmCapture {
         };
         renderer.render(mob,mob.getYRot(),1,pose,capture,LightTexture.FULL_BRIGHT);
         stream.finish();
+        boolean replacement=avatar!=null && avatar.merge(atlas,faces,mob.getBbHeight());
+        if (avatar!=null && !replacement) avatar.keepAccessories(atlas,faces);
         if (faces.isEmpty() || stream.overflow) return null;
-        var result=new Sample(mc.level.getGameTime(),atlas.layers,faces);
+        var result=new Sample(mc.level.getGameTime(),atlas.layers,faces,replacement);
         sampled.put(mob.getUUID(),result);
         return result;
     }
@@ -143,6 +228,7 @@ final class FilmCapture {
         final CompoundTag request;
         Sample shutter;
         final FilmObserver.Book forms=new FilmObserver.Book();
+        final SkinExposure.Budget wardrobe=new SkinExposure.Budget();
         final Deque<CompoundTag> rows=new ArrayDeque<>();
         final Map<UUID,Entity> nearby=new HashMap<>();
         final net.minecraft.client.multiplayer.ClientPacketListener connection=mc.getConnection();
@@ -192,7 +278,10 @@ final class FilmCapture {
                     var who=spec.getUUID("Who");
                     if (!batch.request.contains("Taken") || !key.equals("s/"+who) ||
                             !(batch.nearby.get(who) instanceof net.minecraft.client.player.AbstractClientPlayer player)) continue;
-                    bytes=SkinExposure.capture(player);
+                    try { bytes=SkinExposure.capture(player); }
+                    catch (RuntimeException | LinkageError unsupported) { /* retry when the live skin arrives */ }
+                    SkinExposure.watch(batch.request,player,bytes,row.getBoolean("Reuse"),batch.wardrobe);
+                    if (row.getBoolean("Reuse")) bytes=null;
                     readback=true;
                 } else if (key.startsWith("e/") && spec.hasUUID("Who")) {
                     var who=spec.getUUID("Who");
@@ -332,8 +421,11 @@ final class FilmCapture {
                 pixels=ink(live,live.getWidth(),live.getHeight(),256);
             } else {
                 var resource=mc.getResourceManager().getResource(layer.texture());
-                if (resource.isEmpty()) return null;
-                try (var stream=resource.get().open();var image=NativeImage.read(stream)) {
+                if (resource.isEmpty()) {
+                    if (!last.body) return null;
+                    pixels=SkinExposure.layer(layer.texture());
+                    if (pixels==null) return null;
+                } else try (var stream=resource.get().open();var image=NativeImage.read(stream)) {
                     pixels=ink(image,image.getWidth(),image.getHeight(),256);
                 }
             }
@@ -344,12 +436,12 @@ final class FilmCapture {
         for (var it=q.descendingIterator();it.hasNext();) {
             var frame=it.next();
             int time=(int)(frame.tick-last.tick);
-            if (!last.textures.equals(frame.textures) || time< -32 || (!frames.isEmpty() && time>=frames.getFirst().time())) continue;
+            if (last.body!=frame.body || !last.textures.equals(frame.textures) || time< -32 || (!frames.isEmpty() && time>=frames.getFirst().time())) continue;
             used+=frame.mesh.size()*45+3;
             if (used>FilmArt.MAX) break;
             frames.addFirst(new FilmArt.Frame(time,frame.mesh));
         }
-        return frames.isEmpty()?null:new FilmArt(label,1,inks,frames);
+        return frames.isEmpty()?null:new FilmArt(label,last.body?FilmArt.PLAYER_BODY:1,inks,frames);
     }
 
     // Small attachments retain their own pixels and return unused space to the larger body layers.

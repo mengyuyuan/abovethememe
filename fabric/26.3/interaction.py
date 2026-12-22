@@ -12,7 +12,7 @@ def translate(name,s,calls):
     s = s.replace('.getHolder(ResourceKey.create(Registries.DAMAGE_TYPE,','.get(ResourceKey.create(Registries.DAMAGE_TYPE,')
     if name == 'StoryDirectorScheduler':
         s = s.replace('reg.getTag(StructureTags.', 'reg.get(StructureTags.').replace('reg.getHolder(BuiltinStructures.', 'reg.get(BuiltinStructures.')
-    if name in ('AvatarSource','ToolDeclarations'):
+    if name in ('AvatarSource','AvatarPack','ToolDeclarations'):
         s = s.replace('.asString().orElse("")','.getAsString()')
     if name in ('EntityMixin','ServerPlayerMixin','GateLedger'):
         s = s.replace('transition.pos()', 'transition.position()').replace('result.pos()', 'result.position()')

@@ -1,28 +1,29 @@
 --- a/com/abovethememe/photo/SkinExposure.java
 +++ b/com/abovethememe/photo/SkinExposure.java
-@@ -9,5 +9,4 @@
- import net.minecraft.world.entity.player.PlayerModelPart;
- import java.nio.ByteBuffer;
+@@ -12,5 +12,4 @@
+ import net.minecraft.nbt.CompoundTag;
+ import net.minecraft.resources.Identifier;
 -import static org.lwjgl.opengl.GL11.*;
  
  /** Read only an already bound player skin. Never take a URL or a texture path from a packet. */
-@@ -33,15 +32,9 @@
-         if (tex instanceof DynamicTexture dyn && dyn.getPixels()!=null) return pixels(dyn.getPixels(),flags);
+@@ -38,16 +37,9 @@
+         if (tex instanceof DynamicTexture dyn && dyn.getPixels()!=null) return pixels(dyn.getPixels(),flags,back);
          // HttpTexture and skin loaders can release their CPU image as soon as the upload is complete.
 -        int old=glGetInteger(GL_TEXTURE_BINDING_2D);
 -        try {
 -            glBindTexture(GL_TEXTURE_2D,tex.getId());
 -            int side=glGetTexLevelParameteri(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH);
--            if (side<64 || side>2048 || glGetTexLevelParameteri(GL_TEXTURE_2D,0,GL_TEXTURE_HEIGHT)!=side) return null;
--            try (var image=new NativeImage(side,side,false)) {
+-            int height=glGetTexLevelParameteri(GL_TEXTURE_2D,0,GL_TEXTURE_HEIGHT);
+-            if (side<32 || side>2048 || height<=0 || height>2048) return null;
+-            try (var image=new NativeImage(side,height,false)) {
 -                image.downloadTexture(0,false);
--                return pixels(image,flags);
+-                return pixels(image,flags,back);
 -            }
 -        } finally { glBindTexture(GL_TEXTURE_2D,old); }
 +        try (var image=com.abovethememe.fabric.client.render.Frames.pixels(tex,2048)) {
-+            return image==null ? null : pixels(image,flags);
++            return image==null ? null : pixels(image,flags,back);
 +        }
      }
 +
      static byte[] pixels(NativeImage image,int flags) {
-         int side=image.getWidth();
+         return pixels(image,flags,false);

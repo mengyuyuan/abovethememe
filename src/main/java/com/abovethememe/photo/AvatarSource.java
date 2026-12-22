@@ -5,10 +5,8 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import javax.imageio.ImageIO;
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.zip.ZipFile;
 
 /** Compiler for owner-provided Bedrock sources only. No entries are extracted to disk.
  * An imported photograph never reaches this reader. */
@@ -18,24 +16,14 @@ final class AvatarSource {
     private static final float RAD=(float)Math.PI/180;
     private static final String[] CHANNEL={"rotation","position","scale"};
     private static final Set<String> MAIN=Set.of("idle","run","walk","sneak","sneaking","swim","swim_stand",
-            "jump","fly","elytra_fly","sit","ride","death","swing_hand","use_mainhand");
+            "jump","fly","elytra_fly","sit","ride","death","swing_hand","use_mainhand","use_offhand",
+            "swing_offhand","sleep","climb","climbing","ladder_up","ladder_down","ladder_stillness",
+            "boat","ride_pig","attacked","riptide","fall");
     private final Map<String,Integer> index=new LinkedHashMap<>();
     private final List<JsonObject> bones=new ArrayList<>();
     private final Map<String,byte[]> clips=new LinkedHashMap<>();
     private final Map<String,Integer> durations=new HashMap<>();
     private int faces,clipBytes;
-    private static byte[] file(ZipFile z,String key,int limit) throws IOException {
-        var entry=z.getEntry(key);
-        AvatarData.check(entry!=null && entry.getSize()>0 && entry.getSize()<=limit);
-        try (var stream=z.getInputStream(entry)) {
-            var bytes=stream.readNBytes(limit+1);
-            AvatarData.check(bytes.length==entry.getSize());
-            return bytes;
-        }
-    }
-    private static JsonObject json(ZipFile z,String key) throws IOException {
-        return JsonParser.parseString(new String(file(z,key,32<<20),StandardCharsets.UTF_8)).getAsJsonObject();
-    }
     private static float number(JsonObject v,String key,float d) { return v.has(key)?v.get(key).getAsFloat():d; }
     private static String string(JsonObject v,String key) { return v.has(key)?v.get(key).getAsString():""; }
     private static float[] vector(JsonElement v) {
@@ -44,8 +32,9 @@ final class AvatarSource {
         float[] a=new float[3];
         for (int i=0;i<3;i++) {
             var x=v.isJsonArray()?v.getAsJsonArray().get(i):v;
-            if (!x.isJsonPrimitive() || !x.getAsJsonPrimitive().isNumber()) throw new IllegalArgumentException("dynamic key");
-            a[i]=x.getAsFloat();
+            if (!x.isJsonPrimitive()) throw new IllegalArgumentException("dynamic key");
+            a[i]=x.getAsFloat(); // Numeric strings are valid too. Never evaluate model scripts.
+            if (!Float.isFinite(a[i])) throw new IllegalArgumentException("non-finite key");
         }
         return a;
     }
@@ -67,26 +56,18 @@ final class AvatarSource {
         }
     }
     static AvatarData.Source compile(Path path,String texture) throws IOException {
-        try (var z=new ZipFile(path.toFile())) { return new AvatarSource().parse(z,texture); }
+        try (var z=AvatarPack.open(path)) { return new AvatarSource().parse(z,texture); }
     }
-    private AvatarData.Source parse(ZipFile z,String texture) throws IOException {
-        var props=json(z,"ysm.json").getAsJsonObject("properties");
+    private AvatarData.Source parse(AvatarPack z,String texture) throws IOException {
+        var props=z.manifest().getAsJsonObject("properties");
         if (props==null) props=new JsonObject();
         float width=number(props,"width_scale",1),height=number(props,"height_scale",1);
-        var geometry=json(z,"models/main.json").getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
+        var geometry=z.json(z.asset("model","main","models/main.json")).getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
         order(geometry.getAsJsonArray("bones"));
         var desc=geometry.getAsJsonObject("description");
         float tw=number(desc,"texture_width",64),th=number(desc,"texture_height",64);
-        if (texture.isBlank() || texture.equals("default") || texture.equals("-")) texture=string(props,"default_texture");
-        if (texture.isEmpty()) texture="default";
-        AvatarData.check(!texture.contains("..") && !texture.contains("/") && !texture.contains("\\"));
-        String png="textures/"+texture+(texture.endsWith(".png")?"":".png");
-        if (z.getEntry(png)==null) {
-            var options=z.stream().map(e->e.getName()).filter(n->n.startsWith("textures/") && n.endsWith(".png")).limit(2).toList();
-            AvatarData.check(options.size()==1);
-            png=options.get(0);
-        }
-        byte[] image=file(z,png,24<<20);
+        String png=z.skin(texture,string(props,"default_texture"));
+        byte[] image=z.file(png,24<<20);
         var header=new DataInputStream(new ByteArrayInputStream(image));
         AvatarData.check(header.readLong()==0x89504E470D0A1A0AL && header.readInt()==13 && header.readInt()==0x49484452);
         int iw=header.readInt(),ih=header.readInt();
@@ -96,6 +77,7 @@ final class AvatarSource {
         double scale=Math.min(1,2048d/Math.max(iw,ih));
         int sx=Math.max(1,(int)(iw*scale)),sy=Math.max(1,(int)(ih*scale));
         animations(z,"main");
+        humanoidGait();
         animations(z,"extra");
         // Two revisions can use the same skin but different timing. Never let a retake replace
         // an older clip with a same-named clip from another revision of the source.
@@ -171,13 +153,21 @@ final class AvatarSource {
             }
         }
     }
-    private void animations(ZipFile zip,String type) throws IOException {
-        String path="animations/"+type+".animation.json";
-        if (zip.getEntry(path)==null) return;
-        var animations=json(zip,path).getAsJsonObject("animations");
-        for (String name:animations.keySet()) {
-            if (clips.size()>=128 || clipBytes>=12<<20) break;
-            if (!AvatarData.name(name) || (type.equals("main") && !MAIN.contains(name))) continue;
+    private void animations(AvatarPack zip,String type) throws IOException {
+        String path=zip.asset("animation",type,"animations/"+type+".animation.json");
+        if (!zip.has(path)) return;
+        var animations=zip.json(path).getAsJsonObject("animations");
+        if (animations==null) return;
+        boolean main=type.equals("main");
+        // Prefer real locomotion tracks. Some controllers leave a named shell with no keys.
+        var names=new ArrayList<>(animations.keySet());
+        if (main) names.sort(Comparator.comparingInt(n->MAIN.contains(n)?0:n.equals("walk#")?1:2));
+        else names.sort(Comparator.comparingInt(n->n.length()==6 && n.startsWith("extra") && n.charAt(5)>='0' && n.charAt(5)<='7'?0:1));
+        for (String name:names) {
+            // Keep more local cues than the per-photo allowance. Only performed clips are attached.
+            if (clips.size()>=512 || clipBytes>=12<<20) break;
+            String key=main?locomotion(name):"+"+name;
+            if (!AvatarData.name(key) || clips.containsKey(key)) continue;
             var animation=animations.getAsJsonObject(name);
             var joints=animation.getAsJsonObject("bones");
             if (joints==null) continue;
@@ -192,7 +182,7 @@ final class AvatarSource {
                     if (raw==null) continue;
                     try {
                         var keys=new TreeMap<Float,float[]>();
-                        if (raw.isJsonObject()) {
+                        if (raw.isJsonObject() && !raw.getAsJsonObject().has("post") && !raw.getAsJsonObject().has("pre")) {
                             for (var e:raw.getAsJsonObject().entrySet()) keys.put(Float.parseFloat(e.getKey()),vector(e.getValue()));
                         } else keys.put(0f,vector(raw));
                         if (keys.isEmpty() || keys.size()>60000) continue;
@@ -208,19 +198,66 @@ final class AvatarSource {
                 }
             }
             if (tracks.isEmpty()) continue;
-            final float duration=length>0?length:1;
-            byte[] bytes=AvatarData.encode(out->{
-                out.writeFloat(duration);out.writeBoolean(loop);out.writeShort(tracks.size());
-                for (var t:tracks) {
-                    out.writeShort(t.bone());out.writeByte(t.channel());out.writeShort(t.keys().length/4);
-                    put(out,t.keys());
+            putClip(key,length>0?length:1,loop,tracks);
+        }
+    }
+    private static String locomotion(String name) {
+        if (MAIN.contains(name)) return name;
+        String key=name.toLowerCase(Locale.ROOT);
+        if (key.startsWith("animation.")) key=key.substring(key.lastIndexOf('.')+1);
+        if (key.startsWith("正常_")) key=key.substring(3);
+        if (MAIN.contains(key)) return key;
+        return switch (key) {
+            case "待机","待命","站立","idle1","new_idle_1" -> "idle";
+            case "行走","走路","walk#","walk_slow","walking" -> "walk";
+            case "奔跑","跑步","run#","sprint" -> "run";
+            case "跳跃","起跳","jumping" -> "jump";
+            case "下落","falling" -> "fall";
+            case "游泳" -> "swim";
+            case "水中漂浮","swim_standby" -> "swim_stand";
+            case "鞘翅飞行" -> "elytra_fly";
+            case "飞行" -> "fly";
+            case "受伤","hurt" -> "attacked";
+            case "死亡" -> "death";
+            case "潜行","sneak_walk" -> "sneaking";
+            default -> "";
+        };
+    }
+    private void putClip(String key,float duration,boolean loop,List<AvatarData.Track> tracks) throws IOException {
+        byte[] bytes=AvatarData.encode(out->{
+            out.writeFloat(duration);out.writeBoolean(loop);out.writeShort(tracks.size());
+            for (var t:tracks) {
+                out.writeShort(t.bone());out.writeByte(t.channel());out.writeShort(t.keys().length/4);
+                put(out,t.keys());
+            }
+        });
+        try { AvatarData.clip(bytes,bones.size()); } catch (IOException invalid) { return; }
+        clips.put(key,bytes);
+        durations.put(key,loop?Integer.MAX_VALUE:(int)Math.ceil(duration*20));
+        clipBytes+=bytes.length;
+    }
+    // Controller-only rigs may have no numeric gait. Approximate just the named human
+    // joints, leaving custom bones, authored motion and non-humanoid rigs alone.
+    private void humanoidGait() throws IOException {
+        if (!index.keySet().containsAll(List.of("LeftLeg","RightLeg","LeftArm","RightArm"))) return;
+        for (String key:List.of("idle","walk","run")) {
+            if (clips.containsKey(key)) continue;
+            boolean rest=key.equals("idle"),fast=key.equals("run");
+            float period=rest?3.6f:fast?.48f:.72f;
+            var tracks=new ArrayList<AvatarData.Track>();
+            for (var joint:List.of("RightArm","LeftArm","RightLeg","LeftLeg")) {
+                boolean arm=joint.endsWith("Arm");
+                if (rest && !arm) continue;
+                float swing=rest?1.6f:arm?(fast?40:22):(fast?52:30);
+                if (joint.startsWith("Left")!=arm) swing=-swing;
+                var keys=new float[9*4];
+                for (int i=0;i<=8;i++) {
+                    keys[i*4]=i*period/8;
+                    keys[i*4+1]=swing*(float)Math.sin(i*Math.PI/4);
                 }
-            });
-            try { AvatarData.clip(bytes,bones.size()); } catch (IOException invalid) { continue; }
-            String key=type.equals("main")?name:"+"+name;
-            clips.put(key,bytes);
-            durations.put(key,loop?Integer.MAX_VALUE:(int)Math.ceil(duration*20));
-            clipBytes+=bytes.length;
+                tracks.add(new AvatarData.Track(index.get(joint),0,keys));
+            }
+            putClip(key,period,true,tracks);
         }
     }
 }

@@ -25,8 +25,9 @@ public final class PhotoPort {
     static int visibleColor(net.minecraft.world.entity.LivingEntity actor) {
         return net.minecraft.world.item.alchemy.PotionContents.getColor(actor.getActiveEffects())&0xffffff;
     }
+    static boolean ysm() { return net.neoforged.fml.ModList.get().isLoaded("yes_steve_model") || net.neoforged.fml.ModList.get().isLoaded("ysm"); }
     static CompoundTag avatar(net.minecraft.server.level.ServerPlayer player) {
-        if (!net.neoforged.fml.ModList.get().isLoaded("yes_steve_model")) return new CompoundTag();
+        if (!ysm()) return new CompoundTag();
         var data=player.saveWithoutId(new CompoundTag());
         String key="yes_steve_model:model_id";
         for (String parent:new String[]{"ForgeCaps","neoforge:attachments","NeoForgeData","ForgeData"}) {
