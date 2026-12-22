@@ -66,11 +66,13 @@ public final class AuthorBlockAnnotationManager {
 
     public static void notifyAnnotationsChanged(boolean hasAny) {
         maybeHasAnnotations = hasAny;
+        BlockFootsteps.changed();
     }
 
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
         TRIGGER_COOLDOWN_TICK.clear();
+        BlockFootsteps.clear();
         LAST_WALK_BLOCK_POS.clear();
         maybeHasAnnotations = !AuthorManuscriptWorldData.get(event.getServer()).getBlockAnnotations().isEmpty();
     }
@@ -78,6 +80,7 @@ public final class AuthorBlockAnnotationManager {
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
         TRIGGER_COOLDOWN_TICK.clear();
+        BlockFootsteps.clear();
         LAST_WALK_BLOCK_POS.clear();
         maybeHasAnnotations = false;
     }
@@ -147,7 +150,7 @@ public final class AuthorBlockAnnotationManager {
         }
         BlockAnnotation ann = AuthorManuscriptWorldData.get(sl.getServer())
                 .getBlockAnnotation(sl.dimension().location().toString(), pos);
-        if (ann != null && MODE_SCRIPT_TRIGGER.equals(ann.mode())) {
+        if (ann != null && MODE_SCRIPT_TRIGGER.equals(ann.mode()) && !BlockFootsteps.conditional(ann)) {
             triggerBlockScript(sl, pos, ann, sp);
         }
     }
@@ -178,7 +181,7 @@ public final class AuthorBlockAnnotationManager {
         }
         BlockAnnotation ann = AuthorManuscriptWorldData.get(sl.getServer())
                 .getBlockAnnotation(sl.dimension().location().toString(), event.getPos());
-        if (ann != null && MODE_SCRIPT_TRIGGER.equals(ann.mode())) {
+        if (ann != null && MODE_SCRIPT_TRIGGER.equals(ann.mode()) && !BlockFootsteps.conditional(ann)) {
             triggerBlockScript(sl, event.getPos(), ann, sp);
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
@@ -283,13 +286,10 @@ public final class AuthorBlockAnnotationManager {
         if (event.getLevel().isClientSide || !(event.getLevel() instanceof ServerLevel sl)) {
             return;
         }
-        if (!maybeHasAnnotations || sl.getGameTime() % 5L != 0L) {
-            return;
-        }
+        if (!maybeHasAnnotations) return;
         AuthorManuscriptWorldData data = AuthorManuscriptWorldData.get(sl.getServer());
-        if (data.getBlockAnnotations().isEmpty()) {
-            return;
-        }
+        BlockFootsteps.tick(sl, data);
+        if (sl.getGameTime() % 5L != 0L || data.getBlockAnnotations().isEmpty()) return;
         String dim = sl.dimension().location().toString();
         for (BlockAnnotation ann : new ArrayList<>(data.getBlockAnnotations().values())) {
             if (dim.equals(ann.dim()) && MODE_INFINITE_CONTAINER.equals(ann.mode()) && sl.isLoaded(ann.pos())) {
