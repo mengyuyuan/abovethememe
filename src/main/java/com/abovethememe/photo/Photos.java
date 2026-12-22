@@ -294,6 +294,7 @@ public final class Photos {
         n.putString("Dim",p.level().dimension().location().toString());
         n.putDouble("X",p.getX()); n.putDouble("Y",p.getY()); n.putDouble("Z",p.getZ());
         n.putFloat("Yaw",p.getYRot()); n.putFloat("Pitch",p.getXRot());
+        n.putBoolean("Flying",p.getAbilities().flying);
         return n;
     }
     void nearby(Photo f,BlockPos src) {
@@ -403,9 +404,13 @@ public final class Photos {
     }
 
     static boolean safeSurface(ServerLevel sl,BlockPos feet,BlockPos floor) {
-        if (sl.isOutsideBuildHeight(floor) || sl.isOutsideBuildHeight(feet.above())) return false;
+        return safeSurface(sl,feet,floor,false);
+    }
+
+    private static boolean safeSurface(ServerLevel sl,BlockPos feet,BlockPos floor,boolean flying) {
+        if (floor.getY()<sl.getMinBuildHeight() || (!flying && sl.isOutsideBuildHeight(feet.above()))) return false;
         var ground=sl.getBlockState(floor);
-        if (ground.getCollisionShape(sl,floor).isEmpty() && sl.getFluidState(feet).isEmpty()) return false;
+        if (!flying && ground.getCollisionShape(sl,floor).isEmpty() && sl.getFluidState(feet).isEmpty()) return false;
         if (ground.is(net.minecraft.world.level.block.Blocks.MAGMA_BLOCK) || ground.is(net.minecraft.world.level.block.Blocks.CACTUS)) return false;
         for (var point:List.of(feet,feet.above(),floor)) {
             var state=sl.getBlockState(point);
@@ -416,15 +421,19 @@ public final class Photos {
     }
 
     static Vec3 landing(ServerLevel sl,Vec3 at,Entity p) {
+        return landing(sl,at,p,false);
+    }
+
+    static Vec3 landing(ServerLevel sl,Vec3 at,Entity p,boolean flying) {
         if (at==null || !Double.isFinite(at.x+at.y+at.z) || !sl.getWorldBorder().isWithinBounds(BlockPos.containing(at))) return null;
         var base=BlockPos.containing(at);
         Vec3 shared=null;
         for (var pos:BlockPos.withinManhattan(base,2,3,2)) {
-            if (sl.isOutsideBuildHeight(pos) || !sl.getWorldBorder().isWithinBounds(pos)) continue;
+            if ((!flying && sl.isOutsideBuildHeight(pos)) || !sl.getWorldBorder().isWithinBounds(pos)) continue;
             Vec3 point=pos.equals(base)?at:Vec3.atBottomCenterOf(pos);
-            var bounds=p.getBoundingBox().move(point.subtract(p.position()));
+            var bounds=p.getBoundingBox().move(p.position().scale(-1)).move(point);
             var floor=BlockPos.containing(point.add(0,-.1,0));
-            if (!safeSurface(sl,pos,floor) || !sl.noCollision(bounds) || !sl.getWorldBorder().isWithinBounds(bounds)) continue;
+            if (!safeSurface(sl,pos,floor,flying) || !sl.noCollision(bounds) || !sl.getWorldBorder().isWithinBounds(bounds)) continue;
             if (sl.getEntities(p,bounds,e -> e instanceof LivingEntity && e.isAlive()).isEmpty()) return point;
             if (shared==null) shared=point;
         }
@@ -449,18 +458,32 @@ public final class Photos {
         // their own return ticket, even when another copy of the paper is moved.
         UUID follow=f!=null && data.getBoolean("OobTaken")?f.id:null;
         var perch=follow==null && selected==null?PhotoWalk.home(p,f,back):null;
-        var point=perch!=null?perch.at():exits.resolve(follow,back,p,selected);
+        boolean flying=returnFlying(p,back);
+        var point=perch!=null?perch.at():exits.resolve(follow,back,p,selected,flying);
+        if (point==null) return;
         ServerLevel dest=point.level();
         Vec3 at=point.pos();
         p.stopRiding();
         departing(p,f);
         ModNetwork.safeTeleport(p,dest,at.x,at.y,at.z,back.getFloat("Yaw"),back.getFloat("Pitch"));
-        if (p.level()==studio()) return;
+        if (p.level()!=dest) return;
+        p.setDeltaMovement(Vec3.ZERO);
         p.fallDistance=0;
+        if (flying && p.getAbilities().mayfly && !p.getAbilities().flying) {
+            p.getAbilities().flying=true;
+            p.onUpdateAbilities();
+        }
         clearVisit(p,f);
         if (perch!=null) perch.restore(p);
         ModNetwork.sendToPlayer(p,new PhotoPacket("outside",new CompoundTag()));
     }
+    static boolean returnFlying(ServerPlayer p,CompoundTag back) {
+        // Old visits did not record flight. Never grant permission from a saved ticket.
+        var abilities=p.getAbilities();
+        return p.isSpectator() || abilities.mayfly &&
+                (back.contains("Flying")?back.getBoolean("Flying"):abilities.flying);
+    }
+
     private void clearVisit(ServerPlayer p,Photo f) {
         if (f!=null) f.focus.stop(f,p);
         var data=p.getPersistentData();
@@ -481,6 +504,7 @@ public final class Photos {
         exits.flush();
         if (p.level()!=studio()) exits.mark(f.id,p.serverLevel(),pos);
         var destination=exits.resolve(f.id,p.getPersistentData().getCompound(RETURN),p);
+        if (destination==null) return;
         f.visitor=null;
         f.data.remove("FirstVisit");
         boolean pressure=all && f.suppressed>now();
