@@ -161,6 +161,7 @@ public class ImpostorManager {
     public static class ModBusEvents {
         @SubscribeEvent
         public static void onCreateAttributes(EntityAttributeCreationEvent event) {
+            event.put(ModEntities.INK_FIGURE.get(),net.minecraft.world.entity.Mob.createMobAttributes().build());
             event.put(ModEntities.IMPOSTOR.get(), ImpostorEntity.createAttributes().build());
         }
     }

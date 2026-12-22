@@ -75,7 +75,7 @@ final class SceneLaws {
         return out;
     }
 
-    private static String weather(String text,boolean lock) {
+    static String weather(String text,boolean lock) {
         String v=text.toUpperCase(Locale.ROOT);
         if (lock && List.of("NONE","无","取消","关","解锁").contains(v)) return "NONE";
         return switch(v) {

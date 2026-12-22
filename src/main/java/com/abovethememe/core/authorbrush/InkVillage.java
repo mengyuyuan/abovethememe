@@ -34,6 +34,8 @@ public final class InkVillage {
         if (!(shop.level() instanceof ServerLevel sl) || !(shop.getTradingPlayer() instanceof ServerPlayer buyer)
                 || shop.getOffers().indexOf(offer)<0 || offer.getUses()<=0) return;
         var m=new CompoundTag();
+        if (FutureBook.watching(buyer))
+            new FutureBook.Event(FutureLine.When.TRADE,buyer).with(shop).with(offer.getResult()).fire();
         identity(shop,m);
         m.putBoolean("trade",true);
         m.putInt("index",shop.getOffers().indexOf(offer));

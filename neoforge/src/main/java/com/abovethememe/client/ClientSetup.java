@@ -236,6 +236,7 @@ public class ClientSetup {
         event.registerEntityRenderer(ModEntities.KINDNESS_SWORD.get(), KindnessSwordEntityRenderer::new);
         event.registerEntityRenderer(ModEntities.SPATIAL_RIFT.get(), SpatialRiftRenderer::new);
         event.registerEntityRenderer(ModEntities.WIRE_PULSE.get(), WirePulseRenderer::new);
+        event.registerEntityRenderer(ModEntities.INK_FIGURE.get(), InkFigureRenderer::new);
         event.registerEntityRenderer(ModEntities.STATION_WITNESS.get(), com.abovethememe.client.yulong.WitnessRenderer::new);
         event.registerEntityRenderer(ModEntities.STATION_STAFF.get(), com.abovethememe.client.yulong.WitnessRenderer::new);
         event.registerEntityRenderer(ModEntities.SPINE_CARRIAGE.get(), com.abovethememe.client.longji.CarriageRenderer::new);

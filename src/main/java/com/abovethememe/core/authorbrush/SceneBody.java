@@ -223,6 +223,10 @@ final class SceneBody {
         return body.getName().getString()+" · "+(body.isAlive()?decimal(body.getHealth())+" / "+decimal(body.getMaxHealth()):"寿尽");
     }
     static LivingEntity revise(ServerPlayer writer,LivingEntity original,Map<String,String> fields) {
+        return prepare(writer,original,fields).get();
+    }
+    // Future sentences must resolve every target and field before the first change.
+    static java.util.function.Supplier<LivingEntity> prepare(ServerPlayer writer,LivingEntity original,Map<String,String> fields) {
         var level=(ServerLevel)original.level();
         var input=bodyFields(fields);
         String hp=input.remove("生命");
@@ -389,16 +393,19 @@ final class SceneBody {
         }
         boolean full=isFull(hp);
         float health=hp==null || full?0:(float)number(hp,0,Float.MAX_VALUE);
-        specific.run();
-        if (body!=original) introduce(level,List.of(body));
-        changes.forEach(Runnable::run);
-        if (body!=original) original.discard();
-        if (hp!=null) {
-            if (!writingMax && !full) makeRoom(body,health);
-            RealityLogRewriter.forceSetHealthOrKill(level,body,writer,full?body.getMaxHealth():health);
-        } else if ((writingMax && wasFull) || body.getHealth()>body.getMaxHealth()) {
-            body.setHealth(body.getMaxHealth());
-        }
-        return body;
+        boolean maxWritten=writingMax;
+        return ()->{
+            specific.run();
+            if (body!=original) introduce(level,List.of(body));
+            changes.forEach(Runnable::run);
+            if (body!=original) original.discard();
+            if (hp!=null) {
+                if (!maxWritten && !full) makeRoom(body,health);
+                RealityLogRewriter.forceSetHealthOrKill(level,body,writer,full?body.getMaxHealth():health);
+            } else if ((maxWritten && wasFull) || body.getHealth()>body.getMaxHealth()) {
+                body.setHealth(body.getMaxHealth());
+            }
+            return body;
+        };
     }
 }
