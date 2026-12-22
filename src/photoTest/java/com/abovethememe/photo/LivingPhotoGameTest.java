@@ -2876,6 +2876,42 @@ public final class LivingPhotoGameTest {
     }
 
     @GameTest(template="arena",timeoutTicks=100)
+    public static void airbornePhotoReturn(GameTestHelper h) {
+        var level=h.getLevel();
+        var floor=h.absolutePos(new BlockPos(3,2,3));
+        level.setBlockAndUpdate(floor,Blocks.STONE.defaultBlockState());
+        var ground=Vec3.atBottomCenterOf(floor.above()).add(.16,0,-.08);
+        var air=ground.add(0,24.125,0);
+        var player=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"visitor"));
+        var exits=new PhotoExits(Photos.current,new CompoundTag());
+        var ticket=new CompoundTag();
+        ticket.putString("Dim",level.dimension().location().toString());
+        ticket.putDouble("X",air.x);ticket.putDouble("Y",air.y);ticket.putDouble("Z",air.z);
+        player.getAbilities().mayfly=true;
+        player.getAbilities().flying=true;
+        h.assertTrue(Photos.returnFlying(player,ticket),"Old tickets should respect current flight");
+        ticket.putBoolean("Flying",true);
+        player.getAbilities().flying=false;
+        var back=exits.resolve(null,ticket,player,null,Photos.returnFlying(player,ticket));
+        h.assertTrue(back!=null && back.level()==level && back.pos().equals(air),"Lost the floating entrance");
+        var door=new PhotoExits.Point(level,ground);
+        var cut=exits.resolve(null,ticket,player,door,true);
+        h.assertTrue(door.equals(cut),"A cut at a specific print should win over the personal ticket");
+        var id=UUID.randomUUID();
+        exits.mark(id,level,ground);
+        exits.mark(id,level,air);
+        h.assertTrue(door.equals(exits.resolve(id,ticket,player,null,true)),"A thrown print lost its safe backup");
+        h.assertTrue(door.equals(exits.resolve(null,ticket,player)),"Released creatures cannot borrow flight");
+        player.getAbilities().mayfly=false;
+        h.assertTrue(!Photos.returnFlying(player,ticket) && door.equals(exits.resolve(null,ticket,player,null,false)),
+                "The visitor should land below the ticket when flight is lost");
+        level.setBlockAndUpdate(floor,Blocks.STONE_SLAB.defaultBlockState());
+        var slab=exits.resolve(null,ticket,player,null,false);
+        h.assertTrue(slab!=null && slab.pos().equals(ground.add(0,-.5,0)),"Missed the slab below the entrance");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
     public static void dormantPaper(GameTestHelper h) {
         var sl=h.getLevel();
         var m=Photos.current;

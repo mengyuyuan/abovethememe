@@ -2,6 +2,7 @@ package com.abovethememe.photo;
 
 import java.util.*;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.*;
@@ -132,9 +133,9 @@ final class PhotoExits {
     }
 
     Point resolve(UUID id,CompoundTag home,Entity traveller) {
-        return resolve(id,home,traveller,null);
+        return resolve(id,home,traveller,null,false);
     }
-    Point resolve(UUID id,CompoundTag home,Entity traveller,Point selected) {
+    Point resolve(UUID id,CompoundTag home,Entity traveller,Point selected,boolean flying) {
         var options=new ArrayList<Point>();
         // An explicit cut at one copy applies to this person alone, not the other travellers.
         if (selected!=null && selected.level()!=photos.studio()) options.add(selected);
@@ -143,18 +144,57 @@ final class PhotoExits {
             var data=records.getCompound(id.toString());
             if (data.contains("Backup")) options.add(read(data.getCompound("Backup")));
         }
-        if (home.contains("Dim")) {
-            var original=home.copy();
-            original.putString("World",home.getString("Dim"));
-            options.add(read(original));
-        }
         for (var option:options) {
             if (option==null) continue;
             var at=Photos.landing(option.level,option.pos,traveller);
             if (at!=null) return new Point(option.level,at);
         }
+        // Only the visitor's own ticket may return them to open air. A thrown
+        // print and a mob released by a flying player still need a safe surface.
+        if (home.contains("Dim") && home.contains("X") && home.contains("Y") && home.contains("Z")) {
+            var original=home.copy();
+            original.putString("World",home.getString("Dim"));
+            var here=read(original);
+            if (here!=null && here.level.getWorldBorder().isWithinBounds(BlockPos.containing(here.pos))) {
+                here.level.getChunkAt(BlockPos.containing(here.pos));
+                var at=Photos.landing(here.level,here.pos,traveller,flying);
+                if (at==null) at=below(here.level,here.pos,traveller);
+                if (at!=null) return new Point(here.level,at);
+            }
+        }
         var world=photos.server.overworld();
-        var spawn=world.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,world.getSharedSpawnPos());
-        return new Point(world,Vec3.atBottomCenterOf(spawn));
+        var spawn=world.getSharedSpawnPos();
+        // An unloaded heightmap can report the build floor even in a normal world.
+        world.getChunkAt(spawn);
+        var safe=Photos.landing(world,Vec3.atBottomCenterOf(spawn),traveller);
+        if (safe==null) {
+            var top=world.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,spawn);
+            safe=Photos.landing(world,Vec3.atBottomCenterOf(top),traveller);
+        }
+        return safe==null?null:new Point(world,safe);
+    }
+
+    // Flight can be revoked while inside, or the entrance platform may be gone.
+    // Stop at the first surface below the entrance instead of crossing a cave roof.
+    private static Vec3 below(ServerLevel level,Vec3 home,Entity traveller) {
+        var base=BlockPos.containing(home);
+        int top=Math.min(base.getY(),level.getMaxBuildHeight()-1);
+        for (var column:BlockPos.withinManhattan(base,1,0,1)) {
+            if (!level.getWorldBorder().isWithinBounds(column)) continue;
+            var floor=new BlockPos.MutableBlockPos();
+            for (int y=top;y>=level.getMinBuildHeight();y--) {
+                floor.set(column.getX(),y,column.getZ());
+                var state=level.getBlockState(floor);
+                var shape=state.getCollisionShape(level,floor);
+                if (shape.isEmpty() && state.getFluidState().isEmpty()) continue;
+                double height=y+(shape.isEmpty()?0:shape.max(Direction.Axis.Y));
+                var at=column.equals(base)?new Vec3(home.x,height,home.z)
+                        :new Vec3(column.getX()+.5,height,column.getZ()+.5);
+                var safe=Photos.landing(level,at,traveller);
+                if (safe!=null) return safe;
+                break;
+            }
+        }
+        return null;
     }
 }
