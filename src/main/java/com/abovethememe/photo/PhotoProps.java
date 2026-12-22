@@ -147,7 +147,9 @@ final class PhotoProps {
         final Page page;
         final int take,t,lo,hi;
         CompoundTag saved;
+        long column;
         Slice(Page page,int take,int t,int lo,int hi) {
+            this.column=page.chunk;
             this.page=page; this.take=take; this.t=t; this.lo=lo; this.hi=hi;
         }
         int end() { return t+Math.min(hi,page.span)-lo; }
@@ -166,11 +168,16 @@ final class PhotoProps {
         for (int i=a;i<=b;i++) buckets.computeIfAbsent(i,k->new ArrayList<>()).add(s);
     }
     void attach(PhotoTake shot,Page page,long zero) {
+        attach(shot,page,zero,page.chunk);
+    }
+    void attach(PhotoTake shot,Page page,long zero,long column) {
         long offset=page.start-zero;
         if (offset>shot.after || offset+page.span < -shot.before) return;
         int lo=Math.max(0,-shot.before-(int)offset),hi=Math.min(LENGTH-1,shot.after-(int)offset);
         if (shot.after==0) hi=Math.min(hi,page.span);
-        add(new Slice(page,shot.index,(int)offset+lo,lo,hi));
+        var s=new Slice(page,shot.index,(int)offset+lo,lo,hi);
+        s.column=column;
+        add(s);
     }
     void load(Photo f) {
         for (Tag raw:f.data.getList(KEY,10)) {
@@ -186,7 +193,7 @@ final class PhotoProps {
         var rows=new ListTag();
         for (var s:slices.values()) {
             if (s.saved==null || s.saved.getInt("Span")!=s.end()-s.t)
-                s.saved=s.write(s.t,s.end(),s.page.chunk);
+                s.saved=s.write(s.t,s.end(),s.column);
             rows.add(s.saved);
         }
         data.put(KEY,rows);
@@ -214,7 +221,7 @@ final class PhotoProps {
                 if (i>startBucket && Math.floorDiv(s.t,LENGTH)<i) continue;
                 int first=Math.max(from,s.t),last=Math.min(to,s.end());
                 if (first>last) continue;
-                int x=ChunkPos.getX(s.page.chunk)+(f.dx>>4),z=ChunkPos.getZ(s.page.chunk)+(f.dz>>4);
+                int x=ChunkPos.getX(s.column)+(f.dx>>4),z=ChunkPos.getZ(s.column)+(f.dz>>4);
                 if (Math.abs(x*16.0+8-eye.x)>104 || Math.abs(z*16.0+8-eye.z)>104) continue;
                 rows.add(s.write(first,last,ChunkPos.asLong(x,z)));
                 if (s.page.kind==FALL) f.film.inFlight(s.page.block);

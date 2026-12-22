@@ -35,6 +35,7 @@ final class PhotoMob {
             if (stack.isEmpty()) continue;
             if (out==null) out=new CompoundTag();
             out.putString(slot(slot),BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+            PhotoWardrobe.capture(out,slot,stack);
         }
         if (mob instanceof VillagerDataHolder holder) {
             if (out==null) out=new CompoundTag();
@@ -56,7 +57,10 @@ final class PhotoMob {
         if (!row.contains(KEY,10)) return EMPTY;
         var raw=row.getCompound(KEY);
         var out=new CompoundTag();
-        for (var slot:SLOTS) copyId(raw,out,slot(slot));
+        for (var slot:SLOTS) {
+            copyId(raw,out,slot(slot));
+            if (out.contains(slot(slot))) PhotoWardrobe.copy(raw,out,slot);
+        }
         if (raw.contains("Job",8)) {
             copyId(raw,out,"Job");
             copyId(raw,out,"Region");

@@ -78,7 +78,7 @@ public final class FilmObserver {
         used=0;world=null;tick=Long.MIN_VALUE;workNanos=uploaded=uploadedForms=uploadedPixels=uploadedUv=0;
     }
     public static void visible(Entity e) {
-        if (mc.player==null || mc.level!=world || world==null || world.dimension()!=Level.OVERWORLD ||
+        if (mc.player==null || mc.level!=world || world==null || world.dimension()==Photos.STUDIO ||
                 e.level()!=world || (!(e instanceof net.minecraft.client.player.AbstractClientPlayer) &&
                 !FilmObjects.foreign(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()))) ||
                 e.isInvisible() || mc.player.distanceToSqr(e)>48*48 || world.getEntity(e.getId())!=e) return;
@@ -88,16 +88,19 @@ public final class FilmObserver {
         entry.id=e.getId();
     }
     static void tick() {
-        if (mc.level!=world || world!=null && world.getGameTime()<tick) {
-            clear();world=mc.level;
+        if (mc.level!=world) {
+            // A portal replaces ClientLevel. Only renderer references are level-local.
+            // Network logout still calls clear() and releases the entire exposure.
+            seen.clear();
+            world=mc.level;
         }
-        if (mc.player==null || world==null || world.dimension()!=Level.OVERWORLD || mc.isPaused()) return;
+        if (mc.player==null || world==null || world.dimension()==Photos.STUDIO || mc.isPaused()) return;
         long now=world.getGameTime();
-        if (now==tick) return;
+        if (now<=tick) return;
         tick=now;
         // First-person visitors never pass through the world renderer themselves.
         visible(mc.player);
-        if (seen.isEmpty() && order.isEmpty() && feeds.isEmpty()) return;
+        if (seen.isEmpty() && order.isEmpty() && feeds.isEmpty() && chunks.isEmpty()) return;
         long started=System.nanoTime();
         if (!seen.isEmpty()) {
             long until=started+1_500_000;
@@ -136,7 +139,7 @@ public final class FilmObserver {
                         }
                     }
                 } catch (RuntimeException | LinkageError unsupported) { /* retry private renderers infrequently */ }
-                target.next=now+(saved?FilmPose.STEP:mob instanceof net.minecraft.world.entity.player.Player?10:100);
+                target.next=now+(saved?FilmPose.STEP:mob instanceof net.minecraft.world.entity.player.Player?FilmPose.STEP*2:20);
                 rotate.add(id);
                 if (--budget==0 || System.nanoTime()>=until) break;
             }

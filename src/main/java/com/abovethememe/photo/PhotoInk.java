@@ -18,7 +18,7 @@ public final class PhotoInk {
     static final int LIMIT=200;
     private static FrameHistory history(ServerLevel sl) {
         var m=Photos.current;
-        return m!=null && m.server.overworld()==sl && m.server.isSameThread()?m.history:null;
+        return m!=null && sl.dimension()!=Photos.STUDIO && m.server==sl.getServer() && m.server.isSameThread()?m.history(sl):null;
     }
     static String clean(String text) {
         if (text==null) return "";
@@ -170,16 +170,19 @@ public final class PhotoInk {
             });
         }
         void copy(PhotoTake take,long key,long zero,int end) {
+            copy(take,key,zero,end,key);
+        }
+        void copy(PhotoTake take,long key,long zero,int end,long dest) {
             var list=columns.get(key);
             if (list==null) return;
             var earlier=new LinkedHashMap<UUID,FrameHistory.Record>();
             for (var r:list) {
                 if (r.tick()>=zero-take.before) break;
                 if (barrier(r.body()) && r.body().hasUUID("Actor")) earlier.put(r.body().getUUID("Actor"),r);
-                else add(take,r,zero);
+                else add(take,PhotoAtlas.project(r,dest),zero);
             }
-            for (var r:earlier.values()) if ("Prison".equals(r.body().getString("Phase"))) add(take,r,zero);
-            for (var r:list) if (r.tick()>=zero-take.before && r.tick()<=zero+end) take.record(r,(int)(r.tick()-zero));
+            for (var r:earlier.values()) if ("Prison".equals(r.body().getString("Phase"))) add(take,PhotoAtlas.project(r,dest),zero);
+            for (var r:list) if (r.tick()>=zero-take.before && r.tick()<=zero+end) take.record(PhotoAtlas.project(r,dest),(int)(r.tick()-zero));
         }
         private void add(PhotoTake take,FrameHistory.Record r,long zero) {
             var row=carry(r.body(),zero-take.before-r.tick());

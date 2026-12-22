@@ -69,7 +69,7 @@ final class FilmLink {
             // A bystander or the photographer may only have frames in an earlier segment.
             for (var player:p.serverLevel().players()) {
                 var who=player.getUUID();
-                if (player!=p && !shot.subjects.contains(who) && !shot.owns(player.chunkPosition().toLong())) continue;
+                if (player!=p && !shot.subjects.contains(who) && !shot.owns(shot.mapped(p.serverLevel(),player.chunkPosition().toLong()))) continue;
                 var spec=new CompoundTag();
                 spec.putUUID("Who",who);
                 spec.putString("Type","minecraft:player");
@@ -133,6 +133,14 @@ final class FilmLink {
         if (r==null) return;
         r.photo.lastUse=Photos.current.now();
         if (Photos.current.now()>=r.expiry) finish(p,r);
+    }
+    static void rebind(ServerPlayer old,ServerPlayer next) {
+        if (old==next || !old.getUUID().equals(next.getUUID())) return;
+        var request=pending.remove(old);
+        if (request!=null) pending.put(next,request);
+        var cache=delivered.remove(old);
+        if (cache!=null) delivered.put(next,cache);
+        FilmStream.rebind(old,next);
     }
     static void forget(ServerPlayer p) { pending.remove(p); delivered.remove(p); FilmStream.forget(p); }
     static void clear() { pending.clear(); delivered.clear(); FilmStream.clear(); }

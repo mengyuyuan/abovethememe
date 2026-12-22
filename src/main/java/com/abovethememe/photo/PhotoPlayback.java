@@ -85,7 +85,7 @@ final class PhotoPlayback {
         return new Vec3(r.getDouble("X"),r.getDouble("Y"),r.getDouble("Z"));
     }
     private static net.minecraft.client.particle.SpriteSet strip(String type) {
-        var id=ResourceLocation.tryParse("minecraft:"+type);
+        var id=ResourceLocation.tryParse(type.indexOf(':')<0?"minecraft:"+type:type);
         return id==null?null:((SparkRecorder.Atlas)mc.particleEngine).above$strip(id);
     }
     private static ResourceLocation frame(net.minecraft.client.particle.SpriteSet set,int phase) {
@@ -240,6 +240,9 @@ final class PhotoPlayback {
                 default -> Mth.clamp(r.getInt("Count"),1,32);
             };
             if (center.lengthSqr()>32*32) count=Math.min(count,4);
+            float sx=r.getFloat("Speed");
+            float sy=r.contains("SpeedY")?r.getFloat("SpeedY"):sx;
+            float sz=r.contains("SpeedZ")?r.getFloat("SpeedZ"):sx;
             // A stable per-emitter sequence keeps pause, replay and reverse deterministic.
             long seed=Double.doubleToLongBits(r.getDouble("Y"))^kind.hashCode()^r.getInt("Seed");
             for (int i=0;i<count;i++) {
@@ -256,12 +259,11 @@ final class PhotoPlayback {
                     double radius=(.35+1.15*Math.sqrt(phase))*(1+v*.53);
                     at=center.add(x*radius,.12+Math.sin(phase*Math.PI)*(.7+v*.38),z*radius);
                 } else if (directed) {
-                    double travel=age*r.getFloat("Speed");
-                    at=center.add(travel*r.getFloat("DX"),travel*r.getFloat("DY"),travel*r.getFloat("DZ"));
+                    at=center.add(age*sx*r.getFloat("DX"),age*sy*r.getFloat("DY"),age*sz*r.getFloat("DZ"));
                 } else if (dust) {
-                    double drift=age*Mth.clamp(r.getFloat("Speed"),-1,1);
-                    at=center.add(x*(r.getFloat("DX")+drift),v*(r.getFloat("DY")+drift)+phase*.52,
-                            z*(r.getFloat("DZ")+drift));
+                    at=center.add(x*(r.getFloat("DX")+age*Mth.clamp(sx,-1,1)),
+                            v*(r.getFloat("DY")+age*Mth.clamp(sy,-1,1))+phase*.52,
+                            z*(r.getFloat("DZ")+age*Mth.clamp(sz,-1,1)));
                 } else {
                     at=center.add(x*spread,v*spread+(kind.equals("Love")?phase*.75:0),z*spread);
                 }

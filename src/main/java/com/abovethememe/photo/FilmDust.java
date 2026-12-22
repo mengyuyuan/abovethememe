@@ -91,6 +91,23 @@ final class FilmDust {
         tiles.putByteArray(name,pixels);
         film.data.put(ICONS,tiles);
     }
+    // A registered emitter is a fallback for unobserved effects. Prefer recorded sprites
+    // at that position, which carry the actual tint, shape, trajectory and texture.
+    boolean near(int tick,int take,CompoundTag cue) {
+        for (int i=tick;i<=tick+3;i++) {
+            var entries=frames.get(i);
+            if (entries==null) continue;
+            var row=entries.get(take);
+            if (row==null) continue;
+            var points=ByteBuffer.wrap(row.data);
+            while (points.hasRemaining()) {
+                var p=Dot.read(points);
+                double x=p.x-cue.getDouble("X"),y=p.y-cue.getDouble("Y"),z=p.z-cue.getDouble("Z");
+                if (x*x+y*y+z*z<4) return true;
+            }
+        }
+        return false;
+    }
     boolean has(int tick,int take) {
         return frames.containsKey(tick) && frames.get(tick).containsKey(take);
     }

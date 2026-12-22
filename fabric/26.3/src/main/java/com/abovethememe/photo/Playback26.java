@@ -46,9 +46,13 @@ final class Playback26 {
     }
 
     static void swing(LivingEntity actor,float amount) {
+        swing(actor,amount,false);
+    }
+    static void swing(LivingEntity actor,float amount,boolean off) {
         var swing=actor.swingState;
-        swing.currentSwing=amount>0 ? new LivingEntity.SwingDescription(InteractionHand.MAIN_HAND,
-                actor.getMainHandItem().getAttackAnimation(),6) : null;
+        var hand=off?InteractionHand.OFF_HAND:InteractionHand.MAIN_HAND;
+        swing.currentSwing=amount>0 ? new LivingEntity.SwingDescription(hand,
+                actor.getItemInHand(hand).getAttackAnimation(),6) : null;
         swing.animation=swing.oldAnimation=amount;
         swing.ticks=(int)(amount*6);
     }

@@ -32,9 +32,9 @@ public final class PhotoMotion {
         AvatarData.clean(root);
         restored=root.getCompound(AvatarData.KEY);
     }
-    void save(CompoundTag root,FrameHistory history) {
+    void save(CompoundTag root,Collection<FrameHistory> histories) {
         int used=0;
-        for (var entry:history.history) {
+        for (var history:histories) for (var entry:history.history) {
             var row=entry.body();
             if (entry.actor() && row.contains(AvatarData.RIG)) used=attach(root,used,row,null);
         }
@@ -239,7 +239,7 @@ public final class PhotoMotion {
 
     // Send a single previous pose for timing jitter and the next few poses for sub-tick drawing.
     // The same path serves vanilla players, old negatives, shapeshifts and foreign meshes.
-    private static final List<String> CHANNELS=List.of("T","Y","Yaw","Body","Pitch","Stride","Pace","SwingProgress",
+    private static final List<String> CHANNELS=List.of("T","Y","Yaw","Body","Pitch","Stride","Pace","SwingProgress","OffSwing",
             "StepAge","Move","FromMove","FromAge",AvatarData.ACTION,AvatarData.AGE,"ArmAction",
             "ViewTick","GateYaw","Tilt","Locked","Progress","Death","UseLeft","Eye",PhotoFold.KEY,
             PhotoGesture.MOUTH,PhotoGesture.HAND,PhotoAlchemy.AURA);
@@ -258,7 +258,7 @@ public final class PhotoMotion {
     static boolean connects(Photo f,CompoundTag a,CompoundTag b) {
         int dt=b.getInt("T")-a.getInt("T");
         if (dt<=0 || dt>(a.getBoolean("FilmTrack") || a.getBoolean("PastAnimal")?4:3) || a.getBoolean("Absent") || b.getBoolean("Absent")
-                || a.getBoolean("Riding")!=b.getBoolean("Riding")
+                || b.getBoolean("CutHere") || a.getBoolean("Riding")!=b.getBoolean("Riding")
                 || a.getInt("Take")!=b.getInt("Take") || a.getInt("GateView")!=b.getInt("GateView")
                 || a.getInt("FluidView")!=b.getInt("FluidView") || !a.getString("Mob").equals(b.getString("Mob"))
                 || a.getBoolean("MissingSkin")!=b.getBoolean("MissingSkin")

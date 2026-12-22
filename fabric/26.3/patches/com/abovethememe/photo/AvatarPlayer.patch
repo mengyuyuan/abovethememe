@@ -4,7 +4,7 @@
              actor.yBodyRotO=actor.yBodyRot=angle("Body");
              actor.setXRot(actor.xRotO=angle("Pitch"));
 -            actor.oAttackAnim=actor.attackAnim=swing();
-+            Playback26.swing(actor,swing());
++            Playback26.swing(actor,swing(),low.getBooleanOr("OffSwing",false));
              if (actor instanceof com.abovethememe.client.slice.PhotoDouble past) {
                  if (past.shaped()) past.animate((float)between("ViewTick"),angle("GateYaw"));
 @@ -371,5 +371,5 @@

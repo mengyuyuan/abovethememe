@@ -438,6 +438,9 @@ com/abovethememe/util/SutherlandHodgmanClipper.java
 com/abovethememe/photo/CameraItem.java
 com/abovethememe/photo/Album.java
 com/abovethememe/photo/Photo.java
+com/abovethememe/photo/PhotoAtlas.java
+com/abovethememe/photo/PhotoJourney.java
+com/abovethememe/photo/PhotoWardrobe.java
 com/abovethememe/photo/PhotoCast.java
 com/abovethememe/photo/PhotoFocus.java
 com/abovethememe/photo/PhotoFinder.java

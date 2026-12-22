@@ -15,7 +15,7 @@
      public static void seen(Particle particle,ParticleOptions options) {
 -        if (!(particle instanceof TextureSheetParticle sprite) || !mc.isSameThread() || world==null ||
 +        if (!(particle instanceof SingleQuadParticle sprite) || !mc.isSameThread() || world==null ||
-                 world!=mc.level || world.dimension()!=Level.OVERWORLD || mc.player==null ||
+                 world!=mc.level || world.dimension()==Photos.STUDIO || mc.player==null ||
                  live.containsKey(sprite) || fresh.containsKey(sprite) || fresh.size()>=FilmDust.COUNT) return;
 @@ -87,11 +87,12 @@
      }

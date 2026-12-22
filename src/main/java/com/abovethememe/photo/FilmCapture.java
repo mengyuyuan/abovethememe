@@ -111,13 +111,17 @@ final class FilmCapture {
             // Resolve the texture bound by each public draw pass. No class or path is supplied by a photo.
             var layer=material(type);
             if (layer==null) return discard;
-            // The body, item in hand and vanilla equipment already have native playback.
+            // A vanilla atlas can contain a mod's weapon or armour. Filter each stitched
+            // sprite, keeping the player's skin and ordinary equipment on the native path.
+            var texture=mc.getTextureManager().getTexture(layer,null);
+            boolean avatar=mob instanceof net.minecraft.client.player.AbstractClientPlayer;
             if (mob instanceof net.minecraft.client.player.AbstractClientPlayer player &&
-                    (!FilmObjects.foreign(layer) || layer.equals(com.abovethememe.client.slice.PaperPlayer.surface(player))))
+                    (!(texture instanceof TextureAtlas) && !FilmObjects.foreign(layer) ||
+                            layer.equals(com.abovethememe.client.slice.PaperPlayer.surface(player))))
                 return discard;
             int offset=type instanceof FilmOffset shift?shift.above$photoOffset():0;
-            if (mc.getTextureManager().getTexture(layer,null) instanceof TextureAtlas sheet) {
-                stream.layer(-1,type.mode(),offset,atlas.pass(layer,sheet));
+            if (texture instanceof TextureAtlas sheet) {
+                stream.layer(-1,type.mode(),offset,atlas.pass(layer,sheet,avatar));
             } else {
                 int slot=atlas.slot(new FilmAtlas.Layer(layer,null));
                 if (slot<0) return discard;
@@ -141,9 +145,10 @@ final class FilmCapture {
         final FilmObserver.Book forms=new FilmObserver.Book();
         final Deque<CompoundTag> rows=new ArrayDeque<>();
         final Map<UUID,Entity> nearby=new HashMap<>();
-        final net.minecraft.client.multiplayer.ClientLevel level=mc.level;
+        final net.minecraft.client.multiplayer.ClientPacketListener connection=mc.getConnection();
         int used;
         Batch(CompoundTag ask) {
+            var level=mc.level;
             token=ask.getUUID("Id");
             request=ask;
             var wanted=new HashSet<UUID>();
@@ -170,7 +175,10 @@ final class FilmCapture {
     private static void develop() {
         var batch=pending;
         if (batch==null) return;
-        if (mc.level!=batch.level) { pending=null;return; }
+        // A portal replaces ClientLevel, even though the same player and shutter
+        // are still connected. Never forward a pending exposure to a new connection.
+        if (mc.getConnection()!=batch.connection) { pending=null;return; }
+        if (mc.level==null || mc.player==null) return;
         long until=System.nanoTime()+2_000_000;
         boolean readback=false;
         while (!batch.rows.isEmpty() && batch.used<FilmArt.TOTAL) {

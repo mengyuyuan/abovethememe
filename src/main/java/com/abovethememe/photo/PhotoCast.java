@@ -67,7 +67,8 @@ final class PhotoCast {
                 row.putString("Mob",PhotoFace.kind(face));
             }
             row.putInt("Number",number);
-            row.putLong("Place",place.asLong());
+            row.putLong("Place",f.atlas.original(place).asLong());
+            row.putString("World",PhotoAtlas.label(f.atlas.dimension(f.key(place))));
             row.putBoolean("Visible",visible(tick));
             Integer prev=previous(tick),next=next(tick);
             if (prev!=null) row.putInt("PreviousPart",prev);

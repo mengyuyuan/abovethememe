@@ -37,9 +37,10 @@ public final class FrameHistory {
             if (rows.isEmpty()) columns.remove(old.chunk);
         }
     }
-    private void copyColumn(PhotoTake shot,ServerLevel sl,long key,long cursor,int elapsed) {
-        ink.copy(shot,key,cursor-elapsed,elapsed);
-        props.copyColumn(shot,key,cursor-elapsed);
+    void copyColumn(PhotoTake shot,ServerLevel sl,long key,long cursor,int elapsed) {
+        long dest=shot.mapped(sl,key);
+        ink.copy(shot,key,cursor-elapsed,elapsed,dest);
+        props.copyColumn(shot,key,cursor-elapsed,dest);
         var rows=columns.get(key);
         if (rows==null) return;
         for (Record r:rows) {
@@ -113,10 +114,11 @@ public final class FrameHistory {
         if (manager==null || manager.server!=sl.getServer()) return;
         BlockState before=chunk.getBlockState(pos);
         if (before==state) return;
-        if (sl.dimension()==Level.OVERWORLD) {
+        if (sl.dimension()!=Photos.STUDIO) {
             long key=chunk.getPos().toLong();
-            manager.history.footprints.invalidate(key);
-            manager.history.relief.changed(key);
+            var source=manager.history(sl);
+            source.footprints.invalidate(key);
+            source.relief.changed(key);
         }
         if (sl.dimension()==Photos.STUDIO) {
             if (projecting(sl,pos)) return;
@@ -127,7 +129,8 @@ public final class FrameHistory {
             return;
         }
         if (!manager.memory.mounts.isEmpty() && !state.is(chunk.getBlockState(pos).getBlock())) PhotoMounts.forget(sl,pos);
-        if (sl.dimension()!=Level.OVERWORLD || !sl.isPositionEntityTicking(pos)) return;
+        if (!sl.isPositionEntityTicking(pos)) return;
+        var history=manager.history(sl);
         CompoundTag event=new CompoundTag();
         event.putLong("Pos",pos.asLong());
         event.put("From",NbtUtils.writeBlockState(before));
@@ -135,21 +138,21 @@ public final class FrameHistory {
         if (before.hasBlockEntity()) {
             BlockEntity be=chunk.getBlockEntities().get(pos);
             if (be!=null) {
-                var previous=manager.history.changed.contains(be)?manager.history.baseline.get(be):null;
+                var previous=history.changed.contains(be)?history.baseline.get(be):null;
                 event.put("Prev",previous==null?PhotoPort.save(be):previous);
                 if (state.is(before.getBlock())) event.put("Next",PhotoPort.save(be));
             }
         }
-        manager.history.pending.add(new Record(sl.getGameTime(),chunk.getPos().toLong(),false,event));
+        history.pending.add(new Record(sl.getGameTime(),chunk.getPos().toLong(),false,event));
     }
 
     void watch(ServerLevel level,BlockPos pos) {
-        if (level.dimension()!=Level.OVERWORLD) return;
+        if (level.dimension()==Photos.STUDIO) return;
         remember(level.getBlockEntity(pos));
     }
 
     void handle(ServerPlayer player,BlockPos pos) {
-        if (player.serverLevel().dimension()!=Level.OVERWORLD) return;
+        if (player.serverLevel().dimension()==Photos.STUDIO) return;
         watch(player.serverLevel(),pos);
         if (player.level().getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity)
             handles.put(player,pos.immutable());
@@ -161,8 +164,8 @@ public final class FrameHistory {
         if (!(be instanceof net.minecraft.world.Container) || !(be.getLevel() instanceof ServerLevel sl) ||
                 !sl.getServer().isSameThread()) return;
         Photos m=Photos.current;
-        if (m!=null && sl==m.server.overworld() && !be.isRemoved())
-            m.history.baseline.computeIfAbsent(be,PhotoPort::save);
+        if (m!=null && m.server==sl.getServer() && sl.dimension()!=Photos.STUDIO && !be.isRemoved())
+            m.history(sl).baseline.computeIfAbsent(be,PhotoPort::save);
     }
 
     public static void inventory(ServerLevel sl,BlockPos pos) {
@@ -175,7 +178,7 @@ public final class FrameHistory {
         if (sl.dimension()==Photos.STUDIO) m.edit(pos);
         else {
             m.exits.changed(be);
-            if (sl.dimension()==Level.OVERWORLD) m.history.changed.add(be);
+            m.history(sl).changed.add(be);
         }
     }
 
@@ -206,7 +209,7 @@ public final class FrameHistory {
         f.putFloat("Yaw",e.getYHeadRot()); f.putFloat("Pitch",e.getXRot()); f.putFloat("Body",e.yBodyRot);
         f.putFloat("Eye",e.getEyeHeight());
         if (e instanceof ServerPlayer p) {
-            if (PlayerBlockCaptivityManager.isPlayerCaptive(p) || p.isInvisible() || p.isSpectator()) {
+            if (PlayerBlockCaptivityManager.isPlayerCaptive(p) || p.isInvisible() || p.isSpectator() || p.deathTime>=20) {
                 f.putBoolean("Absent",true);
                 return f;
             }
@@ -242,10 +245,16 @@ public final class FrameHistory {
         f.putBoolean("Swim",e.isSwimming());
         f.putBoolean("Flying",e.isFallFlying());
         f.putBoolean("Using",e.isUsingItem());
-        if (e.isUsingItem()) f.putInt("UseLeft",e.getUseItemRemainingTicks());
+        if (e.isUsingItem()) {
+            f.putInt("UseLeft",e.getUseItemRemainingTicks());
+            if (e.getUsedItemHand()==net.minecraft.world.InteractionHand.OFF_HAND) f.putBoolean("OffUse",true);
+        }
+        if (e.swingingArm==net.minecraft.world.InteractionHand.OFF_HAND) f.putBoolean("OffSwing",true);
         f.putInt("Death",e.deathTime);
         for (var slot:EquipmentSlot.values()) {
-            if (slot==EquipmentSlot.MAINHAND || e.getItemBySlot(slot).isEmpty()) continue;
+            if (e.getItemBySlot(slot).isEmpty()) continue;
+            PhotoWardrobe.capture(f,slot,e.getItemBySlot(slot));
+            if (slot==EquipmentSlot.MAINHAND) continue;
             f.putString("Wear"+slot.name(),BuiltInRegistries.ITEM.getKey(e.getItemBySlot(slot).getItem()).toString());
         }
         return f;
@@ -264,7 +273,10 @@ public final class FrameHistory {
         if (e instanceof ImpostorEntity imp) return PhotoFace.record(imp);
         var frame=describe(e,e.getUUID(),e instanceof ServerPlayer p?p.getGameProfile().getName():e.getName().getString());
         if (e instanceof ServerPlayer player) {
-            if (Photos.current!=null) Photos.current.motion.record(player,tick,frame);
+            if (Photos.current!=null) {
+                Photos.current.motion.record(player,tick,frame);
+                if (Photos.current.journey.cut(player.getUUID())) frame.putBoolean("CutHere",true);
+            }
             var at=observe(player,player.containerMenu,false);
             if (at!=null) frame.putLong("Lid",at.asLong());
             else handles.remove(player);
@@ -275,8 +287,11 @@ public final class FrameHistory {
     }
 
     void expose(PhotoTake shot,LivingEntity e) {
-        if (e instanceof ServerPlayer || e instanceof ImpostorEntity)
-            shot.film.append(true,0,sample(e,shot.taken),shot.index);
+        if (e instanceof ServerPlayer || e instanceof ImpostorEntity) {
+            long key=e.chunkPosition().toLong();
+            var row=new Record(shot.taken,key,true,sample(e,shot.taken));
+            shot.film.append(true,0,PhotoAtlas.project(row,shot.mapped((ServerLevel)e.level(),key)).body(),shot.index);
+        }
         else animals.capture(shot,e,null);
     }
 
@@ -291,7 +306,14 @@ public final class FrameHistory {
     }
 
     void tick(ServerLevel sl,Collection<PhotoTake> developing) {
-        long began=timing==null?0:System.nanoTime();
+        begin(sl);
+        var levels=Map.of(PhotoAtlas.name(sl),sl);
+        for (var shot:developing) develop(sl,shot,levels);
+        finish(sl);
+    }
+    private long began;
+    void begin(ServerLevel sl) {
+        began=timing==null?0:System.nanoTime();
         now=sl.getGameTime();
         int window=ServerConfig.PHOTO_MAX_BEFORE.get()*1200;
         age=Math.min(window,age+1);
@@ -352,52 +374,70 @@ public final class FrameHistory {
             }
         }
         flushInventories(now);
-        for (PhotoTake shot:developing) {
-            Photo f=shot.film;
-            // An in-tick shutter must not consume the first future tick before it actually happens.
-            if (shot.end==0 && shot.taken==now) {
-                props.develop(shot,now);
-                for (Record r:pending) if (r.tick<=now) recordNow(shot,sl,r,(int)(r.tick-now));
-                f.dirty=true;
-                continue;
-            }
+    }
+
+    private FrameHistory source(ServerLevel main,ServerLevel actual) {
+        return main==actual?this:Photos.current.history(actual);
+    }
+    void develop(ServerLevel sl,PhotoTake shot,Map<String,ServerLevel> levels) {
+        Photo f=shot.film;
+        boolean shutter=shot.end==0 && shot.taken==now;
+        if (!shutter) {
             shot.end++;
-            f.weather.track(shot.climate).add(shot.end,day,now,conditions,f);
-            props.develop(shot,now);
+            f.weather.track(shot.climate).add(shot.end,sl.getDayTime(),now,PhotoWeather.conditions(sl),f);
             f.end=Math.max(f.end,shot.end);
             for (UUID id:shot.subjects) {
-                var e=sl.getEntity(id);
+                var e=PhotoJourney.locate(sl,id);
                 var animal=shot.animals.get(id);
-                if (e==null) {
+                if (e==null || !(e.level() instanceof ServerLevel level)) {
                     if (animal!=null) animal.follow(shot.end,null,false);
                     continue;
                 }
+                var h=source(sl,level);
                 long key=e.chunkPosition().toLong();
-                if (shot.add(sl,key,shot.end)) {
-                    Scene.extendLandscape(f,sl,key);
-                    copyColumn(shot,sl,key,now,shot.end);
+                if (shot.add(level,key,shot.end)) {
+                    Scene.extendLandscape(f,level,shot.mapped(level,key));
+                    h.copyColumn(shot,level,key,now,shot.end);
                 }
-                if (!shot.area.contains(key)) continue;
-                if (animal!=null) animal.follow(shot.end,e instanceof LivingEntity l?l:null,shot.end==shot.after || props.changedSeats.contains(id));
-                else if (shot.outside && shot.end==shot.after && now%2!=0 && !props.changedSeats.contains(id) &&
-                        (e instanceof ServerPlayer || e instanceof ImpostorEntity) && !e.isInvisible())
-                    f.append(true,shot.end,sample((LivingEntity)e,now),shot.index);
+                long dest=shot.mapped(level,key);
+                if (!shot.area.contains(dest)) continue;
+                boolean last=shot.end==shot.after || h.props.changedSeats.contains(id);
+                if (animal!=null) animal.follow(shot.end,e instanceof LivingEntity l?l:null,last,dest);
+                else if (shot.outside && shot.end==shot.after && now%2!=0 && !h.props.changedSeats.contains(id)
+                        && (e instanceof ServerPlayer || e instanceof ImpostorEntity) && !e.isInvisible()) {
+                    var row=new Record(now,key,true,h.sample((LivingEntity)e,now));
+                    f.append(true,shot.end,PhotoAtlas.project(row,dest).body(),shot.index);
+                }
             }
             for (var it=shot.localActors.iterator();it.hasNext();) {
                 var id=it.next();
-                var e=sl.getEntity(id);
+                var e=PhotoJourney.locate(sl,id);
                 var animal=shot.animals.get(id);
-                if (animal!=null && animal.row.getInt("Release")<=shot.end)
-                    animal.follow(shot.end,e instanceof LivingEntity l && shot.owns(e.chunkPosition().toLong())?l:null,
-                        shot.end==shot.after || props.changedSeats.contains(id));
+                if (animal!=null && animal.row.getInt("Release")<=shot.end) {
+                    var level=e==null?sl:(ServerLevel)e.level();
+                    long dest=e==null?PhotoAtlas.NONE:shot.mapped(level,e.chunkPosition().toLong());
+                    animal.follow(shot.end,e instanceof LivingEntity l && shot.owns(dest)?l:null,
+                            shot.end==shot.after || source(sl,level).props.changedSeats.contains(id),dest);
+                }
                 if (e==null && animal!=null && animal.row.getBoolean("Fallen")) {
                     animal.row.putBoolean("Ended",true);
                     it.remove();
                 }
             }
-            for (Record r:pending) recordNow(shot,sl,r,shot.end);
-            f.dirty=true;
         }
+        for (String name:shot.worlds) {
+            var level=levels.get(name);
+            if (level==null) continue;
+            var h=source(sl,level);
+            h.props.develop(shot,now,name);
+            for (Record r:h.pending) if (!shutter || r.tick<=now)
+                h.recordNow(shot,level,r,shutter?(int)(r.tick-now):shot.end);
+        }
+        f.dirty=true;
+    }
+
+    void finish(ServerLevel sl) {
+        int window=ServerConfig.PHOTO_MAX_BEFORE.get()*1200;
         for (var row:pending) rememberRecord(row);
         pending.clear();
         long expire=now-window;
@@ -414,6 +454,9 @@ public final class FrameHistory {
     }
 
     private void recordHistory(PhotoTake shot,ServerLevel sl,Record r,int time,long zero) {
+        long dest=shot.mapped(sl,r.chunk());
+        if (!shot.area.contains(dest)) return;
+        r=PhotoAtlas.project(r,dest);
         shot.record(r,time);
         var row=r.body();
         if (r.actor() || !row.contains("Combatant",10) || !row.hasUUID("Actor") || !shot.owns(r.chunk())
@@ -425,7 +468,7 @@ public final class FrameHistory {
             var current=sl.getEntity(id) instanceof Mob mob?mob:null;
             // A scenery shutter will capture all still-living residents after collecting history.
             if (shot.end==0 && shot.subjects.isEmpty() && current!=null && current.isAlive() &&
-                    shot.owns(current.chunkPosition().toLong())) return;
+                    shot.owns(shot.mapped(sl,current.chunkPosition().toLong()))) return;
             animals.encounter(shot,id,row.getCompound("Combatant"),current,zero,shot.end);
             track=shot.animals.get(id);
         }
@@ -438,7 +481,7 @@ public final class FrameHistory {
         if (r.actor() || !shot.outside || time<0 || !row.hasUUID("Actor")) return;
         boolean born="Birth".equals(row.getString("Cue"));
         if (!born && !("Rise".equals(row.getString("Phase")) && PhotoInk.is(row))) return;
-        if (!shot.owns(r.chunk())) return;
+        if (!shot.owns(shot.mapped(sl,r.chunk()))) return;
         var id=row.getUUID("Actor");
         // Neither a birth nor a revival should extend the original subjects' footprint.
         if (!shot.animals.containsKey(id) && sl.getEntity(id) instanceof net.minecraft.world.entity.Mob mob)
@@ -451,16 +494,20 @@ public final class FrameHistory {
             var trail=trails.get(id);
             if (trail!=null) for (Step step:trail) if (step.tick>=shutter-shot.before && step.tick<=shutter) shot.add(sl,step.chunk,0);
         }
+        if (Photos.current!=null && Photos.current.history(sl)==this) Photos.current.journey.collect(shot,sl,shutter);
         step("trails");
         props.collect(shot,sl,shutter,now);
         int budget=12;
         for (var e:sl.getAllEntities()) {
-            if (!shot.owns(e.chunkPosition().toLong()) || !FilmObjects.extra(e)) continue;
+            if (!FilmObjects.extra(e)) continue;
+            long key=e.chunkPosition().toLong(),dest=shot.mapped(sl,key);
+            if (!shot.owns(dest)) continue;
             var type=net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(e.getType());
-            shot.film.append(true,0,FilmObjects.motion(e,type.toString()),shot.index);
+            shot.film.append(true,0,PhotoAtlas.project(new Record(shutter,key,true,FilmObjects.motion(e,type.toString())),dest).body(),shot.index);
             if (--budget==0) break;
         }
-        for (var key:shot.area) ink.copy(shot,key,shutter,0);
+        for (var key:shot.area) if (shot.world.equals(shot.film.atlas.dimension(key)))
+            ink.copy(shot,shot.film.atlas.source(key),shutter,0,key);
         shot.film.weather.collect(shot,weather,sl,shutter);
         step("props_weather");
         if (shot.before==0) {

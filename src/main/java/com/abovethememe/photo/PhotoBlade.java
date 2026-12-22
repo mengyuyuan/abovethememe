@@ -24,8 +24,8 @@ public final class PhotoBlade {
     static final int BAG=1,OFF=2,FLOOR=3,TARGET=4,BLOCK=5,ITEM=6,SELF=7,WORLD=8;
     private static FrameHistory recording(Entity who) {
         var m=Photos.current;
-        return m!=null && who!=null && who.level()==m.server.overworld() && m.server.isSameThread()
-                && !who.isInvisible() && !who.isSpectator()?m.history:null;
+        return m!=null && who!=null && who.level() instanceof net.minecraft.server.level.ServerLevel source && source.dimension()!=Photos.STUDIO && m.server==source.getServer() && m.server.isSameThread()
+                && !who.isInvisible() && !who.isSpectator()?m.history(source):null;
     }
     private static boolean paper(ItemStack item) {
         return !item.isEmpty() && (item.getItem() instanceof JsonTraitPaperItem || item.getItem() instanceof SeveredHealthBarItem);

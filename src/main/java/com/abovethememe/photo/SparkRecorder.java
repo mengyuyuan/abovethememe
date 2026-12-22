@@ -27,6 +27,7 @@ public final class SparkRecorder {
     private static final Map<TextureSheetParticle,Integer> fresh=new LinkedHashMap<>();
     private static final NavigableMap<Long,byte[]> history=new TreeMap<>();
     private static final Map<TextureAtlasSprite,Tile> tiles=new WeakHashMap<>();
+    private static final Map<Long,String> dimensions=new HashMap<>();
     private static final Map<Long,Tile> lookup=new HashMap<>();
     private static final Deque<Feed> feeds=new ArrayDeque<>();
     private static final ByteBuffer scratch=ByteBuffer.allocate(FilmDust.STRIDE*FilmDust.COUNT);
@@ -65,12 +66,12 @@ public final class SparkRecorder {
         }
     }
     static void clear() {
-        history.clear();live.clear();fresh.clear();tiles.clear();lookup.clear();feeds.clear();
+        history.clear();dimensions.clear();live.clear();fresh.clear();tiles.clear();lookup.clear();feeds.clear();
         tick=Long.MIN_VALUE;sequence=used=0;nanos=uploaded=nextSlot=0;world=null;
     }
     public static void seen(Particle particle,ParticleOptions options) {
         if (!(particle instanceof TextureSheetParticle sprite) || !mc.isSameThread() || world==null ||
-                world!=mc.level || world.dimension()!=Level.OVERWORLD || mc.player==null ||
+                world!=mc.level || world.dimension()==Photos.STUDIO || mc.player==null ||
                 live.containsKey(sprite) || fresh.containsKey(sprite) || fresh.size()>=FilmDust.COUNT) return;
         try {
             var access=(PhotoSparkAccess)particle;
@@ -107,12 +108,13 @@ public final class SparkRecorder {
         new FilmDust.Dot(id,tile.slot,x,y,z,size,roll,color,a.above$sparkLight(1)).put(scratch);
     }
     static void tick() {
-        if (world!=mc.level || world!=null && world.getGameTime()<tick) {
-            clear();world=mc.level;
+        if (world!=mc.level) {
+            live.clear();fresh.clear();
+            world=mc.level;
         }
-        if (world==null || world.dimension()!=Level.OVERWORLD || mc.player==null || mc.isPaused()) return;
+        if (world==null || world.dimension()==Photos.STUDIO || mc.player==null || mc.isPaused()) return;
         long now=world.getGameTime();
-        if (now==tick) return;
+        if (now<=tick) return;
         tick=now;
         if (fresh.isEmpty() && live.isEmpty() && feeds.isEmpty() && history.isEmpty()) return;
         long start=System.nanoTime();
@@ -138,13 +140,16 @@ public final class SparkRecorder {
             fresh.clear();
             if (scratch.position()>0) {
                 history.put(tick,Arrays.copyOf(scratch.array(),scratch.position()));
+                dimensions.put(tick,PhotoAtlas.name(world));
                 used+=scratch.position()+96;
             }
         }
         if (!history.isEmpty()) {
             long first=now-Math.max(60,ServerConfig.PHOTO_MAX_BEFORE.get()*1200L);
-            while (!history.isEmpty() && (used>RING || history.firstKey()<first))
+            while (!history.isEmpty() && (used>RING || history.firstKey()<first)) {
+                dimensions.remove(history.firstKey());
                 used-=history.pollFirstEntry().getValue().length+96;
+            }
         }
         if (!feeds.isEmpty()) {
             if (history.isEmpty()) feeds.removeIf(feed->now>feed.last+4);
@@ -161,7 +166,8 @@ public final class SparkRecorder {
     private static final class Feed {
         final UUID token;
         final long taken,last;
-        final Set<Long> cells=new HashSet<>(),sent=new HashSet<>();
+        final Map<String,Set<Long>> cells=new HashMap<>();
+        final Set<Long> sent=new HashSet<>();
         long cursor;
         Feed(CompoundTag ask) {
             token=ask.getUUID("Id");taken=ask.getLong("Taken");
@@ -169,7 +175,13 @@ public final class SparkRecorder {
             add(ask);
         }
         void add(CompoundTag packet) {
-            for (long cell:packet.getLongArray("Cells")) cells.add(cell);
+            var local=cells.computeIfAbsent(PhotoAtlas.world(packet),k->new HashSet<>());
+            for (long cell:packet.getLongArray("Cells")) local.add(cell);
+            var other=packet.getCompound("OtherCells");
+            for (String world:other.getAllKeys()) {
+                var set=cells.computeIfAbsent(world,k->new HashSet<>());
+                for (long cell:other.getLongArray(world)) set.add(cell);
+            }
         }
     }
     static void expose(CompoundTag ask) {
@@ -197,6 +209,9 @@ public final class SparkRecorder {
             feeds.addLast(feed);
             idle=0;
             feed.cursor=frame.getKey()+1;
+            String dim=dimensions.getOrDefault(frame.getKey(),PhotoAtlas.HOME);
+            var cells=feed.cells.get(dim);
+            if (cells==null) continue;
             var buffer=ByteBuffer.wrap(frame.getValue());
             var icons=new ListTag();
             scratch.clear();
@@ -204,7 +219,7 @@ public final class SparkRecorder {
             while (buffer.hasRemaining()) {
                 int offset=buffer.position();
                 var dot=FilmDust.Dot.read(buffer);
-                if (!feed.cells.contains(dot.cell())) continue;
+                if (!cells.contains(dot.cell())) continue;
                 var tile=lookup.get(dot.icon());
                 if (tile==null || !tile.read()) continue;
                 if (!feed.sent.contains(tile.id)) {
@@ -220,6 +235,7 @@ public final class SparkRecorder {
             if (scratch.position()==0) continue;
             var packet=new CompoundTag();
             packet.putUUID("Id",feed.token);packet.putInt("T",(int)(frame.getKey()-feed.taken));
+            packet.putString("World",dim);
             packet.putByteArray("Points",Arrays.copyOf(scratch.array(),scratch.position()));
             if (!icons.isEmpty()) packet.put("Tiles",icons);
             Viewer.send("filmDust",packet);

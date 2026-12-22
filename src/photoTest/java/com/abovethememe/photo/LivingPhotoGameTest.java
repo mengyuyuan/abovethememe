@@ -3359,4 +3359,102 @@ public final class LivingPhotoGameTest {
             });
         });
     }
+    @GameTest(template="arena",timeoutTicks=160)
+    public static void journeyColumnsAndEvents(GameTestHelper h) {
+        var sl=h.getLevel();
+        var other=sl.getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+        h.assertTrue(other!=null,"No Nether in test server");
+        var origin=h.absolutePos(new BlockPos(1,1,1));
+        var pos=new BlockPos(origin.getX(),65,origin.getZ());
+        var tag=new CompoundTag();
+        tag.putUUID("Id",UUID.randomUUID());
+        tag.putLong("Center",pos.asLong());
+        tag.putInt("Before",12);
+        tag.putInt("End",24);
+        tag.putInt("After",40);
+        tag.putBoolean("Outside",true);
+        var f=new Photo(tag,0);
+        var shot=PhotoTake.start(f,tag,false);
+        long k=ChunkPos.asLong(pos);
+        h.assertTrue(shot.add(sl,k,0) && shot.add(other,k,8),"Shared coordinates overwrote the first landscape");
+        long remote=shot.mapped(other,k);
+        h.assertTrue(shot.mapped(sl,k)==k && remote!=k && f.terrain.size()==2 &&
+                !shot.add(other,k,9),"Same source was not reused");
+        var next=pos.east(16);
+        long adj=f.atlas.place(PhotoAtlas.name(other),ChunkPos.asLong(next));
+        h.assertTrue(ChunkPos.getX(adj)==ChunkPos.getX(remote)+1 && ChunkPos.getZ(adj)==ChunkPos.getZ(remote),
+                "Neighbouring Nether columns separated");
+        var trail=new FakePlayer(sl,new GameProfile(UUID.randomUUID(),"Witness"));
+        trail.moveTo(pos.getX()+.5,65,pos.getZ()+.5,0,0);
+        shot.subject(trail.getUUID());
+        var frame=FrameHistory.describe(trail,trail.getUUID(),"Witness");
+        var mapped=PhotoAtlas.project(new FrameHistory.Record(108,k,true,frame),remote);
+        var event=PhotoCues.at("Dimension",trail.position());
+        event.putString("World","minecraft:the_nether");
+        event.putUUID("Actor",trail.getUUID());
+        shot.record(new FrameHistory.Record(107,k,true,frame),7);
+        shot.record(mapped,8);
+        shot.record(PhotoAtlas.project(new FrameHistory.Record(108,k,false,event),remote),8);
+        h.assertTrue(!PhotoMotion.connects(f,f.frames.get(7).get(0),f.frames.get(8).get(0)),
+                "Interpolated across a portal");
+        var block=new CompoundTag();
+        block.putLong("Pos",pos.asLong());
+        var moved=PhotoAtlas.project(new FrameHistory.Record(108,k,false,block),remote);
+        h.assertTrue(f.key(BlockPos.of(moved.body().getLong("Pos")))==remote &&
+                block.getLong("Pos")==pos.asLong(),"Block edit leaked to another world");
+        var dot=new FilmDust.Dot(2,123,trail.getX(),65,trail.getZ(),.4f,0,-1,0);
+        byte[] points=FilmStream.projectDust(sparks(dot),shot,PhotoAtlas.name(other));
+        h.assertTrue(FilmDust.Dot.read(java.nio.ByteBuffer.wrap(points)).cell()==remote &&
+                FilmStream.projectDust(sparks(dot),shot,"example:missing").length==0,
+                "Foreign particle escaped its dimension");
+        f.commit();
+        var reload=new Photo(f.data.copy(),0);
+        h.assertTrue(reload.atlas.key(PhotoAtlas.name(other),k)==remote &&
+                reload.atlas.original(BlockPos.of(moved.body().getLong("Pos"))).equals(pos) &&
+                reload.takes.get(0).worlds.size()==2,"Reload lost the location");
+        reload.time=8;
+        var journal=PhotoJournal.page(reload,new CompoundTag(),false).getList("Rows",10);
+        h.assertTrue(journal.size()==1 && journal.getCompound(0).getString("Label").equals("进入下界")
+                && journal.getCompound(0).getLong("Pos")==pos.asLong() && journal.getCompound(0).getLong("Cell")==remote
+                && journal.getCompound(0).hasUUID("Subject"),"Portal marker not associated with original actor and place");
+        var stripTag=new CompoundTag();
+        stripTag.putUUID("Id",UUID.randomUUID());
+        var strip=new Photo(stripTag,1);
+        PhotoCues.cut(reload,strip,7,11);
+        h.assertTrue(strip.cues.size()==1 && strip.cues.containsKey(1) &&
+                strip.cues.get(1).get(0).getString("World").equals(PhotoAtlas.name(other)) &&
+                PhotoCues.duration("Descend")==1 && PhotoCues.duration("Respawn")==1,
+                "Cut lost or misplaced the portal marker");
+        h.succeed();
+    }
+
+    @GameTest(template="arena",timeoutTicks=100)
+    public static void equipmentAppearanceAndWorldAudio(GameTestHelper h) {
+        var stack=new ItemStack(Items.LEATHER_HELMET);
+        stack.setDamageValue(11);
+        stack.getOrCreateTag().putInt("CustomModelData",128);
+        stack.getOrCreateTag().putString("skin","test:storm");
+        stack.getOrCreateTag().putString("PrivatePayload","do not publish");
+        stack.getOrCreateTagElement("display").putInt("color",0xa32652);
+        var image=new CompoundTag();
+        PhotoWardrobe.capture(image,EquipmentSlot.HEAD,stack);
+        stack.getOrCreateTag().putInt("CustomModelData",129);
+        var later=new CompoundTag();
+        PhotoWardrobe.capture(later,EquipmentSlot.HEAD,stack);
+        var shown=new ItemStack(Items.LEATHER_HELMET);
+        PhotoWardrobe.dress(image,EquipmentSlot.HEAD,shown);
+        h.assertTrue(shown.getDamageValue()==11 && shown.getTag().getInt("CustomModelData")==128
+                && shown.getTag().getCompound("display").getInt("color")==0xa32652
+                && shown.getTag().getString("skin").equals("test:storm")
+                && !image.toString().contains("PrivatePayload") && !image.equals(later),
+                "Lost visible variant or retained private data");
+        var id=net.minecraft.resources.ResourceLocation.tryParse("example:skill.wings.unfold");
+        var music=net.minecraft.resources.ResourceLocation.tryParse("example:music.wings");
+        var voice=net.minecraft.resources.ResourceLocation.tryParse("example:voice_chat");
+        h.assertTrue(PhotoCues.soundAllowed(id,net.minecraft.sounds.SoundSource.PLAYERS) &&
+                !PhotoCues.soundAllowed(id,net.minecraft.sounds.SoundSource.MUSIC) &&
+                !PhotoCues.soundAllowed(voice,net.minecraft.sounds.SoundSource.PLAYERS) &&
+                !PhotoCues.soundAllowed(music,net.minecraft.sounds.SoundSource.PLAYERS),"Sound channel routing");
+        h.succeed();
+    }
 }

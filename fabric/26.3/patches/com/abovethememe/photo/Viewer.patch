@@ -76,9 +76,9 @@
                  }
              }
 -            actor.attackAnim=actor.oAttackAnim=row.getFloatOr("SwingProgress", 0f);
-+            Playback26.swing(actor,row.getFloatOr("SwingProgress", 0f));
++            Playback26.swing(actor,row.getFloatOr("SwingProgress", 0f),row.getBooleanOr("OffSwing",false));
              if (row.getBooleanOr("PastAnimal", false) && actor instanceof Mob) continue;
-             var held=FilmDisplay.item(photo,row.getStringOr("Hand", ""));
+             var held=FilmDisplay.worn(photo,row,EquipmentSlot.MAINHAND);
 @@ -832,13 +838,16 @@
                  } finally { g.pose().popMatrix(); }
              }

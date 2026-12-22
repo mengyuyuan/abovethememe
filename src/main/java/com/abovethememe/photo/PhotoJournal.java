@@ -18,6 +18,12 @@ final class PhotoJournal {
             default -> ACTOR;
         };
     }
+    static boolean journey(CompoundTag row) {
+        return switch (row.getString("Cue")) {
+            case "Respawn","Dimension","Descend","Death" -> true;
+            default -> false;
+        };
+    }
     private static String label(CompoundTag row) {
         if (PhotoInk.is(row)) return PhotoInk.title(row);
         if (PhotoBlade.event(row)) return PhotoBlade.title(row);
@@ -87,7 +93,12 @@ final class PhotoJournal {
             item.putString("Label",PhotoInk.clean(label(src)));
             if (type==ITEMS && src.getInt("N")>0) item.putInt("N",src.getInt("N"));
             if (PhotoBlade.event(src) && PhotoBlade.secret(src)) item.putBoolean("Private",true);
-            item.putLong("Pos",at(src).asLong());
+            var pos=at(src);
+            long key=f.key(pos);
+            item.putLong("Pos",f.atlas.original(pos).asLong());
+            item.putLong("Cell",key);
+            item.putString("World",PhotoAtlas.label(f.atlas.dimension(key)));
+            if (journey(src)) item.putBoolean("Journey",true);
             var who=subject!=null?subject:actor(src);
             if (who==null) continue;
             var cast=f.focus.cast(f);

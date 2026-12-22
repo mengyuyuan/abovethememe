@@ -49,6 +49,8 @@ public final class PhotoEvents {
     }
     @SubscribeEvent public static void copySettings(PlayerEvent.Clone e) {
         if (e.getEntity() instanceof ServerPlayer p) {
+            if (e.getOriginal() instanceof ServerPlayer old) FilmLink.rebind(old,p);
+            if (e.isWasDeath() && Photos.current!=null) Photos.current.journey.respawn(p.getUUID());
             var previous=e.getOriginal().getPersistentData();
             for (String key:new String[]{"OobBefore","OobAfter"})
                 if (previous.contains(key)) p.getPersistentData().putInt(key,previous.getInt(key));
@@ -68,8 +70,8 @@ public final class PhotoEvents {
                 Photos.current.server==sl.getServer() && sl.getServer().isSameThread()) {
             Photos.current.exits.joined(e.getEntity());
             Photos.current.sites.joined(e.getEntity());
-            if (sl==Photos.current.server.overworld()) {
-                var history=Photos.current.history;
+            if (sl.dimension()!=Photos.STUDIO) {
+                var history=Photos.current.history(sl);
                 history.props.join(e.getEntity(),!e.loadedFromDisk());
                 if (e.getEntity() instanceof net.minecraft.world.entity.Mob mob && history.animals.returning(mob.getUUID()))
                     history.changedLooks.add(mob.getUUID());
@@ -82,8 +84,8 @@ public final class PhotoEvents {
     }
     @SubscribeEvent public static void moved(net.minecraftforge.event.entity.EntityEvent.EnteringSection e) {
         if (Photos.current!=null && e.didChunkChange() && e.getEntity() instanceof net.minecraft.world.entity.LivingEntity actor &&
-                actor.level() instanceof ServerLevel sl && sl==Photos.current.server.overworld()) {
-            Photos.current.history.footstep(actor.getUUID(),sl.getGameTime(),e.getNewPos().chunk().toLong());
+                actor.level() instanceof ServerLevel sl && sl.dimension()!=Photos.STUDIO) {
+            Photos.current.history(sl).footstep(actor.getUUID(),sl.getGameTime(),e.getNewPos().chunk().toLong());
         }
     }
     @SubscribeEvent public static void tracking(PlayerEvent.StartTracking e) {
@@ -135,12 +137,12 @@ public final class PhotoEvents {
     @SubscribeEvent public static void openContainer(PlayerContainerEvent.Open e) {
         if (e.getEntity() instanceof ServerPlayer p) {
             PhotoSites.menu(p,e.getContainer(),true);
-            if (Photos.current!=null) Photos.current.history.observe(p,e.getContainer(),false);
+            if (Photos.current!=null) Photos.current.history(p.serverLevel()).observe(p,e.getContainer(),false);
         }
     }
     @SubscribeEvent public static void closeContainer(PlayerContainerEvent.Close e) {
         if (Photos.current==null || !(e.getEntity() instanceof ServerPlayer p) || p.level()==Photos.current.studio()) return;
-        Photos.current.history.observe(p,e.getContainer(),true);
+        Photos.current.history(p.serverLevel()).observe(p,e.getContainer(),true);
         PhotoSites.menu(p,e.getContainer(),false);
         // Double chests report a compound inventory. Each changed half supplies
         // its own position via FrameHistory.inventory, even with hopper transfers.
@@ -162,7 +164,7 @@ public final class PhotoEvents {
             e.setCanceled(true);
             return;
         }
-        if (e.getEntity() instanceof ServerPlayer p) Photos.current.history.handle(p,e.getPos());
+        if (e.getEntity() instanceof ServerPlayer p) Photos.current.history(p.serverLevel()).handle(p,e.getPos());
     }
     @SubscribeEvent(priority=net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public static void observeCommand(net.minecraftforge.event.CommandEvent e) {

@@ -213,26 +213,37 @@ final class PropHistory {
         });
     }
     void develop(PhotoTake shot,long tick) {
+        develop(shot,tick,shot.world);
+    }
+    void develop(PhotoTake shot,long tick,String dim) {
         long zero=tick-shot.end;
         // Include already stationary objects when the shutter has no pre-roll.
         if (shot.end==0) {
-            for (long key:shot.area) copyColumn(shot,key,zero);
-        } else for (var page:opened) if (shot.owns(page.chunk)) shot.film.props.attach(shot,page,zero);
+            for (long key:shot.area) if (dim.equals(shot.film.atlas.dimension(key)))
+                copyColumn(shot,shot.film.atlas.source(key),zero,key);
+        } else for (var page:opened) {
+            long dest=shot.film.atlas.key(dim,page.chunk);
+            if (shot.owns(dest)) shot.film.props.attach(shot,page,zero,dest);
+        }
     }
     void copyColumn(PhotoTake shot,long key,long zero) {
+        copyColumn(shot,key,zero,key);
+    }
+    void copyColumn(PhotoTake shot,long key,long zero,long dest) {
         var rows=columns.get(key);
-        if (rows==null || !shot.owns(key)) return;
-        for (var page:rows) shot.film.props.attach(shot,page,zero);
+        if (rows==null || !shot.owns(dest)) return;
+        for (var page:rows) shot.film.props.attach(shot,page,zero,dest);
     }
     void collect(PhotoTake shot,ServerLevel level,long shutter,long previous) {
-        for (long key:shot.area) copyColumn(shot,key,shutter);
+        for (long key:shot.area) if (shot.world.equals(shot.film.atlas.dimension(key)))
+            copyColumn(shot,shot.film.atlas.source(key),shutter,key);
         if (shot.after!=0 || shutter<=previous) return;
         // Past-only shutters finish before the end-of-tick sampler. Do not borrow the next tick.
         bootstrap(level);
         for (var entry:watches.entrySet()) {
             var e=level.getEntity(entry.getKey());
-            if (e==null || e.isRemoved() || e.isInvisible() || !PhotoRide.record(e) || !shot.owns(e.chunkPosition().toLong())) continue;
-            shot.film.props.attach(shot,point(entry.getValue(),e,shutter,e.position(),null,false),shutter);
+            if (e==null || e.isRemoved() || e.isInvisible() || !PhotoRide.record(e) || !shot.owns(shot.mapped(level,e.chunkPosition().toLong()))) continue;
+            shot.film.props.attach(shot,point(entry.getValue(),e,shutter,e.position(),null,false),shutter,shot.mapped(level,e.chunkPosition().toLong()));
         }
     }
     void save(CompoundTag root) {

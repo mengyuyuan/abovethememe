@@ -17,6 +17,10 @@ final class FilmStream {
         }
     }
     private static final Map<ServerPlayer,Uploads> open=new WeakHashMap<>();
+    static void rebind(ServerPlayer old,ServerPlayer next) {
+        var uploads=open.remove(old);
+        if (uploads!=null) open.put(next,uploads);
+    }
     static void clear() { open.clear(); }
     static void forget(ServerPlayer p) { open.remove(p); }
     static void tick(ServerPlayer p) {
@@ -34,7 +38,7 @@ final class FilmStream {
             if (extra.length==0) continue;
             var packet=new CompoundTag();
             packet.putUUID("Id",entry.getKey());
-            packet.putLongArray("Cells",extra);
+            cells(shot,packet,extra);
             PhotoActions.send(p,"filmCells",packet);
         }
         if (uploads.requests.isEmpty()) forget(p);
@@ -46,9 +50,20 @@ final class FilmStream {
         packet.putInt("Before",shot.before);
         packet.putInt("After",after);
         packet.putInt("SparkAfter",shot.after);
-        packet.putLongArray("Cells",shot.area.stream().filter(shot::owns).mapToLong(Long::longValue).toArray());
+        cells(shot,packet,shot.area.stream().filter(shot::owns).mapToLong(Long::longValue).toArray());
         if (uploads.requests.size()>=FilmArt.COUNT) uploads.requests.remove(uploads.requests.keySet().iterator().next());
         uploads.requests.put(token,new Exposure(shot.film.id,shot.index,keys,shot.taken+shot.after+1200,new HashSet<>(shot.area),new FilmTiles.Receiver()));
+    }
+    private static void cells(PhotoTake shot,CompoundTag packet,long[] columns) {
+        var atlas=shot.film.atlas;
+        packet.putString("World",shot.world);
+        var other=new CompoundTag();
+        for (String dim:shot.worlds) {
+            var cells=Arrays.stream(columns).filter(k->dim.equals(atlas.dimension(k))).map(atlas::source).toArray();
+            if (dim.equals(shot.world)) packet.putLongArray("Cells",cells);
+            else if (cells.length>0) other.putLongArray(dim,cells);
+        }
+        if (!other.isEmpty()) packet.put("OtherCells",other);
     }
     static void dust(ServerPlayer p,CompoundTag packet) {
         var uploads=open.get(p);
@@ -73,7 +88,28 @@ final class FilmStream {
             if (!FilmDust.valid(pixels) || (uploads.dustBytes+=pixels.length)>65536) return;
             offered.put(FilmDust.digest(pixels),pixels);
         }
+        String dim=packet.contains("World")?packet.getString("World"):shot.world;
+        if (!shot.worlds.contains(dim)) return;
+        points=projectDust(points,shot,dim);
         if (f.dust.add(tick,request.take,points,shot,offered)) f.dirty=true;
+    }
+    static byte[] projectDust(byte[] points,PhotoTake shot,String dim) {
+        if (!FilmDust.validFrame(points)) return new byte[0];
+        var buffer=java.nio.ByteBuffer.wrap(points);
+        var out=java.nio.ByteBuffer.allocate(points.length);
+        while (buffer.hasRemaining()) {
+            int start=buffer.position();
+            var dot=FilmDust.Dot.read(buffer);
+            long key=dot.cell(),dest=shot.film.atlas.key(dim,key);
+            if (!shot.owns(dest)) continue;
+            int index=out.position();
+            out.put(points,start,FilmDust.STRIDE);
+            if (dest!=key) {
+                var pos=net.minecraft.core.BlockPos.containing(dot.x(),dot.y(),dot.z());
+                out.putLong(index+12,pos.offset(PhotoAtlas.dx(key,dest),0,PhotoAtlas.dz(key,dest)).asLong());
+            }
+        }
+        return Arrays.copyOf(out.array(),out.position());
     }
     static void form(ServerPlayer p,CompoundTag packet) { receive(p,packet,true); }
     static void reply(ServerPlayer p,CompoundTag packet) { receive(p,packet,false); }
