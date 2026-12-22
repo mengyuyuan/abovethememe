@@ -4,9 +4,9 @@
          if (!active() || rain()<=0 || cells.length!=11) return;
          int centerX=Mth.floor(eye.x),centerZ=Mth.floor(eye.z);
 -        int radius=Minecraft.useFancyGraphics()?9:5;
-+        int radius=Math.max(1,mc.options.weatherRadius().get());
-         int head=Mth.floor(eye.y);
-         if (lastTick!=mc.level.getGameTime() || centerX!=lastX || centerZ!=lastZ || head!=lastY) {
++        int radius=mc.options.weatherRadius().get();
+         if (radius<=0) return;
+         if (grid==null || grid.radius!=radius) grid=new WeatherGrid(radius);
 @@ -140,10 +140,8 @@
              boolean snow=kind==2;
              com.abovethememe.fabric.client.render.Effects.enableBlend();

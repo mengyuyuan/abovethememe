@@ -19,9 +19,35 @@ public final class PhotoSky {
     private static final Minecraft mc=Minecraft.getInstance();
     private static PhotoWeather.Sky studio;
     private static int[] cells=new int[0];
-    private static final int[] surfaces=new int[19*19],lights=new int[19*19];
-    private static int lastX,lastZ,lastY;
-    private static long lastTick=Long.MIN_VALUE;
+    private static WeatherGrid grid;
+
+    // All four edges and both buffers share the same pitch, including when
+    // the player changes precipitation distance while a print is paused.
+    static final class WeatherGrid {
+        final int radius,side;
+        final int[] surfaces,lights;
+        private int lastX,lastY,lastZ;
+        private long lastTick=Long.MIN_VALUE;
+        private int[] climate;
+
+        WeatherGrid(int radius) {
+            this.radius=radius;
+            side=2*radius+1;
+            surfaces=new int[side*side];
+            lights=new int[surfaces.length];
+        }
+
+        int x(int tile,int center) { return center-radius+tile%side; }
+        int z(int tile,int center) { return center-radius+tile/side; }
+
+        boolean refresh(long tick,int x,int y,int z,int[] cells) {
+            if (lastTick==tick && lastX==x && lastY==y && lastZ==z &&
+                    java.util.Arrays.equals(climate,cells)) return false;
+            lastTick=tick;lastX=x;lastY=y;lastZ=z;
+            climate=cells;
+            return true;
+        }
+    }
 
     public static boolean active(Level level) {
         return studio!=null && level!=null && level==mc.level && level.dimension()==Photos.STUDIO;
@@ -33,7 +59,7 @@ public final class PhotoSky {
     public static double clouds() { return studio.phase()%2457600; }
     static void clear() {
         studio=null;
-        lastTick=Long.MIN_VALUE;
+        grid=null;
         cells=new int[0];
         PhotoRain.clear();
     }
@@ -68,25 +94,25 @@ public final class PhotoSky {
         if (!active() || rain()<=0 || cells.length!=11) return;
         int centerX=Mth.floor(eye.x),centerZ=Mth.floor(eye.z);
         int radius=Minecraft.useFancyGraphics()?9:5;
+        if (radius<=0) return;
+        if (grid==null || grid.radius!=radius) grid=new WeatherGrid(radius);
         int head=Mth.floor(eye.y);
-        if (lastTick!=mc.level.getGameTime() || centerX!=lastX || centerZ!=lastZ || head!=lastY) {
-            lastTick=mc.level.getGameTime(); lastX=centerX; lastZ=centerZ; lastY=head;
-            var pos=new BlockPos.MutableBlockPos();
-            for (int i=0;i<surfaces.length;i++) {
-                int x=centerX-9+i%19,z=centerZ-9+i/19;
-                if (type(cells,x,z)==0) { surfaces[i]=Integer.MAX_VALUE; continue; }
-                surfaces[i]=mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING,x,z);
-                lights[i]=LevelRenderer.getLightColor(mc.level,pos.set(x,Math.max(head,surfaces[i]),z));
-            }
-        }
-        for (int z=centerZ-radius;z<=centerZ+radius;z++) for (int x=centerX-radius;x<=centerX+radius;x++) {
+        boolean refresh=grid.refresh(mc.level.getGameTime(),centerX,head,centerZ,cells);
+        var pos=refresh?new BlockPos.MutableBlockPos():null;
+        for (int tile=0;tile<grid.surfaces.length;tile++) {
+            int x=grid.x(tile,centerX),z=grid.z(tile,centerZ);
             int type=type(cells,x,z);
             if (type==0) continue;
+            // The eye can cross the circular draw boundary inside the same block.
+            // Cache the whole square before culling by sub-block distance.
+            if (refresh) {
+                grid.surfaces[tile]=mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING,x,z);
+                grid.lights[tile]=LevelRenderer.getLightColor(mc.level,pos.set(x,Math.max(head,grid.surfaces[tile]),z));
+            }
             double dx=x+.5-eye.x,dz=z+.5-eye.z;
             double d2=dx*dx+dz*dz;
             if (d2<.12 || d2>=radius*radius) continue;
-            int tile=(z-centerZ+9)*19+x-centerX+9;
-            double floor=surfaces[tile];
+            double floor=grid.surfaces[tile];
             double low=Math.max(floor,eye.y-radius),high=eye.y+radius;
             if (low>=high) continue;
             boolean snow=type==2;
@@ -101,7 +127,7 @@ public final class PhotoSky {
             float bottom=shift-(float)(low*.25),top=shift-(float)(high*.25);
             float alpha=(float)(rain()*(snow?.86:.67)*(1-.86*d2/(radius*radius)));
             int argb=((int)(alpha*255)<<24)|(snow?0xf1f6ff:0xc4d7ef);
-            int light=lights[tile];
+            int light=grid.lights[tile];
             var v=out.getBuffer(RenderType.entityTranslucent(snow?SNOW:RAIN));
             float y0=(float)(low-eye.y),y1=(float)(high-eye.y);
             float x0=(float)(dx-lean),x1=(float)(dx+lean),cz=(float)dz;
