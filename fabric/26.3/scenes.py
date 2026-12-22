@@ -32,5 +32,5 @@ def translate(name,s,calls):
         s=s.replace('net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getTexture()','mc.getTextureManager().byPath.get(net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getLocation())')
     if name=='FilmCapture':
         s=s.replace('import net.minecraft.client.renderer.*;', 'import net.minecraft.client.renderer.*;\nimport net.minecraft.client.renderer.rendertype.RenderType;')
-        s=s.replace('var match=LAYER.matcher(type.toString());', 'var bound='+R+'texture(type);\n        if (available(bound)) return bound;\n        var match=LAYER.matcher(type.toString());')
+        s=s.replace('var match=LAYER.matcher(type.toString());', 'var bound='+R+'texture(type);\n        if (available(bound) || avatar!=null && avatar.worn(bound)) return bound;\n        var match=LAYER.matcher(type.toString());')
     return s

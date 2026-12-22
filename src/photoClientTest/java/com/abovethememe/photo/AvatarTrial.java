@@ -26,6 +26,10 @@ import net.minecraftforge.fml.common.Mod;
 public final class AvatarTrial {
     static final String role=System.getenv("OOB_AVATAR");
     static final boolean source="source".equals(role);
+    static final boolean automatic="1".equals(System.getenv("OOB_AVATAR_AUTO"));
+    static final boolean skinTrial=System.getenv("OOB_AVATAR_SKIN")!=null;
+    static final boolean extraTrial="1".equals(System.getenv("OOB_AVATAR_EXTRA"));
+    static boolean checkedModel;
     static int frame;
     static boolean started;
     static volatile boolean done;
@@ -78,6 +82,19 @@ public final class AvatarTrial {
         if (mc.level==null || mc.player==null || server==null || mc.screen instanceof net.minecraft.client.gui.screens.ReceivingLevelScreen) return;
         int t=++frame;
         boolean sample="sample".equals(role);
+        if (source && t==310) FilmCapture.authorize(true);
+        if (source && extraTrial && (t==170 || t==173)) {
+            var action=Arrays.stream(mc.options.keyMappings)
+                    .filter(k->k.getName().equals("key.yes_steve_model.extra_animation.1.desc"))
+                    .findFirst().orElseThrow();
+            action.setDown(t==170);
+        }
+        if (skinTrial) inspectSkin(mc,t);
+        if (!skinTrial && automatic && "reader".equals(role) && t==87) {
+            var actors=ghosts();
+            checkedModel=actors.values().stream().anyMatch(a->a instanceof net.minecraft.world.entity.LivingEntity e && AvatarPlayer.ready(e));
+            System.out.println("AVATAR-RENDERED "+checkedModel);
+        }
         if (sample && t==76) mc.setScreen(null);
         if (!source && t==(sample?80:42)) mc.options.hideGui=true;
         if (sample && (t==72 || t==116 || t==150 || t==176 || t==200))
@@ -101,7 +118,8 @@ public final class AvatarTrial {
             try {
                 if (server.getPlayerList().getPlayers().isEmpty() || done) return;
                 var player=server.getPlayerList().getPlayers().get(0);
-                if ("pasture".equals(role)) pasture(player,t);
+                if (skinTrial) skin(player,t);
+                else if ("pasture".equals(role)) pasture(player,t);
                 else if ("smooth".equals(role)) smooth(player,t);
                 else if (source) capture(player,t); else if (sample) sample(player,t); else view(player,t);
             } catch (Throwable failure) { failure.printStackTrace();System.out.println("AVATAR-FAIL "+failure);done=true; }
@@ -110,6 +128,60 @@ public final class AvatarTrial {
     private static void require(boolean value,String why) { if (!value) throw new AssertionError(why); }
     private static void cmd(ServerPlayer p,String s) {
         p.getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack().withPermission(4),s);
+    }
+    // Run once with a skin provider and once from an empty instance with just the exported photograph.
+    private static volatile byte[] liveSkin;
+    private static void inspectSkin(Minecraft mc,int t) {
+        if (source && t==84) {
+            liveSkin=SkinExposure.capture(mc.player);
+            var surface=FilmCapture.sample(mc.player);
+            System.out.println("AVATAR-SKIN "+com.abovethememe.client.slice.PaperPlayer.surface(mc.player)
+                    +" body="+(surface!=null && surface.body())+" faces="+(surface==null?0:surface.mesh().size()));
+            FilmCapture.authorize(true);
+        }
+        if (!source && t==87) {
+            var actor=ghosts().values().stream().filter(com.abovethememe.client.slice.PhotoDouble.class::isInstance)
+                    .map(com.abovethememe.client.slice.PhotoDouble.class::cast).findFirst().orElseThrow();
+            liveSkin=SkinExposure.capture(actor);
+        }
+    }
+    private static void skin(ServerPlayer p,int t) throws Exception {
+        var m=Photos.current;
+        if (source && t==25) {
+            p.getInventory().clearContent();
+            p.getPersistentData().putInt("OobBefore",1);
+            p.getPersistentData().putInt("OobAfter",1);
+            p.connection.teleport(8.5,-60,8.5,180,0);
+        }
+        if (source && t==40 && "gear".equals(System.getenv("OOB_AVATAR_SKIN"))) {
+            p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND,new ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD));
+            p.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD,new ItemStack(net.minecraft.world.item.Items.GOLDEN_HELMET));
+        }
+        if (source && t==85) {
+            var lens=new PhotoLens(new Vec3(8.5,-58.38,5.2),0,10,.70,16.0/9);
+            m.shoot(p,new ItemStack(ModItems.MEMORY_CAMERA.get()),true,null,background,lens);
+            film=m.album.active.values().stream().filter(f->f.subjects.contains(p.getUUID())).findFirst().orElseThrow();
+        }
+        if (!source && t==20) {
+            var data=PhotoPort.read(PhotoPort.folder().resolve("avatar.oobphoto"));
+            film=m.album.get(data.getUUID("Id"));
+            require(film!=null && !film.subjects.contains(p.getUUID()),"import to a different player");
+            m.enter(p,film,null,false);
+            m.seek(film,0);
+        }
+        if (!source && t==40) p.connection.teleport(film.dx+8.5,-60,5.2,0,10);
+        if (t!=(source?142:96)) return;
+        UUID who=film.subjects.iterator().next();
+        var art=film.film.art();
+        var body=FilmArt.read(art.getByteArray(FilmObjects.mobKey("minecraft:player",who)));
+        require(liveSkin!=null && Arrays.equals(liveSkin,art.getByteArray("s/"+who)),"live skin != archived pixels");
+        if (source) Files.copy(m.album.export(film),Path.of("avatar.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
+        if ("3d".equals(System.getenv("OOB_AVATAR_SKIN")) || "gear".equals(System.getenv("OOB_AVATAR_SKIN")))
+            require(body!=null && body.shape()==FilmArt.PLAYER_BODY,"skin renderer lost 3D mesh");
+        if ("gear".equals(System.getenv("OOB_AVATAR_SKIN")))
+            require(body.ink().size()>=3,"body replacement lost helmet or held sword");
+        System.out.println("AVATAR-PASS SKIN "+role+" "+AvatarData.hash(liveSkin)+" mesh="+(body==null?0:FilmPose.base(body).size()));
+        done=true;
     }
     private static void capture(ServerPlayer p,int t) throws Exception {
         var m=Photos.current;
@@ -135,7 +207,22 @@ public final class AvatarTrial {
                     cmd(p,"setblock "+(x<8?5:11)+" -60 "+(z-1)+" minecraft:pink_tulip");
                 }
             } else p.connection.teleport(8.5,-60,8.5,180,0);
-            cmd(p,"ysm model set "+who+" mowei_softsmile.zip -");
+            if (automatic) {
+                try (var models=Files.list(PhotoPort.folder().resolve("models"))) {
+                    require(models.findAny().isEmpty(),"auto test requires an empty manual model directory");
+                }
+            }
+            String name=System.getenv().getOrDefault("OOB_AVATAR_NAME","mowei_softsmile.zip");
+            String start="ysm model set "+who+" ";
+            if (automatic) {
+                var dispatcher=p.getServer().getCommands().getDispatcher();
+                var parse=dispatcher.parse(start,p.createCommandSourceStack().withPermission(4));
+                var ids=dispatcher.getCompletionSuggestions(parse).get(2,java.util.concurrent.TimeUnit.SECONDS).getList().stream()
+                        .map(s->s.getText()).filter(id->id.contains("mowei_softsmile")).toList();
+                System.out.println("AVATAR-OPTIONS "+ids);
+                if (!ids.isEmpty()) name=ids.get(0);
+            }
+            cmd(p,start+com.mojang.brigadier.arguments.StringArgumentType.escapeIfRequired(name.replace("\"",""))+" -");
         }
         if (t==105) System.out.println("AVATAR-INFO "+PhotoPort.avatar(p).getString("model_id"));
         if (t>=130 && t<164) {
@@ -160,6 +247,7 @@ public final class AvatarTrial {
             for (String key:data.getAllKeys()) keys.addAll(data.getCompound(key).getCompound("Clips").getAllKeys());
             System.out.println("AVATAR-SOURCE "+keys+" size="+film.avatarBytes+" duration="+film.before()+"+"+film.end);
             require(keys.containsAll(List.of("run","+snow_wink","+moon_wave","idle")),"missing tracks "+keys);
+            if (extraTrial) require(keys.contains("+extra1"),"extra animation binding");
             require(film.end>0 && film.before()>=200,"window");
             var file=m.album.export(film);
             Files.copy(file,Path.of("avatar.oobphoto"),StandardCopyOption.REPLACE_EXISTING);
@@ -194,6 +282,10 @@ public final class AvatarTrial {
     static final Set<Float> steps=new HashSet<>(),lids=new HashSet<>(),angles=new HashSet<>();
     static int movingFrames;
     static net.minecraft.core.BlockPos box;
+    private static Map<?,?> ghosts() {
+        try { return (Map<?,?>)field("ghosts"); }
+        catch (Exception e) { throw new IllegalStateException(e); }
+    }
     private static Object field(String name) throws Exception {
         var f=Viewer.class.getDeclaredField(name);
         f.setAccessible(true);
@@ -343,13 +435,17 @@ public final class AvatarTrial {
             m.seek(film,wave);
         }
         if (t==40) p.connection.teleport(film.dx+8.5,-60,film.dz+5.2,0,10);
-        if (t>=90 && t<=1290 && (t-90)%200==0) { m.seek(film,-200);film.playing=true; }
+        if (automatic && t==90) {
+            require(checkedModel && !PhotoPort.ysm(),"reader must draw the imported rig without YSM");
+            m.seek(film,wink);
+        }
+        if (!automatic && t>=90 && t<=1290 && (t-90)%200==0) { m.seek(film,-200);film.playing=true; }
         if (t==1291) { film.playing=false;m.seek(film,wink); }
         if (t==1310) { m.seek(film,wave);p.connection.teleport(film.dx+5.5,-60,film.dz+8.5,-90,10); }
         if (t==1340) p.connection.teleport(film.dx+8.5,-60,film.dz+11.5,180,10);
         if (t==1370) p.connection.teleport(film.dx+8.5,-60,film.dz+5.2,0,10);
         if (t==1410) { m.seek(film,-200);film.playing=true; }
-        if (t==1612) {
+        if (t==1612 || automatic && t==108) {
             film.playing=false;
             var strip=PhotoReel.cut(film,wave,wave+15);
             require(!strip.isEmpty() && PhotoReel.gap(film,wave),"cut");

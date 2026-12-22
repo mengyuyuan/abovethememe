@@ -1,18 +1,26 @@
 --- a/com/abovethememe/client/slice/PaperPlayer.java
 +++ b/com/abovethememe/client/slice/PaperPlayer.java
-@@ -17,5 +17,5 @@
+@@ -17,7 +17,7 @@
  
      public static Identifier surface(AbstractClientPlayer p) { return p.getSkin().body().texturePath(); }
+-    public static Identifier cloak(AbstractClientPlayer p) { return p.getSkin().capeTexture(); }
+-    public static Identifier elytra(AbstractClientPlayer p) { return p.getSkin().elytraTexture(); }
 -    public static boolean slim(AbstractClientPlayer p) { return "slim".equals(p.getSkin().model().id()); }
++    public static Identifier cloak(AbstractClientPlayer p) { var t=p.getSkin().cape();return t==null?null:t.texturePath(); }
++    public static Identifier elytra(AbstractClientPlayer p) { var t=p.getSkin().elytra();return t==null?null:t.texturePath(); }
 +    public static boolean slim(AbstractClientPlayer p) { return "slim".equals(p.getSkin().model().getSerializedName()); }
      public void dress(Identifier texture,int mask) {
-         print=texture;
-@@ -26,6 +26,6 @@
+         dress(texture,mask,null,null);
+@@ -32,6 +32,10 @@
      }
++    private static net.minecraft.core.ClientAsset.Texture dynamic(Identifier id) {
++        // These are registered texture handles. Resource location rewriting would add textures/ and .png.
++        return id==null?null:new net.minecraft.core.ClientAsset.ResourceTexture(id,id);
++    }
      @Override public PlayerSkin getSkin() {
--        return print==null?super.getSkin():new PlayerSkin(print,null,null,null,
+-        return print==null?super.getSkin():new PlayerSkin(print,null,cape,wings,
 -                (flags&128)!=0?PlayerSkin.Model.SLIM:PlayerSkin.Model.WIDE,false);
-+        return print==null?super.getSkin():new PlayerSkin(new net.minecraft.core.ClientAsset.ResourceTexture(print),null,null,
++        return print==null?super.getSkin():new PlayerSkin(dynamic(print),dynamic(cape),dynamic(wings),
 +                (flags&128)!=0?net.minecraft.world.entity.player.PlayerModelType.SLIM:net.minecraft.world.entity.player.PlayerModelType.WIDE,false);
      }
  }

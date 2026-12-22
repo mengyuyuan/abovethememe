@@ -8,7 +8,7 @@ import net.minecraft.server.level.ServerPlayer;
 final class FilmStream {
     private record Exposure(UUID photo,int take,Set<String> keys,long expires,Set<Long> cells,FilmTiles.Receiver tiles) {}
     private static final class Uploads {
-        final FilmLink.Parts parts=new FilmLink.Parts();
+        final FilmLink.Parts parts=new FilmLink.Parts(),skins=new FilmLink.Parts();
         final Map<UUID,Exposure> requests=new LinkedHashMap<>();
         long tick;
         int bytes,count,dustBytes;
@@ -110,6 +110,29 @@ final class FilmStream {
             }
         }
         return Arrays.copyOf(out.array(),out.position());
+    }
+    static void skin(ServerPlayer p,CompoundTag packet) {
+        var uploads=open.get(p);
+        if (uploads==null || !packet.hasUUID("Id") || !packet.hasUUID("Who")) return;
+        var request=uploads.requests.get(packet.getUUID("Id"));
+        long now=Photos.current.now();
+        UUID who=packet.getUUID("Who");
+        if (request==null || now>request.expires || !request.keys.contains("s/"+who)) return;
+        var f=Photos.current.album.active.get(request.photo);
+        if (f==null || request.take>=f.takes.size()) return;
+        var shot=f.takes.get(request.take);
+        int tick=packet.getInt("T"),layer=packet.getInt("Layer");
+        String key=packet.getString("Style");
+        if (!Photos.current.origin.equals(shot.origin) || tick< -shot.before || tick>(shot.outside?shot.end:0)
+                || layer<0 || layer>=SkinTrack.LAYERS.length || key.length()>66) return;
+        uploads.begin(now);
+        if (++uploads.count>48 || (uploads.bytes+=packet.getByteArray("Data").length)>65536) return;
+        byte[] data=null;
+        if (packet.contains("Data")) {
+            data=uploads.skins.add(packet.getUUID("Id")+"/"+who+"/"+tick+"/"+layer+"/"+key,packet);
+            if (data==null) return;
+        }
+        f.film.skins.receive(f,request.take,tick,who,layer,key,data);
     }
     static void form(ServerPlayer p,CompoundTag packet) { receive(p,packet,true); }
     static void reply(ServerPlayer p,CompoundTag packet) { receive(p,packet,false); }

@@ -11,6 +11,7 @@ record FilmArt(String label, int shape, List<Ink> ink, List<Frame> frames) {
     record Quad(int material,int color,short[] points) {}
     static final int MAX=384*1024, TOTAL=4*1024*1024, PART=20000, COUNT=192, ITEM=16384;
     static final int QUADS=2048, SAMPLES=7;
+    static final int PLAYER_BODY=2; // shape on player entries only, distinct from attachment overlays
     static final String KEY="FilmArt";
     static short fixed(float n,int units) {
         return (short)Math.max(-32767,Math.min(32767,Math.round(n*units)));
@@ -88,7 +89,18 @@ record FilmArt(String label, int shape, List<Ink> ink, List<Frame> frames) {
         };
     }
 
+    static int layerWidth(byte[] bytes) {
+        return switch (bytes.length) {
+            case 1+64*32*4 -> 64;
+            case 1+128*64*4 -> 128;
+            case 1+256*128*4 -> 256;
+            default -> skinSide(bytes);
+        };
+    }
     static boolean valid(String key,byte[] bytes) {
+        if (key.length()==66 && (key.startsWith("s/") || key.startsWith("c/")))
+            return (key.startsWith("s/")?skinSide(bytes):layerWidth(bytes))!=0 &&
+                    key.substring(2).equals(AvatarData.hash(bytes));
         if (key.startsWith("s/")) {
             if (key.length()!=38 || skinSide(bytes)==0) return false;
             try { return key.substring(2).equals(UUID.fromString(key.substring(2)).toString()); }
@@ -111,7 +123,7 @@ record FilmArt(String label, int shape, List<Ink> ink, List<Frame> frames) {
         keys.sort(Comparator.comparing(k->k.startsWith("v/")));
         for (String key:keys) {
             byte[] bytes=art.getByteArray(key);
-            if (key.length()>320 || key.length()<3 || key.charAt(1)!='/' || "ebivs".indexOf(key.charAt(0))<0 ||
+            if (key.length()>320 || key.length()<3 || key.charAt(1)!='/' || "ebivsc".indexOf(key.charAt(0))<0 ||
                     entries>=COUNT || used+bytes.length>TOTAL ||
                     !valid(key,bytes)) art.remove(key);
             else { used+=bytes.length; entries++; }

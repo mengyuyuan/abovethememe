@@ -10,7 +10,7 @@ import net.minecraft.nbt.*;
  * Neither a renderer nor a YSM runtime is needed to validate a recording. */
 final class AvatarData {
     static final String KEY="AvatarLibrary", RIG="PhotoRig", ACTION="PhotoAction", AGE="ActionAge";
-    static final int MAX=9<<20, TOTAL=40<<20, MAX_BONES=384, FACES=40000, MAX_CLIP=1<<20;
+    static final int MAX=9<<20, TOTAL=40<<20, MAX_BONES=768, FACES=40000, MAX_CLIP=1<<20;
     static final int FORMAT=0x41564d01;
     static final int HEAD=1,RIGHT=2,LEFT=3;
     record Bone(int parent,int kind,float[] pivot,float[] rotation,float[] vertices) {}

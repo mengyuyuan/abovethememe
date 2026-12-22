@@ -416,7 +416,7 @@ final class AvatarPlayer {
                 for (int k=3;k<9;k++) values[j+k]=Mth.lerp(transition,previous[j+k],values[j+k]);
             }
             var arm=m.clips.get(low.getString("ArmAction"));
-            if (arm!=null) sample(arm,swing()*arm.duration(),1);
+            if (arm!=null) sample(arm,low.contains("ArmAge")?(low.getInt("ArmAge")+ticks)/20f:swing()*arm.duration(),1);
             var extra=m.clips.get(low.getString(AvatarData.ACTION));
             if (extra!=null) {
                 float elapsed=(low.getInt(AvatarData.AGE)+ticks)/20f;

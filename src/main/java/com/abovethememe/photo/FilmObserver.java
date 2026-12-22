@@ -44,7 +44,7 @@ public final class FilmObserver {
         List<FilmArt.Ink> anchor=List.of();
         Style(FilmCapture.Sample sample) {
             this.sample=sample;
-            hash=31*FilmUv.shape(sample.mesh())+sample.textures().hashCode();
+            hash=31*FilmUv.shape(sample.mesh())+sample.textures().hashCode()+(sample.body()?1:0);
         }
         int cost() {
             int cost=280+sample.mesh().size()*108+sample.textures().size()*160;
@@ -54,7 +54,7 @@ public final class FilmObserver {
         @Override public int hashCode() { return hash; }
         @Override public boolean equals(Object other) {
             if (other==this) return true;
-            if (!(other instanceof Style b) || hash!=b.hash || sample.mesh().size()!=b.sample.mesh().size()
+            if (!(other instanceof Style b) || hash!=b.hash || sample.body()!=b.sample.body() || sample.mesh().size()!=b.sample.mesh().size()
                     || !sample.textures().equals(b.sample.textures())) return false;
             return FilmUv.same(sample.mesh(),b.sample.mesh());
         }
@@ -74,6 +74,7 @@ public final class FilmObserver {
     static int residentBytes() { return used+pool.bytes; }
 
     static void clear() {
+        SkinExposure.clear();
         seen.clear();history.clear();order.clear();feeds.clear();styles.clear();chunks.clear();pool.clear();
         used=0;world=null;tick=Long.MIN_VALUE;workNanos=uploaded=uploadedForms=uploadedPixels=uploadedUv=0;
     }
@@ -115,6 +116,7 @@ public final class FilmObserver {
                 if (target.next>now) continue;
                 var mob=world.getEntity(target.id);
                 if (mob==null || !id.equals(mob.getUUID()) || mob.isInvisible()) continue;
+                if (mob instanceof net.minecraft.client.player.AbstractClientPlayer player) SkinExposure.observe(player,now);
                 boolean saved=false;
                 try {
                     var sample=FilmCapture.sample(mob);

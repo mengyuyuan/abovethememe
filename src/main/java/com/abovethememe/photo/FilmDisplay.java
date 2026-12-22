@@ -138,12 +138,12 @@ final class FilmDisplay {
         boolean variant=key.startsWith("v/");
         if (variant && bytes!=null) bytes=FilmForm.unpack(bytes,FilmArt.TOTAL-sheet.bytes);
         if (bytes==null || sheet.bytes+bytes.length>FilmArt.TOTAL) return;
-        if (key.startsWith("s/")) {
-            int side=FilmArt.skinSide(bytes);
+        if (key.startsWith("s/") || key.startsWith("c/")) {
+            int side=key.startsWith("s/")?FilmArt.skinSide(bytes):FilmArt.layerWidth(bytes);
             if (side==0) return;
-            int[] pixels=new int[side*side];
+            int[] pixels=new int[(bytes.length-1)/4];
             java.nio.ByteBuffer.wrap(bytes,1,bytes.length-1).asIntBuffer().get(pixels);
-            var texture=Mesh.upload(new FilmArt.Ink(side,side,pixels));
+            var texture=Mesh.upload(new FilmArt.Ink(side,pixels.length/side,pixels));
             sheet.skins.put(key,new Skin(texture,bytes[0]&255));
             sheet.bytes+=bytes.length;
             return;
@@ -189,8 +189,14 @@ final class FilmDisplay {
 
     static void dress(UUID photo,CompoundTag row,com.abovethememe.client.slice.PhotoDouble player) {
         var sheet=sheets.get(photo);
-        var skin=sheet==null || row.getBoolean("MissingSkin")?null:sheet.skins.get("s/"+row.getUUID("Skin"));
-        player.dress(skin==null?null:skin.id,skin==null?0:skin.flags);
+        Skin skin=null,cape=null,wings=null;
+        if (sheet!=null && !row.getBoolean("MissingSkin") && row.hasUUID("Skin")) {
+            skin=sheet.skins.get(row.getString(SkinTrack.LAYERS[0]));
+            if (skin==null) skin=sheet.skins.get("s/"+row.getUUID("Skin"));
+            cape=sheet.skins.get(row.getString(SkinTrack.LAYERS[1]));
+            wings=sheet.skins.get(row.getString(SkinTrack.LAYERS[2]));
+        }
+        player.dress(skin==null?null:skin.id,skin==null?0:skin.flags,cape==null?null:cape.id,wings==null?null:wings.id);
         actors.remove(player);
         if (sheet==null || player.shaped() || row.contains(PhotoFold.KEY) || row.getBoolean("MissingSkin")) return;
         var ref=FilmMotion.ref(row);
@@ -234,8 +240,10 @@ final class FilmDisplay {
                 if (alternate!=null) mesh=alternate; else motion=null;
             }
             var layers=motion==null?null:sheet.bind(mesh,motion);
-            if (!layersOnly || motion!=null || Math.abs(time+info.offset)<=FilmPose.STEP)
+            if (!layersOnly || motion!=null || Math.abs(time+info.offset)<=FilmPose.STEP) {
                 mesh.draw(pose,out,light,time+info.offset,motion,layers);
+                if (mesh.art.shape()==FilmArt.PLAYER_BODY) layersOnly=false;
+            }
         }
         else if (!layersOnly) {
             pose.scale(info.width,info.height,info.width);

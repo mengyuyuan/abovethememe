@@ -190,6 +190,9 @@ def adapt(path, t):
         t=t.replace("modEventBus","bus")
     t=t.replace("getPersistentData()","oob$tag()")
     t=t.replace("getModInfo().getVersion().toString()", "getMetadata().getVersion().getFriendlyString()")
+    if name=="PhotoPort":
+        # Look up the other mod's selection in Fabric's own component containers.
+        t=t.replace('"ForgeCaps","neoforge:attachments","NeoForgeData","ForgeData"', '"cardinal_components","fabric:attachments"')
     t=t.replace('"NeoForgeData"', '"abovethememe:data"').replace('"ForgeData"', '"abovethememe:data"')
     t=t.replace('"neoforge:attachments"', '"abovethememe:traits"').replace('"ForgeCaps"', '"abovethememe:traits"')
     if MODERN and ("import com.abovethememe.port.*;" in t or "import com.abovethememe.port.Channel;" in t):

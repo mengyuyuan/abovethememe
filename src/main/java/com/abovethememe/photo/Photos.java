@@ -714,6 +714,7 @@ public final class Photos {
     }
     void tick() {
         long tick=now();
+        motion.tick(tick);
         exits.tick(tick);
         if (tick%5==0) sites.approach(server.overworld());
         var developing=album.active.values().stream().flatMap(f -> f.takes.stream()).filter(s -> s.running(origin)).toList();

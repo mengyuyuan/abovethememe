@@ -11,21 +11,36 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** Server-side bridge. Only explicitly offered source models can be embedded. The game clock,
+/** Server-side bridge. Compile only the currently selected local source model. The game clock,
  * action start and blend state are part of each normal history row, even across a cold seek. */
 public final class PhotoMotion {
     private record Cue(String name,long tick) {}
     private static final class State {
         String id="",texture="",motion="",prev="";
         AvatarData.Source source;
-        long checked=-100,start,prior,last=-100;
-        double x,z;
+        long checked=-100,start,prior,last=-100,gesture=-100;
+        double x,y,z;
+        Job job;
         Cue cue;
     }
     private final Map<UUID,State> players=new HashMap<>();
-    private final Map<String,Path> files=new HashMap<>();
-    private final Map<String,CompletableFuture<AvatarData.Source>> pending=new HashMap<>();
-    private final Map<String,AvatarData.Source> known=new HashMap<>();
+    private record Selection(String id,String texture) {}
+    private record Waiting(Photo film,CompoundTag row) {}
+    private final class Job {
+        final String token="loading-"+UUID.randomUUID();
+        final List<Waiting> waiting=new ArrayList<>();
+        final CompletableFuture<AvatarData.Source> future;
+        Job(Selection selection,long tick) {
+            future=CompletableFuture.supplyAsync(()->catalog.load(selection.id,selection.texture,tick),loader);
+        }
+    }
+    private final boolean enabled;
+    private final AvatarCatalog catalog;
+    private final Map<Selection,Job> pending=new HashMap<>();
+    private final Map<String,Job> loading=new HashMap<>();
+    private final Map<Selection,Long> refresh=new LinkedHashMap<>(16,.75f,true);
+    private final Map<Selection,AvatarData.Source> current=new HashMap<>();
+    private final Map<String,AvatarData.Source> known=new LinkedHashMap<>(16,.75f,true);
     private CompoundTag restored=new CompoundTag();
 
     void restore(CompoundTag root) {
@@ -46,64 +61,128 @@ public final class PhotoMotion {
     });
 
     PhotoMotion(Path root) {
-        var dir=root.resolve("models");
-        try {
-            Files.createDirectories(dir);
-            try (var entries=Files.list(dir)) {
-                entries.filter(p->Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS) && p.toString().endsWith(".zip"))
-                    .limit(64).forEach(path->{
-                        String id=path.getFileName().toString();
-                        files.put(id,path);
-                        files.putIfAbsent(id.substring(0,id.length()-4),path);
-                    });
-            }
-        } catch (Exception error) { AboveTheMemeMod.LOGGER.warn("Cannot list photo models",error); }
+        enabled=PhotoPort.ysm();
+        catalog=new AvatarCatalog(root);
+        try { Files.createDirectories(root.resolve("models")); }
+        catch (Exception error) { AboveTheMemeMod.LOGGER.warn("Cannot create photo model directory",error); }
     }
-    void close() { loader.shutdownNow(); players.clear(); pending.clear(); known.clear(); }
+    void close() {
+        loader.shutdownNow();players.clear();pending.clear();loading.clear();known.clear();current.clear();refresh.clear();
+    }
     void disconnect(UUID id) { players.remove(id); }
-    private void select(State s,String id,String texture) {
-        if (!s.id.equals(id) || !s.texture.equals(texture)) {
-            s.id=id; s.texture=texture; s.source=null; s.motion=""; s.prev=""; s.cue=null;
-        }
-        Path source=files.get(id);
-        if (source==null || s.source!=null) return;
-        String key=source.getFileName()+"\n"+texture;
-        if (!pending.containsKey(key) && pending.size()>=24) return;
-        var job=pending.computeIfAbsent(key,k->CompletableFuture.supplyAsync(()->{
-            try { return AvatarSource.compile(source,texture); }
-            catch (Exception | StackOverflowError invalid) {
-                AboveTheMemeMod.LOGGER.warn("Skipping unreadable photo model {}",source.getFileName(),invalid);
-                return null;
+
+    // Resolve the handful of frames exposed during a cold compile on the server thread.
+    // Even a shutter on the very first tick can subsequently be viewed and exported.
+    void tick(long tick) {
+        var jobs=pending.entrySet().iterator();
+        while (jobs.hasNext()) {
+            var item=jobs.next();
+            var job=item.getValue();
+            if (!job.future.isDone()) continue;
+            var source=job.future.isCompletedExceptionally()?null:job.future.getNow(null);
+            if (source!=null) {
+                known.put(source.id(),source);
+                current.put(item.getKey(),source);
+                if (known.size()>48) known.remove(known.keySet().iterator().next());
+            } else current.remove(item.getKey());
+            refresh.put(item.getKey(),tick+200);
+            if (refresh.size()>64) {
+                var first=refresh.keySet().iterator().next();
+                refresh.remove(first);current.remove(first);
             }
-        },loader));
-        s.source=job.getNow(null);
-        if (s.source!=null) known.put(s.source.id(),s.source);
+            for (var at:job.waiting) {
+                var row=at.row;
+                if (!job.token.equals(row.getString(AvatarData.RIG))) continue;
+                if (source==null) {
+                    for (String k:List.of(AvatarData.RIG,"Move","StepAge","FromMove","FromAge","ArmAction","ArmAge",
+                            AvatarData.ACTION,AvatarData.AGE)) row.remove(k);
+                } else {
+                    resolve(row,source);
+                    if (at.film!=null) attach(at.film,row,null);
+                }
+                if (at.film!=null) {
+                    at.film.gait.changed(row.getInt("T"));
+                    at.film.dirty=true;
+                }
+            }
+            loading.remove(job.token);
+            jobs.remove();
+        }
+    }
+    private static void resolve(CompoundTag row,AvatarData.Source source) {
+        row.putString(AvatarData.RIG,source.id());
+        var clips=source.clips();
+        String move=row.getString("Move");
+        if (!clips.containsKey(move)) {
+            String fallback=switch(move) {
+                case "run","sneaking" -> "walk";
+                case "ride_pig","boat" -> "ride";
+                case "ladder_up","ladder_down" -> "climbing";
+                case "ladder_stillness" -> "climb";
+                case "swim_stand" -> "swim";
+                case "fall" -> "jump";
+                default -> "idle";
+            };
+            row.putString("Move",clips.containsKey(fallback)?fallback:"idle");
+        }
+        if (row.contains("ArmAction") && !clips.containsKey(row.getString("ArmAction"))) {
+            row.putString("ArmAction",row.getBoolean("Swing")?"swing_hand":"use_mainhand");
+        }
+        if (row.contains(AvatarData.ACTION) &&
+                row.getInt(AvatarData.AGE)>=source.duration().getOrDefault(row.getString(AvatarData.ACTION),0)) {
+            row.remove(AvatarData.ACTION);row.remove(AvatarData.AGE);
+        }
+    }
+    private void select(State s,String id,String texture,long tick) {
+        if (!s.id.equals(id) || !s.texture.equals(texture)) {
+            s.id=id;s.texture=texture;s.source=null;s.motion="";s.prev="";s.cue=null;s.job=null;
+        }
+        if (id.isBlank() || id.length()>512 || texture.length()>512 || id.endsWith(".ysm")) return;
+        var selection=new Selection(id,texture);
+        if (tick>=refresh.getOrDefault(selection,Long.MIN_VALUE) && pending.size()<24 && !pending.containsKey(selection)) {
+            var job=new Job(selection,tick);
+            pending.put(selection,job);
+            loading.put(job.token,job);
+        }
+        s.job=pending.get(selection);
+        s.source=current.get(selection);
     }
     private void identify(ServerPlayer p,State s,long now) {
-        if (now-s.checked>=10) {
+        if (now-s.checked>=10 || now<s.checked) {
             s.checked=now;
             CompoundTag info;
             try { info=PhotoPort.avatar(p); }
             catch (RuntimeException | LinkageError unavailable) {
-                s.id=""; s.source=null;
+                select(s,"","",now);
                 AboveTheMemeMod.LOGGER.debug("Could not resolve photo appearance",unavailable);
                 return;
             }
-            select(s,info.getBoolean("disabled")?"":info.getString("model_id"),info.getString("select_texture"));
-        } else if (s.source==null && !s.id.isEmpty()) select(s,s.id,s.texture);
+            select(s,info.getBoolean("disabled")?"":info.getString("model_id"),info.getString("select_texture"),now);
+        } else if (s.job!=null || s.source==null && !s.id.isEmpty()) select(s,s.id,s.texture,now);
     }
 
+    void emote(ServerPlayer p,int slot,long tick) {
+        if (!enabled || slot<0 || slot>=8 || p.level().dimension()==Photos.STUDIO) return;
+        var state=players.computeIfAbsent(p.getUUID(),id->new State());
+        if (state.gesture==tick) return;
+        state.gesture=tick;
+        identify(p,state,tick);
+        String name="+extra"+slot;
+        // The sender can only annotate their own appearance with an animation from their selected rig.
+        if (state.source!=null && state.source.clips().containsKey(name) || state.source==null && state.job!=null)
+            state.cue=new Cue(name,tick);
+    }
     /** For model integrations that expose animation start/stop as an event. No commands are replayed. */
     public static void action(ServerPlayer player,String name) {
         var m=Photos.current;
-        if (m==null || !m.server.isSameThread() || !AvatarData.name(name) || m.motion.files.isEmpty()) return;
+        if (m==null || !m.server.isSameThread() || !AvatarData.name(name) || !m.motion.enabled) return;
         var state=m.motion.players.computeIfAbsent(player.getUUID(),id->new State());
         m.motion.identify(player,state,m.now());
         state.cue=name.equals("stop")?null:new Cue("+"+name,m.now());
     }
     static void command(ParseResults<CommandSourceStack> parse) {
         var m=Photos.current;
-        if (m==null || m.motion.files.isEmpty() || parse.getReader().canRead() || parse.getContext().getCommand()==null) return;
+        if (m==null || !m.motion.enabled || parse.getReader().canRead() || parse.getContext().getCommand()==null) return;
         var nodes=parse.getContext().getNodes();
         if (nodes.size()<4 || !nodes.get(0).getNode().getName().equals("ysm")) return;
         var src=parse.getContext().getSource();
@@ -115,7 +194,12 @@ public final class PhotoMotion {
         try {
             var targets=EntityArgument.players().parse(new StringReader(nodes.get(play?2:3).getRange().get(input))).findPlayers(src);
             for (var p:targets) {
-                if (play) action(p,nodes.get(3).getRange().get(input));
+                if (play) {
+                    String actionName=nodes.get(3).getRange().get(input);
+                    if (!actionName.isEmpty() && StringReader.isQuotedStringStart(actionName.charAt(0)))
+                        actionName=new StringReader(actionName).readQuotedString();
+                    action(p,actionName);
+                }
                 else {
                     State s=m.motion.players.get(p.getUUID());
                     if (s!=null) s.checked=-100;
@@ -125,28 +209,46 @@ public final class PhotoMotion {
     }
     // Reconstruct locomotion from authoritative game state even if the photographer never saw this player.
     void record(ServerPlayer player,long now,CompoundTag row) {
-        if (files.isEmpty() || row.getBoolean("Absent") || row.contains("FluidView") || row.contains("GateView") ||
+        if (!enabled || row.getBoolean("Absent") || row.contains("FluidView") || row.contains("GateView") ||
                 row.contains("Mob") || row.contains("MissingSkin") || row.contains(PhotoFold.KEY) || !row.hasUUID("Skin")
                 || !player.getUUID().equals(row.getUUID("Skin"))) return;
         var s=players.computeIfAbsent(player.getUUID(),id->new State());
         identify(player,s,now);
-        if (s.source==null) return;
-        var clips=s.source.clips();
+        if (s.source==null && s.job==null) return;
         boolean continuous=now>=s.last && now-s.last<=4;
         double travel=continuous?Math.hypot(player.getX()-s.x,player.getZ()-s.z):0;
         boolean walking=(travel>.015 && travel<3) || row.getFloat("Pace")>.08;
-        String move=row.getBoolean("Riding")?"ride":row.getBoolean("Flying")?"elytra_fly":row.getBoolean("Swim")?"swim":
-                row.getBoolean("Crouch")?(walking?"sneaking":"sneak"):!row.getBoolean("Ground")?"jump":
-                walking?(row.getBoolean("Sprint") || travel>.52?"run":"walk"):"idle";
-        if (!clips.containsKey(move)) move=walking && clips.containsKey("walk")?"walk":"idle";
+        String move;
+        if (row.getInt("Death")>0 || player.isDeadOrDying()) move="death";
+        else if (player.isSleeping()) move="sleep";
+        else if (player.isAutoSpinAttack()) move="riptide";
+        else if (row.getBoolean("Riding")) {
+            var vehicle=player.getVehicle();
+            String type=vehicle==null?"":net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(vehicle.getType()).getPath();
+            move=type.contains("boat") || type.contains("raft")?"boat":type.equals("pig")?"ride_pig":"ride";
+        } else if (row.getBoolean("Flying")) move="elytra_fly";
+        else if (player.getAbilities().flying) move="fly";
+        else if (row.getBoolean("Swim")) move="swim";
+        else if (player.isInWater() && !row.getBoolean("Ground")) move="swim_stand";
+        else if (player.onClimbable()) {
+            double dy=continuous?player.getY()-s.y:0;
+            move=dy>.01?"ladder_up":dy<-.01?"ladder_down":"ladder_stillness";
+        } else if (row.getBoolean("Crouch")) move=walking?"sneaking":"sneak";
+        else if (!row.getBoolean("Ground")) move=continuous && player.getY()<s.y-.01?"fall":"jump";
+        else move=walking?(row.getBoolean("Sprint") || travel>.52?"run":"walk"):"idle";
         if (!move.equals(s.motion) || !continuous) {
             s.prev=continuous?s.motion:""; s.prior=s.start; s.start=now; s.motion=move;
         }
-        s.x=player.getX();s.z=player.getZ();s.last=now;
-        row.putString(AvatarData.RIG,s.source.id());
+        s.x=player.getX();s.y=player.getY();s.z=player.getZ();s.last=now;
         row.putString("Move",s.motion);
-        if (row.getBoolean("Swing")) row.putString("ArmAction","swing_hand");
-        else if (row.getBoolean("Using")) row.putString("ArmAction","use_mainhand");
+        if (player.hurtTime>0 && s.source!=null && s.source.clips().containsKey("attacked")) {
+            row.putString("ArmAction","attacked");
+            row.putInt("ArmAge",Math.max(0,player.hurtDuration-player.hurtTime));
+        } else if (row.getBoolean("Swing")) row.putString("ArmAction",row.getBoolean("OffSwing")?"swing_offhand":"swing_hand");
+        else if (row.getBoolean("Using")) {
+            row.putString("ArmAction",row.getBoolean("OffUse")?"use_offhand":"use_mainhand");
+            row.putInt("ArmAge",player.getTicksUsingItem());
+        }
         row.putInt("StepAge",(int)(now-s.start));
         if (now-s.start<4 && !s.prev.isEmpty()) {
             row.putString("FromMove",s.prev);
@@ -154,22 +256,39 @@ public final class PhotoMotion {
         }
         if (s.cue!=null) {
             long age=now-s.cue.tick;
-            if (age>=0 && age<s.source.duration().getOrDefault(s.cue.name,0)) {
+            if (age>=0 && (s.source==null || age<s.source.duration().getOrDefault(s.cue.name,0))) {
                 row.putString(AvatarData.ACTION,s.cue.name);
                 row.putInt(AvatarData.AGE,(int)age);
             } else s.cue=null;
         }
+        if (s.source!=null) resolve(row,s.source);
+        else {
+            row.putString(AvatarData.RIG,s.job.token);
+            s.job.waiting.add(new Waiting(null,row));
+        }
     }
     // Copy only assets referenced by this particular frame. Clipping a reel never ships unused emotes.
     static void attach(Photo film,CompoundTag row,CompoundTag original) {
+        if (original==null && Photos.current!=null) {
+            var job=Photos.current.motion.loading.get(row.getString(AvatarData.RIG));
+            if (job!=null) { job.waiting.add(new Waiting(film,row)); return; }
+        }
         film.avatarBytes=attach(film.data,film.avatarBytes,row,original);
     }
     private static int attach(CompoundTag data,int used,CompoundTag row,CompoundTag original) {
         String id=row.getString(AvatarData.RIG);
         if (id.isEmpty()) return used;
         var motion=Photos.current==null?null:Photos.current.motion;
-        var source=motion==null?null:motion.known.get(id);
-        if (original==null && source==null && motion!=null) original=motion.restored;
+        AvatarData.Source source=null;
+        if (original==null && motion!=null) {
+            source=motion.known.get(id);
+            // A busy server can evict a still-equipped model from the history cache.
+            if (source==null && row.hasUUID("Skin")) {
+                var player=motion.players.get(row.getUUID("Skin"));
+                if (player!=null && player.source!=null && id.equals(player.source.id())) source=player.source;
+            }
+            if (source==null) original=motion.restored;
+        }
         var library=data.getCompound(AvatarData.KEY);
         var group=library.getCompound(id);
         if (group.isEmpty()) {
@@ -240,7 +359,7 @@ public final class PhotoMotion {
     // Send a single previous pose for timing jitter and the next few poses for sub-tick drawing.
     // The same path serves vanilla players, old negatives, shapeshifts and foreign meshes.
     private static final List<String> CHANNELS=List.of("T","Y","Yaw","Body","Pitch","Stride","Pace","SwingProgress","OffSwing",
-            "StepAge","Move","FromMove","FromAge",AvatarData.ACTION,AvatarData.AGE,"ArmAction",
+            "StepAge","Move","FromMove","FromAge",AvatarData.ACTION,AvatarData.AGE,"ArmAction","ArmAge",
             "ViewTick","GateYaw","Tilt","Locked","Progress","Death","UseLeft","Eye",PhotoFold.KEY,
             PhotoGesture.MOUTH,PhotoGesture.HAND,PhotoAlchemy.AURA);
     static CompoundTag step(Photo f,CompoundTag row) {
@@ -338,7 +457,7 @@ public final class PhotoMotion {
                 PhotoGesture.edge(pose,delta);
                 PhotoAlchemy.put(pose,PhotoAlchemy.advance(row.getLong(PhotoAlchemy.AURA),delta));
                 pose.putFloat("SwingProgress",PhotoPlayhead.swing(row.getFloat("SwingProgress"),next.getFloat("SwingProgress"),alpha));
-                for (String k:List.of("StepAge","FromAge",AvatarData.AGE)) if (row.contains(k)) pose.putInt(k,row.getInt(k)+delta);
+                for (String k:List.of("StepAge","FromAge","ArmAge",AvatarData.AGE)) if (row.contains(k)) pose.putInt(k,row.getInt(k)+delta);
                 pose.remove("GroundGait");
                 pose.remove("Ahead");pose.remove("Behind");pose.remove("Reverse");pose.remove("Moving");pose.remove("Moment");
                 dest.append(true,at,pose,0,library);

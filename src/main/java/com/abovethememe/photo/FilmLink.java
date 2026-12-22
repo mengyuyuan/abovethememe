@@ -89,6 +89,7 @@ final class FilmLink {
                                 row.getInt("Take")==shot.index && row.getBoolean("FilmObject") &&
                                 s.getUUID("Who").equals(FilmObjects.actorId(row))))) watch.add(k);
             });
+        if (shot!=null) for (var key:keys.keySet()) if (key.startsWith("s/")) watch.add(key);
         keys.keySet().removeIf(k->k.length()>320 || f.film.art().contains(k) && !watch.contains(k));
         if (keys.isEmpty() && shot==null) { if (export) write(p,f); return; }
         if (prev!=null) finish(p,prev);
@@ -174,6 +175,7 @@ final class FilmLink {
     }
 
     static void show(ServerPlayer p,Photo f,CompoundTag message,net.minecraft.world.phys.Vec3 eye) {
+        f.film.skins.project(message,f.time);
         var sent=artwork(p,f);
         FilmStream.window(p,f,message,sent);
         sent.dust.send(p,f,message,eye);
