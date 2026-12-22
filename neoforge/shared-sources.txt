@@ -109,6 +109,8 @@ com/abovethememe/core/authorbrush/FutureLine.java
 com/abovethememe/core/authorbrush/AnomalyLog.java
 com/abovethememe/core/authorbrush/AuthorInk.java
 com/abovethememe/core/authorbrush/AuthorRestock.java
+com/abovethememe/core/authorbrush/BlockFootsteps.java
+com/abovethememe/core/authorbrush/FootstepClause.java
 com/abovethememe/core/authorbrush/BrushTraces.java
 com/abovethememe/core/authorbrush/AuthoredLaws.java
 com/abovethememe/core/authorbrush/BrushRuleScript.java

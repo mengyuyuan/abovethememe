@@ -103,10 +103,14 @@ public final class StoryDirectorScheduler {
         long nextBeatTick;
         final List<UUID> lastSubjects = new ArrayList<>();
 
-        RunningStory(ServerPlayer actor, List<StoryScriptCompiler.StoryBeat> beats, long startTick) {
+        final UUID walker;
+
+        RunningStory(@Nullable ServerPlayer actor, ServerLevel level, @Nullable UUID walker,
+                     List<StoryScriptCompiler.StoryBeat> beats, long startTick) {
             this.actorRef = new WeakReference<>(actor);
-            this.actorUuid = actor.getUUID();
-            this.dim = actor.serverLevel().dimension();
+            this.actorUuid = actor == null ? walker : actor.getUUID();
+            this.dim = level.dimension();
+            this.walker = walker;
             this.beats = beats;
             this.nextBeatTick = startTick;
         }
@@ -181,13 +185,25 @@ public final class StoryDirectorScheduler {
         if (actor == null || script == null || script.isBlank() || actor.level().isClientSide) {
             return;
         }
-        MinecraftServer server = actor.getServer();
-        if (server == null || !RealityLogRewriter.hasPermission(server, actor)) {
+        enqueue(actor, actor.serverLevel(), null, script, confirmed);
+    }
+
+    static void enqueueFootstep(ServerLevel level, @Nullable UUID owner, LivingEntity walker, String outcome) {
+        if (outcome.isBlank()) return;
+        ServerPlayer actor = walker instanceof ServerPlayer p ? p
+                : owner == null ? null : level.getServer().getPlayerList().getPlayer(owner);
+        enqueue(actor, level, walker.getUUID(), outcome, null);
+    }
+
+    private static void enqueue(@Nullable ServerPlayer actor, ServerLevel level, @Nullable UUID walker,
+                                String script, @Nullable UUID confirmed) {
+        MinecraftServer server = level.getServer();
+        if (!RealityLogRewriter.hasPermission(server, actor)) {
             return;
         }
         if (script.trim().startsWith(AuthoredLaws.RECALL)) return;
         if (DawnClause.read(script) != null) {
-            actor.displayClientMessage(Component.literal("请在手稿校对页圈定钟和院界，再确认落笔"), true);
+            if (actor != null) actor.displayClientMessage(Component.literal("请在手稿校对页圈定钟和院界，再确认落笔"), true);
             return;
         }
         List<StoryScriptCompiler.StoryBeat> beats = StoryScriptCompiler.compile(script);
@@ -197,14 +213,14 @@ public final class StoryDirectorScheduler {
         // Registry-backed actions can fail at runtime when a mod is missing, a cast is on cooldown
         // or the target rejects the status. Only successful operations cost narrative tension.
         int immediate = (int) beats.stream().filter(b -> b.understood() && !billsOnSuccess(b)).count();
-        int cost = actor.isCreative() ? 0 : Math.min(24, immediate * 4);
+        int cost = actor == null || actor.isCreative() ? 0 : Math.min(24, immediate * 4);
         if (cost > 0 && !RealityLogRewriter.consumeTension(actor, cost)) {
             return;
         }
-        ACTOR_KEEPALIVE.put(actor.getUUID(), actor);
+        if (actor != null) ACTOR_KEEPALIVE.put(actor.getUUID(), actor);
         ServerLevel ow = server.overworld();
-        long now = ow != null ? ow.getGameTime() : actor.serverLevel().getGameTime();
-        RunningStory story = new RunningStory(actor, beats, now);
+        long now = ow != null ? ow.getGameTime() : level.getGameTime();
+        RunningStory story = new RunningStory(actor, level, walker, beats, now);
         story.reviewedTarget = confirmed;
         story.remainingTensionBudget = Math.max(0, 24 - cost);
         STORIES.add(story);
@@ -288,14 +304,12 @@ public final class StoryDirectorScheduler {
         while (st.cursor < st.beats.size() && now >= st.nextBeatTick) {
             StoryScriptCompiler.StoryBeat beat = st.beats.get(st.cursor);
             ServerPlayer actor = resolveActor(server, st);
-            if (actor == null) {
+            ServerLevel level = server.getLevel(st.dim);
+            if (st.walker == null ? actor == null : level == null) {
                 st.cursor = st.beats.size();
                 return;
             }
-            ServerLevel level = server.getLevel(st.dim);
-            if (level == null) {
-                level = actor.serverLevel();
-            }
+            if (level == null) level = actor.serverLevel();
             try {
                 executeBeat(level, actor, st, beat, now);
             } catch (Throwable t) {
@@ -317,13 +331,21 @@ public final class StoryDirectorScheduler {
         return ACTOR_KEEPALIVE.get(st.actorUuid);
     }
 
-    private static void executeBeat(ServerLevel level, ServerPlayer actor, RunningStory st,
+    private static void executeBeat(ServerLevel level, @Nullable ServerPlayer actor, RunningStory st,
                                     StoryScriptCompiler.StoryBeat beat, long now) {
         boolean adaptive = billsOnSuccess(beat);
-        if (adaptive && (level != actor.level() || !BrushImprint.allowed(actor)
+        if (adaptive && (actor == null || level != actor.level() || !BrushImprint.allowed(actor)
                 || !RealityLogRewriter.canSpendTension(actor))) return;
         List<LivingEntity> targets;
-        if (st.reviewedTarget != null && StoryProof.targeted(beat)
+        LivingEntity focus = actor;
+        if (st.walker != null) {
+            // Never re-aim from the writer, even on a delayed beat or after a target disappears.
+            UUID id = beat.subject() == StoryScriptCompiler.SubjectSelector.LAST_SUBJECT && !st.lastSubjects.isEmpty()
+                    ? st.lastSubjects.get(0) : st.walker;
+            if (!(level.getEntity(id) instanceof LivingEntity walker) || !walker.isAlive()) return;
+            targets = List.of(walker);
+            focus = walker;
+        } else if (st.reviewedTarget != null && StoryProof.targeted(beat)
                 && beat.subject() == StoryScriptCompiler.SubjectSelector.AIMED_OR_NEAREST) {
             if (!(level.getEntity(st.reviewedTarget) instanceof LivingEntity target)
                     || !BrushImprint.validTarget(actor, target)) return;
@@ -340,6 +362,8 @@ public final class StoryDirectorScheduler {
         List<UUID> updatedSubjects = new ArrayList<>();
 
         for (StoryScriptCompiler.StoryAction action : beat.actions()) {
+            if (st.walker != null && !(focus instanceof ServerPlayer) && !BlockFootsteps.canRunWithoutPlayer(action.kind())
+                    && (actor == null || beat.subject() != StoryScriptCompiler.SubjectSelector.SELF)) continue;
             switch (action.kind()) {
                 case SET_WEATHER -> {
                     if ("THUNDER".equals(action.paramA())) {
@@ -373,7 +397,7 @@ public final class StoryDirectorScheduler {
                         LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(level);
                         if (bolt != null) {
                             bolt.moveTo(strikePos.x, strikePos.y, strikePos.z);
-                            bolt.setCause(actor);
+                            if (actor != null) bolt.setCause(actor);
                             level.addFreshEntity(bolt);
                         }
                     }
@@ -384,7 +408,7 @@ public final class StoryDirectorScheduler {
                     if (newType != null && newKey != null) {
                         for (LivingEntity old : targets) {
                             if (old instanceof ServerPlayer tp) {
-                                if (tp == actor || tp.isSpectator()) continue;
+                                if ((tp == actor && st.walker == null) || tp.isSpectator()) continue;
                                 SeveredCapabilityProvider.get(tp).ifPresent(cap -> {
                                     cap.addBorrowedTrait(ISeveredCapability.TRAIT_MODEL_TEXTURE, ISeveredCapability.PERMANENT_DURATION);
                                     cap.setBorrowedDisguiseEntityId(newKey.toString());
@@ -415,14 +439,15 @@ public final class StoryDirectorScheduler {
                     EntityType<?> spawnType = StoryDictionary.resolveEntityType(action.paramA());
                     if (spawnType != null) {
                         int n = Math.max(1, Math.min(8, action.intParam()));
-                        Vec3 front = actor.position().add(actor.getLookAngle().scale(3.0));
+                        LivingEntity origin = focus;
+                        Vec3 front = st.walker == null ? actor.position().add(actor.getLookAngle().scale(3.0)) : origin.position();
                         for (int i = 0; i < n; i++) {
                             double ox = (i - (n - 1) * 0.5) * 1.4;
                             AuthorWorldLawManager.withAuthorSpawning(() -> {
                                 Entity e = spawnType.create(level);
                                 if (e instanceof LivingEntity le) {
-                                    le.moveTo(front.x + ox, actor.getY(), front.z, actor.getYRot() + 180.0f, 0.0f);
-                                    if (action.boolParam() && le instanceof Mob mob) {
+                                    le.moveTo(front.x + ox, origin.getY(), front.z, origin.getYRot() + 180.0f, 0.0f);
+                                    if (actor != null && action.boolParam() && le instanceof Mob mob) {
                                         mob.getPersistentData().putUUID(NativeMobMechanicEngine.TAG_ALLIED_OWNER, actor.getUUID());
                                         mob.getPersistentData().putLong(NativeMobMechanicEngine.TAG_ALLIED_EXPIRE, now + 3600L);
                                         mob.setCustomName(Component.literal("✦ [墨卫·" + le.getType().getDescription().getString() + "]")
@@ -439,7 +464,7 @@ public final class StoryDirectorScheduler {
                 }
                 case MAKE_FRAGILE -> {
                     for (LivingEntity le : targets) {
-                        if (le == actor || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
+                        if ((le == actor && st.walker == null) || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
                         SeveredCapabilityProvider.get(le).ifPresent(cap -> {
                             cap.addSeveredTrait(ISeveredCapability.TRAIT_DAMAGE_CAP);
                             SeveredCapabilityProvider.syncToPersistentData(le, cap);
@@ -455,7 +480,7 @@ public final class StoryDirectorScheduler {
                 }
                 case TIME_FREEZE -> {
                     for (LivingEntity le : targets) {
-                        if (le == actor || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
+                        if ((le == actor && st.walker == null) || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
                         SeveredCapabilityProvider.get(le).ifPresent(cap -> {
                             cap.extendTimeFreeze(Math.max(40, action.intParam()));
                             SeveredCapabilityProvider.syncToPersistentData(le, cap);
@@ -471,7 +496,7 @@ public final class StoryDirectorScheduler {
                             mob.setLastHurtByMob(null);
                             mob.getNavigation().stop();
                             mob.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 160, 4));
-                        } else if (le instanceof ServerPlayer tp && tp != actor && !tp.isSpectator()) {
+                        } else if (le instanceof ServerPlayer tp && (tp != actor || st.walker != null) && !tp.isSpectator()) {
                             tp.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 160, 4));
                             tp.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 160, 1));
                             tp.setDeltaMovement(0.0, 0.0, 0.0);
@@ -480,7 +505,7 @@ public final class StoryDirectorScheduler {
                     }
                 }
                 case FULL_HEAL -> {
-                    List<LivingEntity> healTargets = beat.subject() == StoryScriptCompiler.SubjectSelector.SELF || targets.isEmpty()
+                    List<LivingEntity> healTargets = st.walker == null && (beat.subject() == StoryScriptCompiler.SubjectSelector.SELF || targets.isEmpty())
                             ? List.of(actor) : targets;
                     for (LivingEntity le : healTargets) {
                         le.setHealth(le.getMaxHealth());
@@ -508,7 +533,7 @@ public final class StoryDirectorScheduler {
                 }
                 case NARRATIVE_KILL -> {
                     for (LivingEntity le : targets) {
-                        if (le == actor || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
+                        if ((le == actor && st.walker == null) || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
                         RealityLogRewriter.forceSetHealthOrKill(level, le, actor, 0.0f);
                     }
                 }
@@ -658,7 +683,8 @@ public final class StoryDirectorScheduler {
                 case RAIN_ITEMS -> executeRainItems(level, actor, action);
                 case ENCHANT_OR_ANNOTATE_ITEM -> executeEnchantOrAnnotate(level, actor, action);
                 case APPLY_BUFF -> {
-                    for (ServerPlayer spTarget : resolvePlayerBeatTargets(actor, targets, beat.subject())) {
+                    if (st.walker != null) executeApplyBuff(focus, action);
+                    else for (ServerPlayer spTarget : resolvePlayerBeatTargets(actor, targets, beat.subject())) {
                         executeApplyBuff(spTarget, action);
                     }
                 }
@@ -699,17 +725,17 @@ public final class StoryDirectorScheduler {
                     }
                 }
                 case EXPLOSION -> {
-                    Vec3 p = actor.position().add(actor.getLookAngle().scale(6.0));
+                    Vec3 p = st.walker != null ? focus.position() : actor.position().add(actor.getLookAngle().scale(6.0));
                     float power = Math.max(2.0f, Math.min(9.0f, action.intParam() / 10.0f));
                     boolean destroy = !"SAFE".equals(action.paramA());
                     level.explode(actor, p.x, p.y + 0.5, p.z, power,
                             destroy ? Level.ExplosionInteraction.TNT : Level.ExplosionInteraction.NONE);
                 }
-                case ELEMENTAL_STORM -> executeElementalStorm(level, actor, targets, action);
+                case ELEMENTAL_STORM -> executeElementalStorm(level, actor, st.walker == null ? null : focus.position(), action);
                 case SET_ENTITY_HP -> {
                     float hp = Float.parseFloat(action.paramA());
                     for (LivingEntity le : targets) {
-                        if (le == actor || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
+                        if ((le == actor && st.walker == null) || !ConceptKnifeDispatcher.canPlayerConceptAttack(actor, le)) continue;
                         SceneBody.makeRoom(le, hp);
                         RealityLogRewriter.forceSetHealthOrKill(level, le, actor, hp);
                     }
@@ -760,22 +786,23 @@ public final class StoryDirectorScheduler {
                 beat.clause() + " -> " + beat.previewSummary(),
                 false,
                 level.dimension().location().toString(),
-                actor.blockPosition(),
-                List.of(actor.getUUID()),
+                focus.blockPosition(),
+                List.of(focus.getUUID()),
                 new CompoundTag()
         );
 
-        Vec3 fxPos = actor.position().add(actor.getLookAngle().scale(2.5)).add(0, 1.1, 0);
+        Vec3 fxPos = st.walker == null ? actor.position().add(actor.getLookAngle().scale(2.5)).add(0, 1.1, 0)
+                : focus.position().add(0, focus.getBbHeight() * 0.6, 0);
         level.sendParticles(ParticleTypes.SQUID_INK, fxPos.x, fxPos.y, fxPos.z, 12, 0.4, 0.3, 0.4, 0.04);
-        level.playSound(null, actor.blockPosition(), SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, 0.7f, 1.25f);
+        level.playSound(null, focus.blockPosition(), SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.PLAYERS, 0.7f, 1.25f);
         StorySubtitlePacket subPkt = new StorySubtitlePacket(
                 beat.clause(), 50,
                 fxPos.x, fxPos.y, fxPos.z,
-                (float) actor.getLookAngle().x, (float) actor.getLookAngle().y, (float) actor.getLookAngle().z,
+                (float) focus.getLookAngle().x, (float) focus.getLookAngle().y, (float) focus.getLookAngle().z,
                 true
         );
         for (ServerPlayer sp : level.players()) {
-            if (!(sp instanceof FakePlayer) && sp.distanceToSqr(actor) <= 32.0 * 32.0) {
+            if (!(sp instanceof FakePlayer) && sp.distanceToSqr(focus) <= 32.0 * 32.0) {
                 ModNetwork.sendToPlayer(sp, subPkt);
             }
         }
@@ -920,7 +947,7 @@ public final class StoryDirectorScheduler {
                 .withStyle(ChatFormatting.GOLD), true);
     }
 
-    private static void executeApplyBuff(ServerPlayer actor, StoryScriptCompiler.StoryAction action) {
+    private static void executeApplyBuff(LivingEntity actor, StoryScriptCompiler.StoryAction action) {
         ResourceLocation rl = ResourceLocation.tryParse(action.paramA());
         MobEffect effect = rl != null ? net.minecraft.core.registries.BuiltInRegistries.MOB_EFFECT.get(rl) : null;
         if (effect != null) {
@@ -929,8 +956,8 @@ public final class StoryDirectorScheduler {
         }
     }
 
-    private static void executeElementalStorm(ServerLevel level, ServerPlayer actor, List<LivingEntity> targets, StoryScriptCompiler.StoryAction action) {
-        Vec3 focus = actor.position().add(actor.getLookAngle().scale(6.0));
+    private static void executeElementalStorm(ServerLevel level, @Nullable ServerPlayer actor, @Nullable Vec3 site, StoryScriptCompiler.StoryAction action) {
+        Vec3 focus = site != null ? site : actor.position().add(actor.getLookAngle().scale(6.0));
         AABB box = new AABB(focus.x - 12, focus.y - 6, focus.z - 12, focus.x + 12, focus.y + 8, focus.z + 12);
         List<LivingEntity> areaTargets = level.getEntitiesOfClass(LivingEntity.class, box);
         for (LivingEntity le : areaTargets) {

@@ -1012,9 +1012,10 @@ final class AuthorFolio {
         }
         page.word(c,"自由改写",b.mid()-34,bottom,68,true,"改写材质、状态与范围",()->TraceEditor.open(SceneFocus.block(block)));
         boolean script="SCRIPT_TRIGGER".equals(blockMode);
-        blank(c,bottom-34,script?"触发时执行":"题记",script?"写下执行的剧本":"可留空");
+        blank(c,bottom-34,script?"触发时执行":"题记",script?"猪踩在上面时，落雷":"可留空");
         page.word(c,"落笔",Math.max(r,b.mid()+36),bottom,Math.min(size,b.mid()-l-36),true,"把设定写进此处  ·  张力 12",()->writeBlock(pos));
         if ("INFINITE_CONTAINER".equals(blockMode)) return "落笔后，挖掉的方块会长回，容器按原数补齐";
+        if (script) return "写明谁踩上来，只在它踏上时触发   ·   例  猪踩在上面时，落雷";
         return "拖回方块直接落笔   ·   选中「触发剧本」可以写入故事";
     }
 
