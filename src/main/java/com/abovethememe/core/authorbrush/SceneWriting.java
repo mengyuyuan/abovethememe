@@ -24,7 +24,19 @@ public final class SceneWriting {
     private SceneWriting() {}
     public static final int REACH=32;
 
+    // Retrying the same stroke must return its first receipt without spending tension
+    // or replaying the bell. Edits with a new serial are deliberate new strokes.
+    private static final java.util.Map<ServerPlayer,java.util.LinkedHashMap<AuthorFeatureActionPacket,InkReply>> RECEIPTS
+            =new java.util.WeakHashMap<>();
     public static void handle(ServerPlayer writer, AuthorFeatureActionPacket request) {
+        ModNetwork.sendToPlayer(writer,receipt(writer,request));
+    }
+
+    static InkReply receipt(ServerPlayer writer,AuthorFeatureActionPacket request) {
+        boolean stroke=request.intParam()>0 && !request.strE().isBlank()
+                && !StoryPage.TURN.equals(request.strA()) && !StoryPage.PREVIEW.equals(request.strA());
+        var recent=stroke?RECEIPTS.computeIfAbsent(writer,k->new java.util.LinkedHashMap<>()):null;
+        if (recent!=null && recent.containsKey(request)) return recent.get(request);
         InkReply receipt;
         try {
             receipt=edit(writer,request);
@@ -34,7 +46,11 @@ public final class SceneWriting {
             com.abovethememe.AboveTheMemeMod.LOGGER.warn("Cannot write brush subject {}",request.strA(),e);
             receipt=new InkReply(request.intParam(),false,"这个对象没有接下这一笔，请重新对准它试试","");
         }
-        ModNetwork.sendToPlayer(writer,receipt);
+        if (recent!=null && receipt.accepted() && receipt.words().isEmpty()) {
+            recent.put(request,receipt);
+            if (recent.size()>16) recent.remove(recent.keySet().iterator().next());
+        }
+        return receipt;
     }
 
     static InkReply edit(ServerPlayer writer, AuthorFeatureActionPacket request) {
@@ -44,7 +60,12 @@ public final class SceneWriting {
         if (!level.dimension().location().toString().equals(request.strD())) throw error("已经离开这一页的维度");
         String scope=request.strA(), address=request.strB(), expected=request.strC(), line=request.strE().strip();
         int serial=request.intParam();
-        if (!line.isEmpty() && !RealityLogRewriter.canSpendTension(writer)) throw error("叙事张力尚未平复");
+        if (StoryPage.TURN.equals(scope)) return StoryPage.turn(writer,serial,address,line);
+        if (StoryPage.PREVIEW.equals(scope)) return StoryPage.preview(writer,serial,address,expected,line);
+        if (!line.isEmpty() && !line.equals(InkRevision.KEEP) && !line.equals(InkRevision.RELEASE)
+                && !RealityLogRewriter.canSpendTension(writer)) throw error("叙事张力尚未平复");
+        if (LiveScene.NOW.equals(scope) || LiveScene.HOLD.equals(scope)
+                || LiveScene.RESUME.equals(scope) || LiveScene.PULSE.equals(scope)) return LiveScene.handle(writer,request);
         int entityId=-1, count=1, cost=3;
         BlockPos site=writer.blockPosition();
         AuthorInk.Kind kind=AuthorInk.Kind.SUBJECT;
@@ -52,7 +73,7 @@ public final class SceneWriting {
         switch (scope) {
             case LOG -> {
                 int id=integer(address,0,Integer.MAX_VALUE);
-                if (line.isEmpty()) return words(serial,SceneHistory.words(writer,id));
+                if (line.isEmpty()) return StoryPage.inspect(writer,serial,RealityLogLedger.findById(id));
                 note=SceneHistory.write(writer,id,expected,line);
                 // The historical rewrite owns the ledger, tension and its original ink mark.
                 kind=null;
@@ -61,7 +82,7 @@ public final class SceneWriting {
             case BODY, SELF -> {
                 Entity subject=SELF.equals(scope)?writer:near(writer,level,address);
                 if (!(subject instanceof LivingEntity body) || !body.isAlive()) throw error("这一位已经离开");
-                if (line.isEmpty()) return words(serial,SceneBody.words(body));
+                if (line.isEmpty()) return words(serial,SceneBody.words(body),InkArchive.history(writer,body.getUUID(),null,"最新"));
                 entityId=body.getId();
                 note=SceneBody.write(writer,body,read(line,"名字"));
                 site=body.blockPosition();
@@ -69,7 +90,8 @@ public final class SceneWriting {
             case OBJECT -> {
                 Entity subject=near(writer,level,address);
                 if (subject instanceof LivingEntity || subject instanceof ItemEntity) throw error("这支笔已指向别处");
-                if (line.isEmpty()) return words(serial,SceneObjects.words(subject));
+                if (line.isEmpty()) return words(serial,SceneObjects.words(subject),InkArchive.history(writer,subject.getUUID(),null,"最新"));
+                SuspendedInk.check(writer,subject);
                 SceneObjects.write(writer,subject,read(line,subject instanceof net.minecraft.world.entity.decoration.ItemFrame?"物品":"名字"));
                 entityId=subject.getId();
                 site=subject.blockPosition();
@@ -91,7 +113,7 @@ public final class SceneWriting {
                 if (line.isEmpty()) {
                     var options=SceneMatter.itemWords(source);
                     if (drop!=null) SceneObjects.physicalWords(options,drop);
-                    return words(serial,options);
+                    return words(serial,options,InkArchive.item(writer,source,drop==null?null:drop.getUUID()));
                 }
                 var fields=read(line,"物品");
                 if (drop!=null) {
@@ -120,7 +142,17 @@ public final class SceneWriting {
                     throw error("原处太远，走近再写");
                 var source=level.getBlockState(site);
                 if (!expected.equals(BuiltInRegistries.BLOCK.getKey(source.getBlock()).toString())) throw error("这里的方块已经换了");
-                if (line.isEmpty()) return words(serial,SceneMatter.blockWords(level,site,source));
+                if (line.isEmpty()) {
+                    var list=new java.util.ArrayList<>(InkFuture.words(level,site));
+                    list.addAll(SceneMatter.blockWords(level,site,source));
+                    return words(serial,list,InkArchive.at(writer,site));
+                }
+                if (InkFuture.law(line)) {
+                    note=InkFuture.set(writer,site,line);
+                    kind=AuthorInk.Kind.ZONE;
+                    cost=5;
+                    break;
+                }
                 count=SceneMatter.blocks(writer,level,site,source,read(line,"方块"));
                 kind=AuthorInk.Kind.BLOCK;
                 note="改写了 "+count+" 格";
@@ -140,6 +172,10 @@ public final class SceneWriting {
         return new InkReply(serial,true,note,"");
     }
 
+    private static InkReply words(int serial,List<String> entries,RealityLogEntry memory) {
+        if (memory==null) return words(serial,entries);
+        return new InkReply(serial,true,"","@memory\t"+memory.id()+"\n"+String.join("\n",entries));
+    }
     private static InkReply words(int serial,List<String> entries) {
         return new InkReply(serial,true,"",String.join("\n",entries));
     }

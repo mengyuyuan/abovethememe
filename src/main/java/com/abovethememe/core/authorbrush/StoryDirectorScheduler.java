@@ -220,6 +220,7 @@ public final class StoryDirectorScheduler {
         if (server == null || server.overworld() == null) {
             return;
         }
+        InkArchive.tick(server);
         DawnBook.tick(server);
         tickAll(server, server.overworld().getGameTime());
     }

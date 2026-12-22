@@ -39,13 +39,12 @@ public final class StorySubtitleOverlay {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.options.hideGui
-                || !com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(mc.player)) {
-            return;
-        }
+        if (mc.player == null || mc.options.hideGui) return;
         GuiGraphics g = event.getGuiGraphics();
         int sw = mc.getWindow().getGuiScaledWidth();
         int sh = mc.getWindow().getGuiScaledHeight();
+        if (mc.screen == null) InkWitness.draw(g, sw, sh);
+        if (!com.abovethememe.core.conceptknife.ConceptKnifeDispatcher.hasConceptKnifeOrBrush(mc.player)) return;
         if (mc.screen == null) {
             StoryProofScreen.aimInk(g, sw, sh);
             InkEcho.draw(g, sw, sh);

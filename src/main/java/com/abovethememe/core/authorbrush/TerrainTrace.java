@@ -29,7 +29,6 @@ public final class TerrainTrace {
         cell.putInt("y",old.pos().getY());
         cell.putInt("z",old.pos().getZ());
         cell.put("state",old.oldStateTag());
-        if (old.oldBeTag()!=null) cell.put("be",old.oldBeTag());
         if (group==null) {
             var meta=new CompoundTag();
             var cells=new ListTag();
@@ -45,6 +44,7 @@ public final class TerrainTrace {
             var cells=group.meta().getList("terrain",Tag.TAG_COMPOUND);
             for (int i=0;i<cells.size();i++) if (at(cells.getCompound(i)).equals(old.pos())) return;
             cells.add(cell);
+            InkArchive.extend(group,old.pos());
             group.meta().putLong("lastTick",old.gameTime());
             group.setText(sentence(player,old.cause(),material,cells.size()));
             group.setTimestamp(RealityLogLedger.nowTimestamp());
@@ -71,7 +71,6 @@ public final class TerrainTrace {
             replacement=SceneMatter.state(SceneMatter.block(type).defaultBlockState(),fields);
         }
         var states=new LinkedHashMap<BlockPos,BlockState>();
-        var contents=new LinkedHashMap<BlockPos,CompoundTag>();
         var blocks=level.holderLookup(Registries.BLOCK);
         for (int i=0;i<cells.size();i++) {
             var cell=cells.getCompound(i);
@@ -86,11 +85,9 @@ public final class TerrainTrace {
             BlockState next=restore?NbtUtils.readBlockState(blocks,cell.getCompound("state")):replacement;
             if (now.equals(next)) continue;
             states.put(p,next);
-            if (restore && cell.contains("be",Tag.TAG_COMPOUND)) contents.put(p,cell.getCompound("be"));
         }
         if (states.isEmpty()) return false;
         SceneMatter.replace(restore?null:writer,level,e.originPos(),states);
-        contents.forEach((p,tag)->QuillPort.restoreContents(level,p,states.get(p),tag));
         if (restore) e.setRedacted(true);
         else {
             String id=BuiltInRegistries.BLOCK.getKey(replacement.getBlock()).toString();

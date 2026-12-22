@@ -28,6 +28,8 @@ public abstract class ServerLevelMixin {
         if (spawns!=null) return spawns.emit((ServerLevel)(Object)this,entity,()->original.call(entity));
         boolean added=HitSpawns.independent((ServerLevel)(Object)this,entity,()->original.call(entity));
         if (added) FlightImpact.spawned(entity);
+        if (added && entity instanceof net.minecraft.world.entity.item.ItemEntity item)
+            com.abovethememe.core.authorbrush.BlastDrops.spawned(item);
         return added;
     }
 
@@ -71,6 +73,10 @@ public abstract class ServerLevelMixin {
 
     private void abovethememe$handleTimeStopTick(Entity entity, CallbackInfo ci) {
         ServerLevel sl = (ServerLevel) (Object) this;
+        if (!(entity instanceof LivingEntity) && com.abovethememe.core.authorbrush.SuspendedInk.held(entity)) {
+            ci.cancel();
+            return;
+        }
         if (!(entity instanceof LivingEntity)) {
             if (entity.isAlive() && (WorldConceptHandler.isProjectileFrozen(entity)
                     || WorldConceptHandler.isInsideActiveTimeStop(sl, entity))) {
@@ -78,6 +84,8 @@ public abstract class ServerLevelMixin {
                 ci.cancel();
                 return;
             }
+            if (entity instanceof net.minecraft.world.entity.projectile.Projectile shot)
+                com.abovethememe.core.authorbrush.InkFuture.inFlight(sl,shot);
             if (entity.getPersistentData().getBoolean(WorldConceptHandler.TAG_TS_SUSPENDED)) {
                 WorldConceptHandler.thawNonLivingIfSuspended(entity);
             }

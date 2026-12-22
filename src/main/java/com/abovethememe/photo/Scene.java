@@ -528,6 +528,7 @@ final class Scene {
                 f.terrain.values().stream().noneMatch(c -> c.contains("Now"))) return;
         restoreWorld(f,level);
         f.safe.clear();
+        com.abovethememe.core.authorbrush.RealityLogLedger.resetPhoto(Photos.page(f));
         f.data.putLong("Reset",f.data.getLong("Reset")+1);
     }
 

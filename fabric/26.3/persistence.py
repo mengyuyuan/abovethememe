@@ -40,7 +40,7 @@ def translate(name,s,calls):
             wrapper += '    }\n\n    private void oob$'+method+r'(CompoundTag \2) {'
             s = pattern.sub(wrapper,s)
     s = re.sub(r'\b(\w+)\.saveWithoutId\(',IO+r'save(\1, ',s)
-    s = re.sub(r'\b(spawned|entity|created|remote|living|mob|secondHalf|shot)\.load\((safe|full|backup|base|copy|nbt|copyNbt|fresh)\)',
+    s = re.sub(r'\b(spawned|entity|created|remote|living|mob|secondHalf|shot|arrow|creeper)\.load\((safe|full|backup|base|copy|nbt|copyNbt|fresh)\)',
                IO+r'load(\1, \2)',s)
     s = s.replace('bestMob.save(mobData)', IO+'saveWithId(bestMob, mobData, false)')
     s = s.replace('e.saveAsPassenger(body)', IO+'saveWithId(e, body, true)')

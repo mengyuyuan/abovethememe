@@ -218,15 +218,8 @@ public final class CalligraphyDeathLedger {
         ResourceLocation typeRl = ForgeRegistries.ENTITY_TYPES.getKey(living.getType());
         if (typeRl == null) return;
         String typeId = typeRl.toString();
-        CompoundTag savedNbt = new CompoundTag();
-        if (!isPlayer) {
-            try {
-                living.saveWithoutId(savedNbt);
-                sanitizeResurrectNbt(savedNbt);
-            } catch (Throwable ignored) {
-                savedNbt = new CompoundTag();
-            }
-        }
+        CompoundTag savedNbt=isPlayer?new CompoundTag():LifeHistory.snapshot(living);
+        savedNbt.putUUID("inkDeath",LifeHistory.ticket(living));
         String name = living instanceof ServerPlayer sp
                 ? sp.getGameProfile().getName()
                 : living.getDisplayName().getString();
@@ -264,7 +257,7 @@ public final class CalligraphyDeathLedger {
         markDirty(sl.getServer());
     }
 
-    private static void sanitizeResurrectNbt(CompoundTag tag) {
+    static void sanitizeResurrectNbt(CompoundTag tag) {
         // Death already paid out the original items. Never reconstruct a second copy of
         // equipment, inventories, riders or a nested Forge item-handler payload.
         for (String key : List.of("Passengers", "Leash", "ArmorItems", "HandItems", "Inventory", "Items",
@@ -272,7 +265,15 @@ public final class CalligraphyDeathLedger {
             tag.remove(key);
         }
         tag.putString("DeathLootTable", "minecraft:empty");
+        // Recipes are prices and stock, not a second set of dropped goods.
+        var offers=tag.get("Offers");
+        var modern=tag.get("offers");
+        tag.remove("Offers");
+        tag.remove("offers");
         stripItemStacks(tag, 0);
+        if (offers!=null) tag.put("Offers",offers);
+        if (modern!=null) tag.put("offers",modern);
+        tag.remove("inkDeath");
         tag.remove("UUID");
         tag.remove("Pos");
         tag.remove("Motion");
@@ -389,7 +390,11 @@ public final class CalligraphyDeathLedger {
                 PENDING.remove(rec.recordId());
                 if (restored != null) RECORDS.remove(rec);
             }
-            if (restored != null) markDirty(sl.getServer());
+            if (restored != null) {
+                markDirty(sl.getServer());
+                if (rec.entityNbt()!=null && rec.entityNbt().hasUUID("inkDeath"))
+                    LifeHistory.redeemed(rec.isPlayer()?rec.playerUuid():rec.recordId(),rec.entityNbt().getUUID("inkDeath"));
+            }
         }
     }
 
@@ -494,6 +499,20 @@ public final class CalligraphyDeathLedger {
         }
         com.abovethememe.core.egg.EggBond.reconstructed(rec.recordId(), living);
         return living;
+    }
+
+    static void redeem(MinecraftServer server,UUID ticket) {
+        ensureLoaded(server);
+        boolean changed;
+        synchronized (RECORDS) {
+            changed=RECORDS.removeIf(r->{
+                if (r.entityNbt()==null || !r.entityNbt().hasUUID("inkDeath")
+                        || !ticket.equals(r.entityNbt().getUUID("inkDeath"))) return false;
+                PENDING.remove(r.recordId());
+                return true;
+            });
+        }
+        if (changed) markDirty(server);
     }
 
     private static void pruneExpiredLocked(long nowEpochMs) {

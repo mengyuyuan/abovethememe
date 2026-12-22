@@ -67,6 +67,8 @@ public final class WorldWriting {
     }
 
     public static void answer(com.abovethememe.core.authorbrush.InkReply reply) {
+        if (InkMoment.receive(reply)) return;
+        if (com.abovethememe.core.authorbrush.SuspendedInk.receive(Minecraft.getInstance().level,reply)) return;
         if (Minecraft.getInstance().screen instanceof TraceEditor editor) editor.answer(reply);
     }
 
@@ -145,9 +147,11 @@ public final class WorldWriting {
 
     static void draw(GuiGraphics g,int w,int h) {
         var mc=Minecraft.getInstance();
-        if(!valid(mc) || (lines.isEmpty() && returning==null)) { focus=null; return; }
+        if(!valid(mc)) { focus=null; return; }
         long now=clock();
         var c=new ThreadCanvas(g,mc.font,now%600000);
+        var moment=InkMoment.sight(mc);
+        if (moment!=null) InkMoment.draw(c,moment,w,h);
         var views=new ArrayList<View>();
         for(Line line:lines) {
             if(returning!=null && line.mark.id()==returning.mark.id() && now-erased<810) continue;
@@ -162,8 +166,18 @@ public final class WorldWriting {
         for(var v:views) {
             if(occupied.size()>=(AnomalyHud.full()?6:3)) break;
             boolean inspect=mc.crosshairPickEntity!=null && rank(v.line.mark)>=2;
-            boolean selected=chosen==null && v.score<9 && !v.line.mark.entry().locked()
+            boolean selected=moment==null && chosen==null && v.score<9 && !v.line.mark.entry().locked()
                     && (!inspect || Math.abs(v.y-h*.5f)<9);
+            if (!selected && (moment!=null || chosen!=null || !occupied.isEmpty() || v.score>53)) {
+                if (v.depth<28 && occupied.size()<6) {
+                    var bead=new Bounds(v.x,v.base,8,8);
+                    if (occupied.stream().noneMatch(bead::touches)) {
+                        occupied.add(bead);
+                        c.glint(v.x,v.base,1.45f,FAINT,.38f);
+                    }
+                }
+                continue;
+            }
             if(rank(v.line.mark)>=2 && v.depth>19 && !selected) continue;
             // Keep the brush controls and the vanilla hotbar legible while panning.
             if(!selected && (v.y>h-35 || v.y<46 && v.x<203)) continue;

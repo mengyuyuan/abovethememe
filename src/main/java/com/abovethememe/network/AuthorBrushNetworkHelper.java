@@ -61,7 +61,7 @@ public final class AuthorBrushNetworkHelper {
                 RealityLogLedger.buildEnvLine(player.serverLevel()),
                 data.exportWorldLawMap(),
                 AuthorWorldLawManager.collectAllGameRules(server),
-                RealityLogLedger.getClientViews(),
+                RealityLogLedger.getClientViews(player),
                 zones,
                 st.getTension(),
                 cdSec,

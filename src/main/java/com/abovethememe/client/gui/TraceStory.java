@@ -28,6 +28,7 @@ final class TraceStory {
     }
 
     static String explosion(String source,String owner,String material,int count) {
+        if (count==0) return (owner.isBlank()?"":owner+"引发的")+(source.isBlank()?"一声爆炸":localized(source)+"炸开了")+"，地面没有留下缺口。";
         String lost=count+" 格"+(material.isBlank()?"方块":material);
         String after="，冲击掀走了 "+lost+"。";
         return switch(source) {
@@ -91,7 +92,9 @@ final class TraceStory {
                 && !"EXPLOSION".equals(m.categoryName()))) return AuthorManuscriptScreen.formatFriendlyLogTitle(m);
         String a=localized(m.subject()),b=localized(m.object()),d=m.detail();
         return switch(m.categoryName()) {
-            case "EXPLOSION" -> explosion(m.object(),a,localized(d),m.count());
+            case "EXPLOSION" -> "sneeze".equals(d)?"苦力怕只是打了个喷嚏。":
+                    d.startsWith("street#")?"一声钟响，这条街的 "+d.substring(7)+" 处缺口合拢了。":
+                    "mended".equals(d)?"一声钟响，刚刚炸开的缺口又合上了。":explosion(m.object(),a,localized(d),m.count());
             case "TERRAIN" -> {
                 String material=name("block",m.object());
                 String n=m.count()==1?"一":String.valueOf(m.count());
@@ -102,7 +105,10 @@ final class TraceStory {
                 };
             }
             case "DEATH" -> injury(a,b,d,true)+"。";
-            case "DAMAGE" -> "healed".equals(d)?b+"的伤口已然愈合。":m.count()==0
+            case "DAMAGE" -> "ink_water".equals(d)?b+"从高处坠下，所幸落脚处还有一格水。":
+                    "ink_bell".equals(d)?"这一箭擦过"+b+"，敲响了钟。":
+                    "graze".equals(d)?"这一击擦过了"+b+"。":
+                    "healed".equals(d)?(m.count()==0?b+"的伤口已然愈合。":b+"恢复了 "+hearts(m.count())+" 点生命。"):m.count()==0
                 ? b+"躲过一劫，毫发无伤。":injury(a,b,d,false)+"，损失了 "+hearts(m.count())+" 点生命。";
             case "ITEM" -> {
                 String stack=m.count()+" 个"+name("item",m.object());
@@ -110,9 +116,18 @@ final class TraceStory {
             }
             case "SPAWN" -> (m.count()>1?m.count()+" 个":"")+name("entity",m.subject())+"在这里现身。";
             case "TARGET" -> switch(d) {
+                case "landed" -> (a.isBlank()?"":a+"射出的")+b+"落在了这里。";
+                case "deflected" -> (a.isBlank()?"":a+"射出的")+b+"被挡了下来。";
+                case "ink_bell" -> "这一箭敲响了钟。";
                 case "clear" -> a+"放弃了对"+b+"的追赶。";
                 case "allied" -> a+"不再追赶"+b+"，转身成了执笔人的友军。";
                 default -> a+"盯上了"+b+"。";
+            };
+            case "STORY" -> switch (d) {
+                case "resented" -> b+"还记得"+a+"伤过自己。";
+                case "witnessed" -> b+"记得"+a+"杀害过村里的人。";
+                case "forgiven" -> b+"原谅了"+a+"，只此一次。";
+                default -> d.startsWith("trade#")?a+"从"+b+"手里买下了"+localized(d.substring(6))+"。":AuthorManuscriptScreen.formatFriendlyLogTitle(m);
             };
             case "ENTITY" -> "笔尖曾在这里记下"+a+"的模样。";
             case "ANOMALY" -> anomaly(a,d,m.count());

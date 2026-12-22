@@ -149,6 +149,7 @@ public abstract class LevelMixin {
             if (VirtualMachineScope.override(level,pos)
                     || com.abovethememe.core.conceptknife.BlockPlacement.defer(level,pos)) return;
             if ((flags & net.minecraft.world.level.block.Block.UPDATE_MOVE_BY_PISTON)!=0 && PistonTransit.clearing(level,pos)) return;
+            com.abovethememe.core.authorbrush.BlastHistory.changed(level,pos,state);
             PistonTransit.arrived(level,pos,state);
             com.abovethememe.core.conceptknife.BlockSkillGrafts.replaced(level, pos, state);
             BlockUiGraftManager.replaced(level,pos,state);

@@ -21,6 +21,7 @@ public final class InkEcho {
     public static void accept(AuthorInk receipt) {
         var mc=Minecraft.getInstance();
         if(mc.player==null || mc.level==null) return;
+        if (receipt.path()!=null) { InkWitness.accept(receipt); return; }
         String revision=mc.screen instanceof TraceEditor active ? active.revision(receipt) : "";
         if(mc.screen instanceof AuthorManuscriptScreen manuscript) manuscript.confirmStroke(receipt);
         if(receipt.kind()==Kind.ITEM && mc.screen instanceof AuthorItemAnnotationScreen editor) editor.received();

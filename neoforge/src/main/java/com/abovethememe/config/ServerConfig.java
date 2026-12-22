@@ -64,6 +64,9 @@ public class ServerConfig {
     public static final ModConfigSpec.BooleanValue AUTHOR_BRUSH_ENABLE_NARRATIVE_TENSION;
     public static final ModConfigSpec.BooleanValue AUTHOR_BRUSH_CAN_REWRITE_FINALIZED;
     public static final ModConfigSpec.IntValue AUTHOR_BRUSH_DEATH_REWRITE_COOLDOWN_SEC;
+    public static final ModConfigSpec.IntValue AUTHOR_BRUSH_HISTORY_DAYS;
+    public static final ModConfigSpec.IntValue AUTHOR_BRUSH_HISTORY_IMPORTANT_DAYS;
+    public static final ModConfigSpec.IntValue AUTHOR_BRUSH_HISTORY_MIB;
     public static final ModConfigSpec.IntValue AUTHOR_BRUSH_MAX_STORY_BLOCKS_PER_BEAT;
     public static final ModConfigSpec.IntValue AUTHOR_BRUSH_MAX_ZONES_PER_DIM;
 
@@ -244,6 +247,15 @@ public class ServerConfig {
         AUTHOR_BRUSH_CAN_REWRITE_FINALIZED = builder
                 .comment("Allow the Author's Brush to revise 100% alienation (default true). Set false to lock completed transformations.")
                 .define("canRewriteFinalized", true);
+        AUTHOR_BRUSH_HISTORY_DAYS = builder
+                .comment("Ordinary ink history in active days of 24,000 ticks. Changing the time of day does not age it.")
+                .defineInRange("inkHistoryDays", 7, 1, 36500);
+        AUTHOR_BRUSH_HISTORY_IMPORTANT_DAYS = builder
+                .comment("Retain deaths, construction, trades, explosions and anomaly history for this many active days.")
+                .defineInRange("inkImportantDays", 30, 1, 36500);
+        AUTHOR_BRUSH_HISTORY_MIB = builder
+                .comment("Ballpark uncompressed ink history budget in MiB per save. Explicitly kept pages are separate.")
+                .defineInRange("inkHistoryMiB", 64, 1, 4096);
         AUTHOR_BRUSH_DEATH_REWRITE_COOLDOWN_SEC = builder
                 .comment("Cooldown in seconds between rewriting your own DeathScreen log.")
                 .defineInRange("deathRewriteCooldownSec", 120, 5, 3600);

@@ -130,6 +130,29 @@ class InkSentenceTest {
             assertFalse(buffer.isReadable());
         } finally {buffer.release();}
     }
+    @Test void rewriteTheWholeSentenceOrLeaveTheDraftAlone() {
+        assertEquals("转向钟",meaning("此刻","这一箭敲响了钟。",""));
+        assertEquals("敲响钟",meaning("DAMAGE","那一箭擦过末者，敲响了钟。","末者"));
+        assertEquals("擦过",meaning("DAMAGE","这一支箭擦过末者。","末者"));
+        assertEquals("减半",meaning("DAMAGE","伤害减半","末者"));
+        assertEquals("井底多了一格水",meaning("DAMAGE","他掉进了井里，所幸井底还有一格水。",""));
+        assertEquals("躲过了",meaning("DEATH","末者踉跄着走完了最后两步。","末者"));
+        assertEquals("保留=2",meaning("EXPLOSION","东墙只塌了两格。",""));
+        assertEquals("下次爆炸修街",meaning("EXPLOSION","下一声爆炸，会把这条街修好。",""));
+        assertEquals("合救村民=3",meaning("DEATH","这三位都活了下来。",""));
+        assertEquals("铁傀儡及时赶到=3",meaning("DEATH","铁傀儡及时赶到，三人都活了下来。",""));
+        assertEquals("每天清晨开一朵花",meaning("DEATH","此后每逢天亮，这里就开一朵花。",""));
+        assertEquals("原谅这一次",meaning("STORY","村民原谅了我。",""));
+        assertEquals("保留=16",meaning("EXPLOSION","只留十六格。",""));
+        assertEquals("保留=28",meaning("EXPLOSION","墙只剩二十八格",""));
+        assertEquals("修墙并救人",meaning("EXPLOSION","墙没有倒，人也活了下来。",""));
+        for (String draft:List.of("那一箭擦过墨尾，敲响了钟","那一箭擦过末者，摔碎了碗，敲响了钟",
+                "那一箭擦过末者，敲响了钟；伤害=4","转给=攻击者；伤害=3"))
+            assertEquals(normal(draft),meaning("DAMAGE",draft,"末者"));
+        assertEquals("只剩两格,把他变成羊",meaning("EXPLOSION","只剩两格，把他变成羊",""));
+        assertEquals("打了个喷嚏",meaning("此刻","苦力怕只打了个喷嚏。",""));
+        assertEquals("它只打了个喷嚏",meaning("EXPLOSION","苦力怕只打了个喷嚏。",""));
+    }
     @Test void mergedEventsInvalidateOpenDrafts() {
         var first=new RealityLogEntry.ClientView(7,"SPAWN","12:30:00","cow x1",false,false);
         var later=new RealityLogEntry.ClientView(7,"SPAWN","12:30:00","cow x3",false,false);
