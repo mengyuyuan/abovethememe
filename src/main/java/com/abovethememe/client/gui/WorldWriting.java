@@ -147,6 +147,7 @@ public final class WorldWriting {
 
     static void draw(GuiGraphics g,int w,int h) {
         var mc=Minecraft.getInstance();
+        com.abovethememe.client.InkPortrait.remember(mc);
         if(!valid(mc)) { focus=null; return; }
         long now=clock();
         var c=new ThreadCanvas(g,mc.font,now%600000);

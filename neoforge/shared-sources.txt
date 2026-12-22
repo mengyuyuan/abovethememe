@@ -12,6 +12,7 @@ com/abovethememe/capability/mimicry/IMimicryCapability.java
 com/abovethememe/capability/mimicry/MimicryCapabilityImpl.java
 com/abovethememe/capability/sever/ISeveredCapability.java
 com/abovethememe/capability/sever/SeveredCapabilityImpl.java
+com/abovethememe/client/InkPortrait.java
 com/abovethememe/client/ClientContactMotion.java
 com/abovethememe/client/ClientEnchantmentLoans.java
 com/abovethememe/client/aimu/AimuGestures.java
@@ -28,6 +29,7 @@ com/abovethememe/client/egg/EggHud.java
 com/abovethememe/client/egg/EggLens.java
 com/abovethememe/client/egg/EggMouth.java
 com/abovethememe/client/egg/EggScene.java
+com/abovethememe/client/gui/FutureQuill.java
 com/abovethememe/client/gui/ActionRouteScreen.java
 com/abovethememe/client/gui/AuthorBrushClientHooks.java
 com/abovethememe/client/gui/AuthorFolio.java
@@ -101,6 +103,9 @@ com/abovethememe/core/ai/KindnessEvangelizeGoal.java
 com/abovethememe/core/ai/KindnessSeekSwordGoal.java
 com/abovethememe/core/anomaly/CopperTrail.java
 com/abovethememe/core/anomaly/SealLab.java
+com/abovethememe/core/authorbrush/FutureOutcomes.java
+com/abovethememe/core/authorbrush/FutureBook.java
+com/abovethememe/core/authorbrush/FutureLine.java
 com/abovethememe/core/authorbrush/AnomalyLog.java
 com/abovethememe/core/authorbrush/AuthorInk.java
 com/abovethememe/core/authorbrush/AuthorRestock.java

@@ -1,6 +1,7 @@
 package com.abovethememe.registry;
 
 import com.abovethememe.yulong.StationWitness;
+import com.abovethememe.entity.InkFigure;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.entity.DayunFlatEntity;
 import com.abovethememe.entity.DayunTruckEntity;
@@ -21,6 +22,9 @@ public class ModEntities {
     public static final DeferredRegister<EntityType<?>> ENTITIES =
             DeferredRegister.create(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE, AboveTheMemeMod.MOD_ID);
 
+    public static final DeferredHolder<EntityType<?>, EntityType<InkFigure>> INK_FIGURE = ENTITIES.register("ink_figure",
+            () -> EntityType.Builder.<InkFigure>of(InkFigure::new, MobCategory.MISC)
+                    .sized(.60f,1.80f).clientTrackingRange(8).build("ink_figure"));
     public static final DeferredHolder<EntityType<?>, EntityType<StationWitness>> STATION_WITNESS = ENTITIES.register("station_witness",
             () -> EntityType.Builder.<StationWitness>of(StationWitness::new, MobCategory.CREATURE)
                     .sized(.60f,1.80f).clientTrackingRange(8).build("station_witness"));

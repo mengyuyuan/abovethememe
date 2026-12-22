@@ -36,6 +36,10 @@ final class InkArchive {
     private final Map<Integer,Set<Integer>> evidence=new HashMap<>();
     private final Map<Integer,Integer> retained=new HashMap<>();
     final ListTag futures=new ListTag();
+    private final FutureBook promises=new FutureBook();
+    static FutureBook book(MinecraftServer server) {
+        return active!=null && active.server==server?active.promises:null;
+    }
 
     private record Place(String dimension,int x,int z) {
         static Place of(String dimension,BlockPos p) { return new Place(dimension,p.getX()>>4,p.getZ()>>4); }
@@ -65,6 +69,7 @@ final class InkArchive {
         BlastHistory.tick();
         LifeHistory.finishTick();
         InkFuture.tick(server,active.futures);
+        active.promises.tick(server);
         if (!active.memorials.isEmpty() && server.overworld().getGameTime()%20==0) {
             for (int id:List.copyOf(active.memorials)) {
                 var e=active.entries.get(id);
@@ -326,6 +331,7 @@ final class InkArchive {
         if (active==null || page.isEmpty()) return;
         for (var e:active.entries.values().stream().filter(e->page.equals(e.meta().getString("inkPrint"))).toList())
             active.remove(e);
+        active.promises.forget(page);
         if (active.futures.removeIf(t->page.equals(((CompoundTag)t).getString("inkPrint")))) mark();
     }
 
@@ -448,6 +454,7 @@ final class InkArchive {
         tag.putInt("format",FORMAT);
         tag.putInt("next",next);
         tag.put("future",futures.copy());
+        promises.save(tag);
         var rows=new ListTag();
         for (var e:entries.values()) {
             var t=new CompoundTag();
@@ -471,6 +478,7 @@ final class InkArchive {
         if (tag.getInt("format")!=FORMAT) return;
         next=Math.max(1,tag.getInt("next"));
         futures.addAll(tag.getList("future",Tag.TAG_COMPOUND));
+        promises.load(tag);
         var rows=tag.getList("events",Tag.TAG_COMPOUND);
         for (int j=0;j<rows.size();j++) {
             var t=rows.getCompound(j);

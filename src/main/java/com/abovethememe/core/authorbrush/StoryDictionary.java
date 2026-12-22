@@ -225,6 +225,9 @@ public final class StoryDictionary {
         BLOCK_ALIASES.put("哭泣的黑曜石", "minecraft:crying_obsidian");
         BLOCK_ALIASES.put("石砖", "minecraft:stone_bricks");
         BLOCK_ALIASES.put("石头", "minecraft:stone");
+        BLOCK_ALIASES.put("钻石矿", "minecraft:diamond_ore");
+        BLOCK_ALIASES.put("钻石矿石", "minecraft:diamond_ore");
+        BLOCK_ALIASES.put("深层钻石矿石", "minecraft:deepslate_diamond_ore");
         BLOCK_ALIASES.put("圆石", "minecraft:cobblestone");
         BLOCK_ALIASES.put("原石", "minecraft:cobblestone");
         BLOCK_ALIASES.put("泥土", "minecraft:dirt");
@@ -813,6 +816,8 @@ public final class StoryDictionary {
         String key=name.strip();
         if (aliases.containsKey(key)) return aliases.get(key);
         if ("生灵".equals(kind)) return switch(key) {
+            case "鸡蛋","蛋" -> "minecraft:egg"; case "雪球" -> "minecraft:snowball";
+            case "末影珍珠" -> "minecraft:ender_pearl"; case "光灵箭" -> "minecraft:spectral_arrow";
             case "箭","箭矢" -> "minecraft:arrow"; case "火球" -> "minecraft:fireball";
             case "小火球" -> "minecraft:small_fireball";case "三叉戟" -> "minecraft:trident";
             case "闪电" -> "minecraft:lightning_bolt";case "凋灵之首" -> "minecraft:wither_skull";

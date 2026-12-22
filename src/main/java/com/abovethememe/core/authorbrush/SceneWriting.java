@@ -62,6 +62,22 @@ public final class SceneWriting {
         int serial=request.intParam();
         if (StoryPage.TURN.equals(scope)) return StoryPage.turn(writer,serial,address,line);
         if (StoryPage.PREVIEW.equals(scope)) return StoryPage.preview(writer,serial,address,expected,line);
+        if (FutureBook.PAGE.equals(scope) || (SELF.equals(scope) || BODY.equals(scope)) && FutureBook.accepts(line)) {
+            Entity target=SELF.equals(scope) || FutureBook.PAGE.equals(scope) && address.isEmpty()?writer:near(writer,level,address);
+            if (!(target instanceof ServerPlayer subject) || !subject.isAlive()) throw error("请把未来写在玩家身上");
+            var book=InkArchive.book(level.getServer());
+            if (book==null) throw error("这本手稿还没打开");
+            if (line.isEmpty()) {
+                int before=expected.isEmpty()?Integer.MAX_VALUE:integer(expected,1,Integer.MAX_VALUE);
+                return words(serial,book.lines(writer,subject,before));
+            }
+            boolean recall=line.startsWith(FutureBook.REMOVE);
+            if (!recall && !RealityLogRewriter.canSpendTension(writer)) throw error("叙事张力尚未平复");
+            String summary=book.write(writer,subject,line);
+            if (!recall) RealityLogRewriter.consumeTension(writer,3);
+            BrushTraces.invalidate(writer);
+            return new InkReply(serial,true,summary,"");
+        }
         if (!line.isEmpty() && !line.equals(InkRevision.KEEP) && !line.equals(InkRevision.RELEASE)
                 && !RealityLogRewriter.canSpendTension(writer)) throw error("叙事张力尚未平复");
         if (LiveScene.NOW.equals(scope) || LiveScene.HOLD.equals(scope)

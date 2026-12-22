@@ -32,10 +32,58 @@ final class TraceEditor extends Screen {
     private InkMoment.Aim target;
     private String part="",following="";
     private int memory;
+    private FutureQuill future;
+    private int futureQuery;
+    private boolean playerPage() {
+        return (InkSentence.BODY.equals(focus.scope()) || InkSentence.SELF.equals(focus.scope()))
+                && focus.entity() instanceof net.minecraft.world.entity.player.Player;
+    }
+    private void openFuture() {
+        if (!playerPage() || pending>0 || done || reading || future!=null) return;
+        future=new FutureQuill(words,draft);
+        target=null;
+        input.setValue(future.initial());
+        futureTab(future.tab);
+        requestLines("");
+    }
+    private void requestLines(String earlier) {
+        if (future==null || futureQuery>0) return;
+        futureQuery=++sequence;
+        ModNetwork.sendToServer(new AuthorFeatureActionPacket(AuthorFeatureActionPacket.Action.WRITE_SCENE,
+                futureQuery,FutureQuill.PAGE,focus.address(),earlier,dimension,""));
+    }
+    private void futureTab(String tab) {
+        if (pending>0 || done) return;
+        search(false);
+        future.tab=tab;
+        turned=clock();
+        filter("");
+        setFocused(input);
+    }
+    private void leaveFuture() {
+        if (future==null || done || pending>0) return;
+        String old=future.present();
+        future=null;futureQuery=0;searching=false;
+        input.setValue(old);
+        filter("");
+        turned=clock();
+        setFocused(input);
+    }
+    private void fragment(String word) {
+        if (word.equals("更早的句子")) { requestLines(future.next); return; }
+        try {
+            String changed=future.choose(word,draft);
+            if (changed.length()>1024) throw InkSentence.error("这句太长了，请分两句写");
+            input.setValue(changed);
+            if (word.contains("=") && changed.endsWith(word)) input.setHighlightPos(changed.lastIndexOf('=')+1);
+            futureTab(future.tab);
+        } catch (InkSentence.Mistake e) {problem=e.getMessage();}
+    }
     private boolean aiming,dragging,checkHold,starting,reading;
     private int control,proof,age,heldTicks,proofAt=-1,nextCheck,misses;
     private int dragX,dragY;
     private int pageSize() {
+        if (future!=null) return y-nav<114?2:y-nav<141?4:6;
         if (!InkMargin.active(focus)) return 6;
         return y-nav<120?2:y-nav<152?4:6;
     }
@@ -101,6 +149,11 @@ final class TraceEditor extends Screen {
                 margin.preview="";
                 margin.invalid=false;
                 proofAt=focus.trace()!=null && !s.isBlank()?age+4:-1;
+                if (future!=null) {
+                    future.read(s);
+                    contour=null; edits=Map.of();
+                    return;
+                }
                 contour=InkContour.read(focus,s);
                 preview();
             }
@@ -112,6 +165,7 @@ final class TraceEditor extends Screen {
     }
     private void choose(SceneFocus next) {
         if (pending>0 || done || next==focus) return;
+        leaveFuture();
         if (focus!=null) { saveLine(); release(); }
         margin=new InkMargin();
         target=null; part=""; following=""; memory=0; aiming=dragging=false;
@@ -145,6 +199,7 @@ final class TraceEditor extends Screen {
         inspect("");
     }
     private void filter(String s) {
+        if (future!=null) { visible=future.words(s); page=0; return; }
         var found=lexicon.filter(words,s,draft);
         visible=part.isEmpty() || searching?found:found.stream().filter(this::matchesPart).toList();
         if (visible.isEmpty() && !part.isBlank() && !searching) { part=""; visible=found; }
@@ -211,6 +266,8 @@ final class TraceEditor extends Screen {
         sendAs(control=++sequence,LiveScene.HOLD,"");
     }
     private String written() {
+        if (future!=null) return future.submit(draft.strip());
+        if (playerPage() && com.abovethememe.core.authorbrush.FutureLine.starts(draft)) return draft.strip();
         if (target!=null && target.text().equals(draft)) return target.draft();
         String raw=draft.strip();
         if (focus.trace()!=null) {
@@ -295,13 +352,24 @@ final class TraceEditor extends Screen {
             submission=++sequence;
             pending=clock();
             problem="";
-            sendAs(submission,focus.scope(),line);
+            sendAs(submission,future==null?focus.scope():FutureQuill.PAGE,line);
         } catch (InkSentence.Mistake e) {
             problem=e.getMessage();
         }
     }
     void answer(InkReply reply) {
         if (done || reply.serial()<=0) return;
+        if (future!=null && reply.serial()==futureQuery) {
+            futureQuery=0;
+            if (!reply.accepted()) { problem=reply.message();return; }
+            int previous=page;
+            future.accept(reply.words());
+            if (future.tab.equals("已写")) {
+                filter(searching?input.getValue():"");
+                page=Math.min(previous,Math.max(0,(visible.size()-1)/pageSize()));
+            }
+            return;
+        }
         if (reply.serial()==control) {
             control=0;
             starting=false;
@@ -416,12 +484,12 @@ final class TraceEditor extends Screen {
             if (reply.accepted()) {
                 done=true;
                 input.visible=false;
-                problem=InkMargin.active(focus)?reply.message():"";
+                problem=future!=null || InkMargin.active(focus)?reply.message():"";
                 ink.absorb();
             } else {
                 problem=reply.message();
                 setFocused(input);
-                if (problem.contains("有了新变化") || problem.contains("原动作已经结束") || problem.contains("已被改过"))
+                if (future==null && (problem.contains("有了新变化") || problem.contains("原动作已经结束") || problem.contains("已被改过")))
                     inspect("");
             }
         }
@@ -457,6 +525,7 @@ final class TraceEditor extends Screen {
     private void insert(String word) {
         if (done || pending>0) return;
         search(false);
+        if (future!=null) { fragment(word);return; }
         if (!word.contains("=") || word.startsWith("撤回钟律=")) { input.setValue(word);setFocused(input);return; }
         String key=InkLexicon.key(word),v=InkLexicon.value(word);
         boolean life=bodyPage() && ("生命".equals(key) || "生命上限".equals(key));
@@ -503,6 +572,7 @@ final class TraceEditor extends Screen {
         if (next!=page) {page=next;turned=clock();}
     }
     private String example() {
+        if (future!=null) return searching?"寻找词句":"下次他下线时，留下一尊石像";
         if (LiveScene.NOW.equals(focus.scope()) && !searching)
             return focus.entity() instanceof net.minecraft.world.entity.item.PrimedTnt?"点引信改剩余时间，或写「熄灭」":"点句中的词，或拖动目标改写去向";
         if (searching) return "搜索名称或 ID，输入 @模组名 可单独查看";
@@ -565,19 +635,21 @@ final class TraceEditor extends Screen {
         String key=InkLexicon.key(word),raw=InkLexicon.value(word);
         String edit=searching?null:edits.get(key);
         boolean chosen=word.equals(draft) || edit!=null && (!alternatives.contains(key) || raw.equals(edit));
-        String value=lexicon.display(key,chosen && edit!=null?edit:raw);
+        String value=future!=null?future.detail(word):lexicon.display(key,chosen && edit!=null?edit:raw);
+        if (future!=null) chosen=future.tab.equals("对象") && word.equals(future.person());
         int side=(i&1)==0?-1:1;
         int row=i/2,rows=(n+1)/2;
         float f=rows<2?0:row/(float)(rows-1)-.5f;
         int mid=width/2;
         float up=nav+(InkMargin.active(focus)?height<230?64:73:height<230?45:53);
-        float down=Math.max(up,y-(InkMargin.active(focus)?32:height<230?17:27));
+        if (future!=null) up=nav+(height<230?50:60);
+        float down=Math.max(up,y-(future!=null?33:InkMargin.active(focus)?32:height<230?17:27));
         float unit=clamp((width-48)*.218f,66,151);
         float along=Math.min(1,(down-up)/112f);
         float cy=(up+down)*.5f+f*Math.min(130,down-up)+side*along*(row==1?4:-4);
         float cx=mid+side*(unit+Math.min(40,unit*.24f)*cos(2.68f*f)+Math.min(22,width*.024f)*sin(row*3.3f+side*.8f));
         int max=Math.round(Math.min(unit*1.55f,2*Math.min(cx-11,width-11-cx)));
-        String shown=c.fit(lexicon.heading(key,raw),Math.max(45,max));
+        String shown=c.fit(future!=null?future.head(word):lexicon.heading(key,raw),Math.max(45,max));
         String detail=c.fit(value,Math.max(45,max));
         int w=Math.max(font.width(shown),font.width(detail));
         float travel=AnomalyHud.reduced()?1:ease((ink.now-turned-23f*i)/370);
@@ -586,7 +658,7 @@ final class TraceEditor extends Screen {
         // Keep the click target on the moving word as it leaves the subject.
         int a=Math.round(px)-w/2-8,b=Math.round(py)-12;
         boolean hot=ink.hit(a,b,w+16,24,"",()->insert(word));
-        if (hot) ink.hint=chosen && edit!=null && !raw.equals(edit)
+        if (hot) ink.hint=future!=null?future.hint(word):chosen && edit!=null && !raw.equals(edit)
                 ?key+"   "+lexicon.display(key,raw)+"  →  "+value:tip(key,raw,word);
         float strength=ink.presence()*travel;
         int tint=hot?GOLDLIGHT:chosen?JADE:PALE;
@@ -648,7 +720,7 @@ final class TraceEditor extends Screen {
             ink.word(c,tab,(width-step*pages.size())/2+i*step,nav,step,t==focus,
                     "改写「"+t.title()+"」",()->choose(t));
         }
-        String title=focus.title();
+        String title=future==null?focus.title():future.title(focus.title());
         if (contour!=null) title+="    "+contour.description;
         int top=nav+(height<230?17:24);
         if (InkMargin.active(focus)) margin.line(c,ink,focus,width,top,part,searching?"":draft,target,this::act);
@@ -663,7 +735,21 @@ final class TraceEditor extends Screen {
                 if (more) c.center(c.fit(title.substring(first.length()),span),mid,top+7,PALE,.95f);
             }
         }
-        if (!InkMargin.active(focus) && !searching && memory>0) {
+        if (future!=null && !searching) {
+            int column=Math.min(46,(width-14)/7);
+            int left=(width-column*7)/2;
+            ink.word(c,"现在",left,top+17,column,false,"回到此人现在的样子",this::leaveFuture);
+            ink.word(c,future.count(),left+column,top+17,column,true,"切换下次、每当、第 3 次或每 3 次，次数可改",
+                    ()->{ if (pending==0 && !done) input.setValue(future.cycle(draft)); });
+            for (int i=0;i<FutureQuill.TABS.size();i++) {
+                String name=FutureQuill.TABS.get(i);
+                ink.word(c,name,left+(i+2)*column,top+17,column,name.equals(future.tab),
+                        name.equals("已写")?"改写或收回未兑现的句子":"选"+name+" · 每个词都可以再改",()->futureTab(name));
+            }
+        } else if (playerPage() && !searching && !done) {
+            ink.word(c,"· 写下未来",Math.round(mid)+(memory>0?1:-37),top+18,74,false,"为这个人留一句下次或每当",this::openFuture);
+        }
+        if (future==null && !InkMargin.active(focus) && !searching && memory>0) {
             String label=switch(focus.scope()) {
                 case InkSentence.BODY,InkSentence.SELF -> "· 翻阅经历";
                 case InkSentence.HAND -> "· 相符记录";
@@ -672,10 +758,19 @@ final class TraceEditor extends Screen {
             };
             String help=InkSentence.HAND.equals(focus.scope())?"找到一笔数量和物品数据都相符的记录，不能证明是同一件":
                     "翻到与眼前对象有关的最近一行，原稿仍留在本页";
-            ink.word(c,label,Math.round(mid)-37,top+18,74,false,help,this::memory);
+            ink.word(c,label,Math.round(mid)-(playerPage()?75:37),top+18,74,false,help,this::memory);
         }
         int start=page*pageSize(),count=Math.min(pageSize(),visible.size()-start);
         for (int i=0;i<count;i++) leaf(c,i,count,visible.get(start+i));
+        if (future!=null && !searching && !done) {
+            if (count==0 && future.tab.equals("已写"))
+                c.center(futureQuery>0?"翻阅中……":"这里还没有写下的未来",mid,(nav+y)/2+8,PALE,1);
+            String info=future.tab.equals("已写")?"选一句，可续改或撤回":future.tip;
+            if (future.tab.equals("结果") && !future.person().equals("他")) info="下一段写给 "+future.person()+"  ·  "+info;
+            if (info.isEmpty()) info="选时机，也可以直接写一句";
+            veil(c,mid,y-12,Math.min(width-20,font.width(info)+20),14,INK,.84f*ink.presence());
+            c.center(c.fit(info,width-30),mid,y-12,JADE,.95f);
+        }
         if (count==0 && searching) c.center("没找到相应的词",mid,y-28,FAINT,1);
         if (pending>0 && clock()-pending>6500) {pending=0;problem="尚未收到落笔回音，请检查连接";}
         if (!searching && !done && InkMargin.active(focus)) {
@@ -697,10 +792,12 @@ final class TraceEditor extends Screen {
             ink.word(c,"下页",l+w*2,foot,w,false,"滚轮翻页",()->turn(1));
         }
         ink.word(c,searching?"返回":"寻词",l+w*3,foot,w,searching,"查找可写的词和目标  ·  Ctrl+F",()->search(!searching));
-        if (focus.trace()!=null && !searching)
+        if (future!=null && !searching && future.editingLine())
+            ink.word(c,"撤回",l+w*4,foot,w,false,"收回选中的那一句",()->{future.erase=true;submit(false);future.erase=false;});
+        else if (focus.trace()!=null && !searching)
             ink.word(c,"涂掉",l+w*4,foot,w,false,"抹去这段经过",()->submit(true));
-        else ink.word(c,"清空",l+w*4,foot,w,false,"清空本行",()->{input.setValue("");setFocused(input);});
-        ink.word(c,searching?"取词":"落笔",l+w*5,foot,w,true,"Enter  确认",()->submit(false));
+        else ink.word(c,"清空",l+w*4,foot,w,false,"清空本行",()->{if (future!=null && !searching) {future.reset();futureTab("时机");}input.setValue("");setFocused(input);});
+        ink.word(c,searching?"取词":future!=null && future.editingLine()?"改写":"落笔",l+w*5,foot,w,true,"Enter  确认",()->submit(false));
         if (pending>0) ink.hint="墨迹未干";
         if (!problem.isEmpty()) ink.hint=problem;
         if (done) {
@@ -719,6 +816,7 @@ final class TraceEditor extends Screen {
             }
         }
         ink.finish(g,c,searching?"点选词条   ·   Enter 取本页首词   ·   Esc 返回"
+                :future!=null?"点词续写   ·   Enter 落笔   ·   Esc 回到现在"
                 :InkMargin.active(focus)?"点词改写   ·   Enter 落笔   ·   Esc 收笔"
                 :"点词改值   ·   分号连写   ·   Enter 落笔   ·   Esc 收笔");
         super.render(g,mx,my,dt);
@@ -786,6 +884,7 @@ final class TraceEditor extends Screen {
             return true;
         }
         if (key==GLFW.GLFW_KEY_ESCAPE && searching) { search(false);return true; }
+        if (key==GLFW.GLFW_KEY_ESCAPE && future!=null) {leaveFuture(); return true;}
         if (key==GLFW.GLFW_KEY_ESCAPE && InkMargin.active(focus) && !draft.isBlank() && pending==0 && !done) {
             input.setValue("");return true;
         }
