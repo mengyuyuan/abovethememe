@@ -20,14 +20,14 @@
 -    @Inject(method="renderHandsWithItems",at=@At("HEAD"),cancellable=true)
 -    private void above$recordedHands(float partial,PoseStack stack,MultiBufferSource.BufferSource out,
 -            LocalPlayer viewer,int light,CallbackInfo ci) {
--        if (!PhotoView.active()) return;
+-        if (!PhotoView.active() && !com.abovethememe.client.dayun.Flat2dView.rendering()) return;
 -        ci.cancel();
 +    @com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod(method="submitHandsWithItems")
 +    private void above$recordedHands(float partial,PoseStack poses,SubmitNodeCollector collector,PlayerRenderState player,
 +                                     FirstPersonHandsAndItemsRenderState items,
 +                                     com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> next) {
 +        if (!PhotoView.active()) {
-+            next.call(partial,poses,collector,player,items);
++            if (!com.abovethememe.client.dayun.Flat2dView.rendering()) next.call(partial,poses,collector,player,items);
 +            return;
 +        }
          var past=PhotoView.firstPerson();

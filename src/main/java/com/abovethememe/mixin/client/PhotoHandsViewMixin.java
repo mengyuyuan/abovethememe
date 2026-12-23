@@ -20,7 +20,7 @@ abstract class PhotoHandsViewMixin {
     @Inject(method="renderHandsWithItems",at=@At("HEAD"),cancellable=true)
     private void above$recordedHands(float partial,PoseStack stack,MultiBufferSource.BufferSource out,
             LocalPlayer viewer,int light,CallbackInfo ci) {
-        if (!PhotoView.active()) return;
+        if (!PhotoView.active() && !com.abovethememe.client.dayun.Flat2dView.rendering()) return;
         ci.cancel();
         var past=PhotoView.firstPerson();
         if (past==null) return;

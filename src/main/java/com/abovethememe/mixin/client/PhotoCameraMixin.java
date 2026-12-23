@@ -20,6 +20,7 @@ abstract class PhotoCameraMixin {
     private void above$oldView(BlockGetter level,Entity entity,boolean third,boolean front,float partial,CallbackInfo ci) {
         var camera=Minecraft.getInstance().gameRenderer.getMainCamera();
         if (entity!=Minecraft.getInstance().player || (Object)this!=camera) return;
+        com.abovethememe.client.dayun.Flat2dView.beginFrame();
         if (!PhotoView.active()) {
             var ritual=third && entity.getVehicle() instanceof com.abovethememe.entity.DragonCarriage
                     ? com.abovethememe.client.longji.SpineLens.coach(entity,front,partial)
@@ -35,6 +36,13 @@ abstract class PhotoCameraMixin {
             if (walk!=null) {
                 setPosition(walk.point());
                 setRotation(walk.yaw(),walk.pitch());
+            } else {
+                var surface=com.abovethememe.client.dayun.Flat2dView.camera(entity,partial);
+                if (surface!=null) {
+                    detached=true;
+                    setPosition(surface.point());
+                    setRotation(surface.yaw(),surface.pitch());
+                }
             }
             return;
         }

@@ -1,0 +1,23 @@
+--- a/com/abovethememe/entity/DayunFlatEntity.java
++++ b/com/abovethememe/entity/DayunFlatEntity.java
+@@ -399,2 +399,8 @@
++    // 26.3 stores passenger controls separately from the living entity's travel impulse.
++    private static int driveInput(ServerPlayer rider) {
++        var keys = rider.getLastClientInput();
++        return (keys.forward() ? 1 : 0) - (keys.backward() ? 1 : 0);
++    }
++
+     private void tickTamedJoyride(ServerLevel sl, ServerPlayer rider) {
+         boolean boosting = this.boostTicks > 0;
+@@ -408,3 +414,4 @@
+-        if (Math.abs(rider.zza) > 0.05f || boosting) {
+-            this.swimHeading = rider.getYRot() + (rider.zza < -0.05f ? 180.0f : 0.0f);
++        int input = driveInput(rider);
++        if (input != 0 || boosting) {
++            this.swimHeading = rider.getYRot() + (input < 0 ? 180.0f : 0.0f);
+             glideAlongSurface(sl, boosting ? 0.92f : 0.48f);
+@@ -472,3 +479,3 @@
+                 && Math.abs(driver.getXRot()) >= 35) {
+-            tangent = new Vec3(0, (driver.getXRot() < 0 ? 1 : -1) * (driver.zza < -.05f ? -1 : 1), 0);
++            tangent = new Vec3(0, (driver.getXRot() < 0 ? 1 : -1) * (driveInput(driver) < 0 ? -1 : 1), 0);
+         }
