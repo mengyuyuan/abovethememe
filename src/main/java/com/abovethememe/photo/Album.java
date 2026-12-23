@@ -245,7 +245,13 @@ final class Album {
             replace(temp,dest);
         } finally { Files.deleteIfExists(temp); }
     }
-    static void replace(Path temp,Path dest) throws IOException {
+    // Only serialize publication. Encoding, copying and validation stay off this lock.
+    static synchronized boolean publishMissing(Path temp,Path dest) throws IOException {
+        if (PhotoVault.regular(dest)) return false;
+        replace(temp,dest);
+        return true;
+    }
+    static synchronized void replace(Path temp,Path dest) throws IOException {
         try { Files.move(temp,dest,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE); }
         catch (AtomicMoveNotSupportedException e) { Files.move(temp,dest,StandardCopyOption.REPLACE_EXISTING); }
     }

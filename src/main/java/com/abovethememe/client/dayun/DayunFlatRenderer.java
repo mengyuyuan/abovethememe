@@ -1,13 +1,9 @@
 package com.abovethememe.client.dayun;
 
 import com.abovethememe.AboveTheMemeMod;
-import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
-import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.entity.DayunFlatEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -16,23 +12,15 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
-import org.joml.Matrix3f;
-import org.joml.Matrix4f;
 
-/**
- * Renders the Direction-B Overworld 2D-layer Dayun flat sticker using crisp 128x64 artwork.
- * Only the moving reflector is visible to 3D players during an approach. The body flashes orange on rodeo buck telegraph and emerald when tamed.
- */
+/** Render bridge for both the live vehicle and recorded photo frames. */
 public class DayunFlatRenderer extends EntityRenderer<DayunFlatEntity> {
-    private static final ResourceLocation FLAT_TEX =
-            ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "textures/entity/dayun_flat.png");
-
     // The same physical strip leaks through to the street. Depth testing stays on:
     // the other side of the wall must reveal nothing, even in the paper view.
     private static final RenderType REFLECTOR = RenderType.entityTranslucent(
             ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID,"textures/misc/white.png"));
 
-    private static void reflect(PoseStack.Pose pose, MultiBufferSource buffers, float time) {
+    static void reflect(PoseStack.Pose pose, MultiBufferSource buffers, float time) {
         VertexConsumer out = buffers.getBuffer(REFLECTOR);
         float glint = 1.28f*Mth.sin(time*.14f);
         strip(out,pose,-1.19f,1.19f,.031f,.11f,0x120e0c,108);
@@ -57,8 +45,13 @@ public class DayunFlatRenderer extends EntityRenderer<DayunFlatEntity> {
 
     private static void corner(VertexConsumer out, PoseStack.Pose pose, float x, float y, float z,
                                int rgb, int a) {
+        point(out, pose, x, y, z, .5f, .5f, rgb, a);
+    }
+
+    static void point(VertexConsumer out, PoseStack.Pose pose, float x, float y, float z,
+                      float u, float v, int rgb, int a) {
         int r=rgb>>16, g=(rgb>>8)&255, b=rgb&255;
-        out.vertex(pose.pose(),x,y,z).color(r,g,b,a).uv(.5f,.5f).overlayCoords(OverlayTexture.NO_OVERLAY)
+        out.vertex(pose.pose(),x,y,z).color(r,g,b,a).uv(u,v).overlayCoords(OverlayTexture.NO_OVERLAY)
                 .uv2(0xf000f0).normal(pose.normal(),0,1,0).endVertex();
     }
 
@@ -69,72 +62,19 @@ public class DayunFlatRenderer extends EntityRenderer<DayunFlatEntity> {
 
     @Override
     public ResourceLocation getTextureLocation(DayunFlatEntity entity) {
-        return FLAT_TEX;
+        return DayunPlane.texture(entity.getAttachedFace());
     }
 
     @Override
     public void render(DayunFlatEntity entity, float entityYaw, float partialTick,
                        PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
-        draw(entity.getAttachedFace(),Mth.rotLerp(partialTick,entity.yRotO,entity.getYRot()),entity.isApproaching(),
-                entity.getBuckTelegraph()>0,entity.isTamed(),entity.tickCount+partialTick,poseStack,buffer);
+        DayunPlane.draw(entity.getAttachedFace(), Mth.rotLerp(partialTick, entity.yRotO, entity.getYRot()),
+                entity.isApproaching(), entity.getBuckTelegraph() > 0, entity.isTamed(), entity.tickCount + partialTick,
+                poseStack, buffer, entity, partialTick);
     }
 
-    public static void draw(Direction face,float yaw,boolean approaching,boolean buck,boolean tamed,float age,
-                            PoseStack poseStack,MultiBufferSource buffer) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null) {
-            return;
-        }
-        boolean viewerIs2d = Flat2dCapabilityProvider.get(mc.player)
-                .map(IFlat2dCapability::is2d)
-                .orElse(false);
-        boolean showBody = viewerIs2d || mc.player.isSpectator();
-        if (!showBody && !approaching) {
-            return;
-        }
-
-        poseStack.pushPose();
-        try {
-            if (!approaching) poseStack.translate(0.0f, 0.03f, 0.0f);
-            switch (face) {
-                case NORTH -> poseStack.mulPose(Axis.XP.rotationDegrees(-90.0f));
-                case SOUTH -> poseStack.mulPose(Axis.XP.rotationDegrees(90.0f));
-                case WEST -> poseStack.mulPose(Axis.ZP.rotationDegrees(90.0f));
-                case EAST -> poseStack.mulPose(Axis.ZP.rotationDegrees(-90.0f));
-                case DOWN -> poseStack.mulPose(Axis.XP.rotationDegrees(180.0f));
-                case UP -> {}
-            }
-            if (approaching && face.getAxis()!=Direction.Axis.Y)
-                yaw = face.getAxis()==Direction.Axis.X ? 0 : 90;
-            poseStack.mulPose(Axis.YP.rotationDegrees(-yaw + 90.0f));
-
-            if (approaching) reflect(poseStack.last(),buffer,age);
-            if (!showBody) return;
-
-            int r = 255, g = 255, b = 255;
-            if (buck && ((int)age / 2) % 2 == 0) {
-                r = 255;
-                g = 175;
-                b = 65;
-            } else if (tamed) {
-                r = 140;
-                g = 255;
-                b = 175;
-            }
-
-            VertexConsumer vc = buffer.getBuffer(RenderType.entityCutoutNoCull(FLAT_TEX));
-            PoseStack.Pose pose = poseStack.last();
-            Matrix4f m4 = pose.pose();
-            Matrix3f m3 = pose.normal();
-
-            float hx = 1.25f;
-            float hz = 0.65f;
-            vc.vertex(m4, -hx, 0.02f, hz).color(r, g, b, 255).uv(0, 1).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xF000F0).normal(m3, 0, 1, 0).endVertex();
-            vc.vertex(m4, hx, 0.02f, hz).color(r, g, b, 255).uv(1, 1).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xF000F0).normal(m3, 0, 1, 0).endVertex();
-            vc.vertex(m4, hx, 0.02f, -hz).color(r, g, b, 255).uv(1, 0).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xF000F0).normal(m3, 0, 1, 0).endVertex();
-            vc.vertex(m4, -hx, 0.02f, -hz).color(r, g, b, 255).uv(0, 0).overlayCoords(OverlayTexture.NO_OVERLAY).uv2(0xF000F0).normal(m3, 0, 1, 0).endVertex();
-        } finally {
-            poseStack.popPose();
-        }
+    public static void draw(Direction face, float yaw, boolean approaching, boolean buck, boolean tamed, float age,
+                            PoseStack poseStack, MultiBufferSource buffer) {
+        DayunPlane.draw(face, yaw, approaching, buck, tamed, age, poseStack, buffer, null, 0);
     }
 }

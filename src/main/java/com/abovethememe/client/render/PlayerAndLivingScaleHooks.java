@@ -5,6 +5,8 @@ import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.client.dayun.DayunPlane;
+import com.abovethememe.client.dayun.Flat2dPose;
 import com.abovethememe.client.dayun.Flat2dSurfaceTransitionTracker;
 import com.abovethememe.client.slice.EntitySliceRenderHandler;
 import com.abovethememe.client.vfx.CalligraphyEntityDissolveRenderer;
@@ -36,6 +38,12 @@ public final class PlayerAndLivingScaleHooks {
             EntitySliceRenderHandler.applyLiquidSquashTransform(living, liquidForm, partialTick, poseStack);
             return;
         }
+        if (!worldSpace && living instanceof net.minecraft.client.player.AbstractClientPlayer driver
+                && driver.getVehicle() instanceof com.abovethememe.entity.DayunFlatEntity truck
+                && Flat2dPose.active(driver) && DayunPlane.visible()) {
+            DayunPlane.seat(poseStack, driver, truck, partialTick);
+            return;
+        }
         if (living instanceof net.minecraft.world.entity.player.Player player
                 && com.abovethememe.core.longji.SpineBody.giant(player)) {
             float giant = com.abovethememe.core.longji.SpineForm.BODY_SCALE;
@@ -57,6 +65,12 @@ public final class PlayerAndLivingScaleHooks {
                 return;
             }
             Flat2dSurfaceTransitionTracker.applySmooth2dTransform(living, flatCap, poseStack, partialTick, worldSpace);
+            // A two-sided image reads the same on the underside. Retain the world's light level.
+            if (living instanceof net.minecraft.world.entity.player.Player && flatCap.isClingingOrSplat()
+                    && flatCap.getAttachedFace() == net.minecraft.core.Direction.DOWN
+                    && !com.abovethememe.client.gui.TraitSeverScreen.isRenderingEntityPreview()) {
+                poseStack.last().normal().scale(1, 1, -1);
+            }
         }
         var mimicCap = MimicryCapabilityProvider.get(living).orElse(null);
         if (mimicCap != null && (mimicCap.isExposed() || mimicCap.getStage() >= 3

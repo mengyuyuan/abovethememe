@@ -113,7 +113,7 @@ public final class Flat2dView {
         pitch = Mth.lerp(t, startPitch, face.getStepY() * 90f);
 
         Vec3 back = Vec3.directionFromRotation(pitch, yaw).scale(-1);
-        double distance = clearDistance(player, focus, back, riding ? 6.5 : 5.5);
+        double distance = clearDistance(player, focus, back, riding ? 4.25 : 4.9);
         if (distance < .2) return null;
         showing = true;
         return new Shot(focus.add(back.scale(distance)), yaw, pitch);

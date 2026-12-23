@@ -6,7 +6,6 @@ import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.network.SyncDayunTrailPacket;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.Direction;
@@ -33,7 +32,7 @@ public class DayunTireTrackRenderer {
     private static final int MAX_STAMPS = 96;
     private static final long EXPIRE_TICKS = 400L;
     private static final ResourceLocation WHITE_TEX =
-            ResourceLocation.fromNamespaceAndPath("minecraft", "textures/misc/white.png");
+            ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "textures/misc/white.png");
 
     private static final Deque<TrackStamp> STAMPS = new ArrayDeque<>();
     @Nullable
@@ -115,23 +114,16 @@ public class DayunTireTrackRenderer {
 
         for (TrackStamp stamp : STAMPS) {
             long age = Math.max(0L, now - stamp.gameTick());
-            int alpha = Math.max(20, Math.min(200, (int) (200 * (1.0f - age / (float) EXPIRE_TICKS))));
+            int alpha = (int)(102 * (1 - age / (float)EXPIRE_TICKS));
+            if (alpha <= 0) continue;
             poseStack.pushPose();
             try {
-                poseStack.translate(stamp.x() - cam.x, stamp.y() - cam.y, stamp.z() - cam.z);
-                switch (stamp.face()) {
-                    case NORTH -> poseStack.mulPose(Axis.XP.rotationDegrees(-90.0f));
-                    case SOUTH -> poseStack.mulPose(Axis.XP.rotationDegrees(90.0f));
-                    case WEST -> poseStack.mulPose(Axis.ZP.rotationDegrees(90.0f));
-                    case EAST -> poseStack.mulPose(Axis.ZP.rotationDegrees(-90.0f));
-                    case DOWN -> poseStack.mulPose(Axis.XP.rotationDegrees(180.0f));
-                    case UP -> {}
-                }
-                poseStack.mulPose(Axis.YP.rotationDegrees(-stamp.yaw()));
-                PoseStack.Pose pose = poseStack.last();
-                // Double parallel tire track ink stripes
-                DayunTruckRenderer.drawBox(vc, pose, -0.52f, 0.01f, -0.24f, -0.28f, 0.03f, 0.24f, 15, 15, 18, alpha, 0xF000F0);
-                DayunTruckRenderer.drawBox(vc, pose, 0.28f, 0.01f, -0.24f, 0.52f, 0.03f, 0.24f, 15, 15, 18, alpha, 0xF000F0);
+                // The packet follows the vehicle centre. Project ink back onto the support block.
+                Direction face = stamp.face();
+                poseStack.translate((face.getStepX() == 0 ? stamp.x() : Math.round(stamp.x())) - cam.x,
+                        (face.getStepY() == 0 ? stamp.y() : Math.round(stamp.y())) - cam.y,
+                        (face.getStepZ() == 0 ? stamp.z() : Math.round(stamp.z())) - cam.z);
+                DayunPlane.track(poseStack, vc, face, stamp.yaw(), alpha);
             } finally {
                 poseStack.popPose();
             }

@@ -516,9 +516,15 @@ public class DayunFlatEntity extends Entity {
         this.setYRot(this.swimHeading);
 
         if (this.tickCount % 3 == 0) {
+            // Tracks need the in-plane angle. On a wall both side wheels share one contact line.
+            float trailAngle = this.swimHeading;
+            if (face.getAxis().isHorizontal()) {
+                trailAngle = isTamed() && getFirstPassenger() instanceof ServerPlayer driver
+                        && Math.abs(driver.getXRot()) >= 35 ? Math.copySign(90f, driver.getXRot()) : 0;
+            }
             SyncDayunTrailPacket trail = new SyncDayunTrailPacket(
                     (float) this.getX(), (float) this.getY(), (float) this.getZ(),
-                    face.get3DDataValue(), this.swimHeading, false);
+                    face.get3DDataValue(), trailAngle, false);
             for (ServerPlayer sp : sl.players()) {
                 if (sp.distanceToSqr(this) <= 64.0 * 64.0
                         && Flat2dCapabilityProvider.get(sp).map(IFlat2dCapability::is2d).orElse(false)) {

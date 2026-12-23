@@ -61,6 +61,10 @@ public abstract class AimuPoseMixin {
                 if (abovethememe$activePose == null) abovethememe$activePose = new AimuPose.Snapshot(model);
                 com.abovethememe.client.longji.SpineMuscle.drive(player,model,cart,partial);
             }
+            if (com.abovethememe.client.dayun.Flat2dPose.active(player)) {
+                if (abovethememe$activePose == null) abovethememe$activePose = new AimuPose.Snapshot(model);
+                com.abovethememe.client.dayun.Flat2dPose.animate(player,model,partial);
+            }
         }
     }
 }

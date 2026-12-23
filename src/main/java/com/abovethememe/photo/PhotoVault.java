@@ -28,7 +28,12 @@ final class PhotoVault {
         Files.createDirectories(dest.getParent());
         var temp=Files.createTempFile(dest.getParent(),"photo-",".tmp");
         try {
-            Files.copy(source,temp,StandardCopyOption.REPLACE_EXISTING,LinkOption.NOFOLLOW_LINKS);
+            // Native Windows file copies can deny replacement of the source while the writer
+            // publishes a new generation. A shared NIO handle keeps reading the original bytes.
+            try (var in=Files.newInputStream(source,LinkOption.NOFOLLOW_LINKS);
+                 var out=Files.newOutputStream(temp,StandardOpenOption.WRITE,LinkOption.NOFOLLOW_LINKS)) {
+                in.transferTo(out);
+            }
             if (!regular(temp)) throw new IOException("Invalid photo file "+source);
             return temp;
         } catch (IOException | RuntimeException e) {
@@ -37,9 +42,9 @@ final class PhotoVault {
         }
     }
 
-    private static void copy(Path source,Path dest) throws IOException {
+    private static boolean restoreMissing(Path source,Path dest) throws IOException {
         var temp=stage(source,dest);
-        try { Album.replace(temp,dest); }
+        try { return Album.publishMissing(temp,dest); }
         finally { Files.deleteIfExists(temp); }
     }
 
@@ -55,11 +60,18 @@ final class PhotoVault {
         } catch (IOException | RuntimeException bad) {
             if (spare==null || !regular(spare)) throw bad;
             T recovered=reader.read(spare);
-            if (!(bad instanceof NoSuchFileException) && regular(source)) {
-                Path damaged=source.resolveSibling(source.getFileName()+"."+UUID.randomUUID()+".damaged");
-                Files.copy(source,damaged,LinkOption.NOFOLLOW_LINKS);
+            if (bad instanceof NoSuchFileException) {
+                // A concurrent restore or a new save wins over the old backup.
+                if (!restoreMissing(spare,source)) return reader.read(source);
+            } else {
+                if (regular(source)) {
+                    Path damaged=source.resolveSibling(source.getFileName()+"."+UUID.randomUUID()+".damaged");
+                    Files.copy(source,damaged,LinkOption.NOFOLLOW_LINKS);
+                }
+                var temp=stage(spare,source);
+                try { Album.replace(temp,source); }
+                finally { Files.deleteIfExists(temp); }
             }
-            copy(spare,source);
             AboveTheMemeMod.LOGGER.debug("Recovered photo file {}",source);
             return recovered;
         }
@@ -114,12 +126,12 @@ final class PhotoVault {
             // sleeping films. A visitor may already have repaired this part.
             if (mesh) PhotoSegments.mesh(dest,hash,AvatarData.MAX);
             else PhotoSegments.strip(dest,hash);
-            if (!regular(source)) copy(dest,source);
+            if (!regular(source)) restoreMissing(dest,source);
             return;
         }
         if (!regular(source)) throw new IOException("Missing photo part "+part);
         if (mesh) PhotoSegments.mesh(source,hash,AvatarData.MAX);
         else PhotoSegments.strip(source,hash);
-        copy(source,dest);
+        restoreMissing(source,dest);
     }
 }

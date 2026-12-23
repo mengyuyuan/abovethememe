@@ -46,7 +46,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Mod.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID, value = Dist.CLIENT)
 public final class Flat2dSurfaceTransitionTracker {
 
-    private static final float TRANSITION_MS = 240.0f;
+    private static final float TRANSITION_MS = 200.0f;
 
     public enum MobPaperStyle {
         PLAYER_FULL_2D,
@@ -158,7 +158,7 @@ public final class Flat2dSurfaceTransitionTracker {
         PoseTarget liveTarget = (style == MobPaperStyle.PLAYER_FULL_2D)
                 ? computePlayerTargetPose(living, flatCap, partialTick)
                 : computeMobTargetPose(living, flatCap, style, partialTick);
-        // A seek or reverse must not restart a live 240 ms transition on an old image.
+        // A seek or reverse must not restart a live transition on an old image.
         if (com.abovethememe.photo.Viewer.paperPose(living)!=null) {
             applyPose(poseStack,liveTarget);
             return;
@@ -213,26 +213,25 @@ public final class Flat2dSurfaceTransitionTracker {
 
     private static PoseTarget computePlayerTargetPose(LivingEntity living, IFlat2dCapability flatCap, float partialTick) {
         SurfaceMode mode = flatCap.getSurfaceMode();
-        if (mode == SurfaceMode.STANDING_PAPER) {
-            if (!living.onGround()) {
-                float t = living.tickCount + partialTick;
-                float swayRoll = Mth.sin(t * 0.24f) * 24.0f;
-                float swayPitch = 74.0f + Mth.cos(t * 0.19f) * 12.0f;
-                Quaternionf q = Axis.ZP.rotationDegrees(swayRoll).mul(Axis.XP.rotationDegrees(-swayPitch));
-                return new PoseTarget(q, 0.0f, -0.60f, 0.0f, 0.90f, 0.0f, 1.0f, 1.0f, 0.025f);
-            }
-            return new PoseTarget(Axis.XP.rotationDegrees(-90.0f), 0.0f, -0.04f, 0.0f, 0.90f, 0.0f, 1.0f, 1.0f, 0.025f);
+        boolean free = mode == SurfaceMode.STANDING_PAPER;
+        boolean overhead = Flat2dView.rendering() && living == net.minecraft.client.Minecraft.getInstance().player;
+        if (free && !living.onGround() && !overhead) {
+            float t = living.tickCount + partialTick;
+            float roll = Mth.sin(t * .24f) * 24;
+            float pitch = 74 + Mth.cos(t * .19f) * 12;
+            Quaternionf q = Axis.ZP.rotationDegrees(roll).mul(Axis.XP.rotationDegrees(-pitch));
+            return new PoseTarget(q, 0, -.60f, 0, .90f, 0, 1, 1, .01f);
         }
 
-        Direction face = flatCap.getAttachedFace();
-        if (face == Direction.UP) {
-            return new PoseTarget(Axis.XP.rotationDegrees(-90.0f), 0.0f, -0.04f, 0.0f, 0.90f, 0.0f, 1.0f, 1.0f, 0.025f);
-        }
-        if (face == Direction.DOWN) {
-            return new PoseTarget(Axis.XP.rotationDegrees(90.0f), 0.0f, -0.32f, 0.0f, 0.90f, 0.0f, 1.0f, 1.0f, 0.025f);
-        }
-
+        Direction face = free ? Direction.UP : flatCap.getAttachedFace();
         float bodyRot = Mth.rotLerp(partialTick, living.yBodyRotO, living.yBodyRot);
+        if (face.getAxis() == Direction.Axis.Y) {
+            // Cancel vanilla's delayed body turn. The head always points along screen-up in F6.
+            float heading = overhead ? Flat2dView.heading() : living.getViewYRot(partialTick);
+            Quaternionf q = Axis.YP.rotationDegrees(180 + heading - bodyRot)
+                    .mul(Axis.XP.rotationDegrees(-90 * face.getStepY()));
+            return new PoseTarget(q, 0, face == Direction.UP ? -.04f : -.32f, 0, 1, 0, 1, 1, .01f);
+        }
         float wallFacingYaw = switch (face) {
             case SOUTH -> 0.0f;
             case WEST -> 90.0f;
@@ -244,7 +243,7 @@ public final class Flat2dSurfaceTransitionTracker {
         float splatTy = (mode == SurfaceMode.WALL_SPLAT)
                 ? Math.max(0, 24 - flatCap.getSplatTicks()) * 0.008f
                 : 0.0f;
-        return new PoseTarget(q, 0.0f, splatTy, 0.0f, 0.0f, 0.125f, 1.0f, 1.0f, 0.025f);
+        return new PoseTarget(q, 0, splatTy, 0, 0, .125f, 1, 1, .01f);
     }
 
     private static PoseTarget computeMobTargetPose(LivingEntity living, IFlat2dCapability flatCap,
