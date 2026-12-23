@@ -77,6 +77,18 @@ final class FilmLink {
                 keys.put(FilmObjects.mobKey("minecraft:player",who),spec);
                 if (keys.size()>=FilmArt.COUNT) break;
             }
+            // A vanilla actor can wear an animated mod item. Sample the wearer
+            // in its actual pose, independently of the standalone item icon.
+            for (var who:shot.subjects) {
+                if (keys.size()>=FilmArt.COUNT) break;
+                var actor=p.serverLevel().getEntity(who);
+                if (actor==null || actor instanceof ServerPlayer || !FilmObjects.foreignEquipment(actor)) continue;
+                var type=BuiltInRegistries.ENTITY_TYPE.getKey(actor.getType()).toString();
+                var spec=new CompoundTag();
+                spec.putUUID("Who",who);
+                spec.putString("Type",type);
+                keys.putIfAbsent(FilmObjects.mobKey(type,who),spec);
+            }
         }
         PhotoContents.models(f.data).forEach((key,spec)->{
             if (keys.size()<FilmArt.COUNT) keys.putIfAbsent(key,spec);

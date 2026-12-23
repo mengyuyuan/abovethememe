@@ -42,6 +42,7 @@ final class FilmCapture {
         recent.clear();sampled.clear();requestedUntil=0;pending=null;
         emotes=null;heldEmotes=0;
         FilmStudio.clear();FilmObserver.clear();FilmAtlas.clear();SparkRecorder.clear();
+        FilmDraws.clear();
     }
 
     private static net.minecraft.client.KeyMapping[] emotes;
@@ -116,6 +117,7 @@ final class FilmCapture {
                 path.startsWith("textures/item/"))) return false;
         return mc.getResourceManager().getResource(id).isPresent();
     }
+    static ResourceLocation drawnTexture(RenderType type) { return material(type,null); }
     private static ResourceLocation material(RenderType type,PlayerSurface avatar) {
         var match=LAYER.matcher(type.toString());
         while (match.find()) {
@@ -139,6 +141,7 @@ final class FilmCapture {
             return id!=null && (id.equals(skin) || id.equals(cape) || id.equals(wings));
         }
         private boolean accessory(FilmAtlas.Layer layer) {
+            if (layer==FilmAtlas.WHITE) return true;
             var id=layer.sprite()!=null?layer.sprite():layer.texture();
             return !worn(id) && FilmObjects.foreign(id);
         }
@@ -196,7 +199,13 @@ final class FilmCapture {
             if (!FilmFaces.accepts(type.mode())) return discard;
             // Resolve the texture bound by each public draw pass. No class or path is supplied by a photo.
             var layer=material(type,avatar);
-            if (layer==null) return discard;
+            if (layer==null) {
+                if (!FilmCanvas.coloured(type.format())) return discard;
+                int slot=atlas.slot(FilmAtlas.WHITE);
+                if (slot<0) return discard;
+                stream.layer(slot,type.mode(),0);
+                return stream;
+            }
             var texture=mc.getTextureManager().getTexture(layer,null);
             int offset=type instanceof FilmOffset shift?shift.above$photoOffset():0;
             if (avatar!=null && layer.equals(avatar.skin)) {
@@ -212,11 +221,20 @@ final class FilmCapture {
             }
             return stream;
         };
-        renderer.render(mob,mob.getYRot(),1,pose,capture,LightTexture.FULL_BRIGHT);
-        stream.finish();
-        boolean replacement=avatar!=null && avatar.merge(atlas,faces,mob.getBbHeight());
-        if (avatar!=null && !replacement) avatar.keepAccessories(atlas,faces);
-        if (faces.isEmpty() || stream.overflow) return null;
+        boolean replacement=false;
+        try {
+            renderer.render(mob,mob.getYRot(),1,pose,capture,LightTexture.FULL_BRIGHT);
+            stream.finish();
+            replacement=avatar!=null && avatar.merge(atlas,faces,mob.getBbHeight());
+            if (avatar!=null && !replacement) avatar.keepAccessories(atlas,faces);
+        } catch (RuntimeException | LinkageError unsupported) {
+            // A renderer which requires its own buffer can still contribute
+            // the pass observed during the real world draw.
+            atlas.layers.clear();
+            faces.clear();
+        }
+        FilmDraws.append(mob,atlas,faces);
+        if (faces.isEmpty()) return null;
         var result=new Sample(mc.level.getGameTime(),atlas.layers,faces,replacement);
         sampled.put(mob.getUUID(),result);
         return result;
@@ -289,7 +307,9 @@ final class FilmCapture {
                     var type=ResourceLocation.tryParse(spec.getString("Type"));
                     boolean gear=mob instanceof net.minecraft.client.player.AbstractClientPlayer &&
                             "minecraft:player".equals(spec.getString("Type")) && batch.request.contains("Taken");
-                    if ((!gear && !FilmObjects.foreign(type)) || !key.equals(FilmObjects.mobKey(type.toString(),who))) continue;
+                    boolean dressed=batch.request.contains("Taken") && FilmObjects.foreignEquipment(mob);
+                    if (type==null || (!gear && !dressed && !FilmObjects.foreign(type)) ||
+                            !key.equals(FilmObjects.mobKey(type.toString(),who))) continue;
                     if (mob!=null && !BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).equals(type)) continue;
                     if (mob==null && !recent.containsKey(who) && BuiltInRegistries.ENTITY_TYPE.containsKey(type))
                         mob=BuiltInRegistries.ENTITY_TYPE.get(type).create(mc.level);
@@ -379,6 +399,7 @@ final class FilmCapture {
         List<FilmArt.Ink> layers=null;
         for (int i=0;i<sample.textures.size();i++) {
             var layer=sample.textures.get(i);
+            if (layer.paint()!=null) continue;
             FilmArt.Ink live;
             if (layer.sprite()!=null) live=layer.tile(true);
             else {
@@ -404,6 +425,10 @@ final class FilmCapture {
         var last=q.getLast();
         var inks=new ArrayList<FilmArt.Ink>();
         for (var layer:last.textures) {
+            if (layer.paint()!=null) {
+                inks.add(layer.paint());
+                continue;
+            }
             if (!original.isEmpty() && original.get(inks.size())!=null) {
                 inks.add(original.get(inks.size()));
                 continue;
@@ -463,7 +488,7 @@ final class FilmCapture {
                 int[] pixels=new int[w*h];
                 for (int y=0;y<h;y++) for (int x=0;x<w;x++)
                     pixels[y*w+x]=ink.rgba()[(y*ink.height()/h)*ink.width()+x*ink.width()/w];
-                ink=new FilmArt.Ink(w,h,pixels);
+                ink=new FilmArt.Ink(w,h,pixels,ink.emissive(),ink.additive());
                 inks.set(i,ink);
             }
             left-=ink.rgba().length;

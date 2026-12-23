@@ -8,6 +8,7 @@ import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -33,6 +34,15 @@ final class FilmObjects {
     FilmObjects(CompoundTag data) { this.data=data; skins=new SkinTrack(data); }
     static boolean foreign(ResourceLocation key) {
         return key!=null && !key.getNamespace().equals("minecraft") && !key.getNamespace().equals("abovethememe");
+    }
+    private static final EquipmentSlot[] WORN=EquipmentSlot.values();
+    static boolean foreignEquipment(Entity actor) {
+        if (!(actor instanceof LivingEntity living)) return false;
+        for (var slot:WORN) {
+            var stack=living.getItemBySlot(slot);
+            if (!stack.isEmpty() && foreign(BuiltInRegistries.ITEM.getKey(stack.getItem()))) return true;
+        }
+        return false;
     }
     static boolean absent(String id,net.minecraft.core.Registry<?> registry) {
         if (id.isEmpty()) return false;

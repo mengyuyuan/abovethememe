@@ -48,6 +48,7 @@ public final class FilmObserver {
         }
         int cost() {
             int cost=280+sample.mesh().size()*108+sample.textures().size()*160;
+            for (var layer:sample.textures()) if (layer.paint()!=null) cost+=layer.paint().rgba().length*4+64;
             for (var layer:anchor) if (layer!=null) cost+=layer.rgba().length*4+64;
             return cost;
         }
@@ -80,11 +81,13 @@ public final class FilmObserver {
     }
     public static void visible(Entity e) {
         if (mc.player==null || mc.level!=world || world==null || world.dimension()==Photos.STUDIO ||
-                e.level()!=world || (!(e instanceof net.minecraft.client.player.AbstractClientPlayer) &&
-                !FilmObjects.foreign(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()))) ||
-                e.isInvisible() || mc.player.distanceToSqr(e)>48*48 || world.getEntity(e.getId())!=e) return;
+                e.level()!=world || e.isInvisible() || mc.player.distanceToSqr(e)>48*48 || world.getEntity(e.getId())!=e) return;
         if (!(e instanceof LivingEntity) && !FilmObjects.extra(e)) return;
+        if (!(e instanceof net.minecraft.client.player.AbstractClientPlayer) &&
+                !FilmObjects.foreign(BuiltInRegistries.ENTITY_TYPE.getKey(e.getType())) &&
+                !FilmObjects.foreignEquipment(e)) return;
         var entry=seen.computeIfAbsent(e.getUUID(),k->new Visible());
+        FilmDraws.visible(e);
         entry.last=world.getGameTime();
         entry.id=e.getId();
     }

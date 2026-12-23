@@ -5,6 +5,11 @@ import java.util.*;
 
 /** Runs of identical face colours. Marker 2 is distinct from the old rest pose (0) and zlib (120). */
 final class FilmTint {
+    // The eyes pipeline adds RGB directly, whereas the recording stores straight alpha.
+    static int light(int color) {
+        int a=color>>>24;
+        return 0xff000000|((color>>16&255)*a/255<<16)|((color>>8&255)*a/255<<8)|(color&255)*a/255;
+    }
     static byte[] runs(List<FilmArt.Quad> faces) {
         return encode(faces.size(),i->faces.get(i).color());
     }
