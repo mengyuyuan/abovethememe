@@ -221,9 +221,11 @@ final class FilmDisplay {
         return sheet==null?null:sheet.poses.sample(info.ref,time,info.low,info.high);
     }
     static boolean actor(LivingEntity actor,PoseStack pose,MultiBufferSource out,int light) {
-        if (AvatarPlayer.draw(actor,pose,out,light)) return true;
+        // A recorded avatar replaces the body only. Independent equipment and
+        // spell layers are still part of the exposure.
+        boolean avatar=AvatarPlayer.draw(actor,pose,out,light);
         var info=actors.get(actor);
-        if (info==null) return false;
+        if (info==null) return avatar;
         boolean layersOnly=actor instanceof com.abovethememe.client.slice.PhotoDouble;
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(-actor.yBodyRot));
@@ -240,17 +242,18 @@ final class FilmDisplay {
                 if (alternate!=null) mesh=alternate; else motion=null;
             }
             var layers=motion==null?null:sheet.bind(mesh,motion);
-            if (!layersOnly || motion!=null || Math.abs(time+info.offset)<=FilmPose.STEP) {
+            if ((!avatar || mesh.art.shape()!=FilmArt.PLAYER_BODY)
+                    && (!layersOnly || motion!=null || Math.abs(time+info.offset)<=FilmPose.STEP)) {
                 mesh.draw(pose,out,light,time+info.offset,motion,layers);
                 if (mesh.art.shape()==FilmArt.PLAYER_BODY) layersOnly=false;
             }
         }
-        else if (!layersOnly) {
+        else if (!layersOnly && !avatar) {
             pose.scale(info.width,info.height,info.width);
             silhouette(pose,out,light,1);
         }
         pose.popPose();
-        return !layersOnly;
+        return avatar || !layersOnly;
     }
     static boolean portrait(GuiGraphics g,LivingEntity e,int x,int y,int scale,float yaw,float pitch) {
         if (!actors.containsKey(e) && !AvatarPlayer.ready(e)) return false;
@@ -329,11 +332,20 @@ final class FilmDisplay {
                 int color=motion==null?face.color():motion.color(i);
                 if ((color>>>24)==0) continue;
                 var id=layers==null || layers[face.material()]==null?texture(face.material()):layers[face.material()];
-                var v=out.getBuffer((color>>>24)==255?RenderType.entityCutoutNoCull(id):RenderType.entityTranslucent(id));
+                var ink=art.ink().get(face.material());
+                boolean lit=ink.emissive();
+                if (lit) {
+                    // These texels already contain the light applied by the original material.
+                    nx=nz=0;ny=length;
+                    if (ink.additive()) color=FilmTint.light(color);
+                }
+                var v=out.getBuffer(ink.additive()?RenderType.eyes(id):
+                        (color>>>24)==255?RenderType.entityCutoutNoCull(id):lit?
+                                RenderType.entityTranslucentEmissive(id,false):RenderType.entityTranslucent(id));
                 float u=motion==null?0:motion.shift(2*i),w=motion==null?0:motion.shift(2*i+1);
                 for (int j=0,k=0;j<20;j+=5,k+=3) FilmVertices.draw(v,pose,
                         xyz[k]/512f,xyz[k+1]/512f,xyz[k+2]/512f,color,
-                        (p[j+3]+u)/FilmUv.UNIT,(p[j+4]+w)/FilmUv.UNIT,light,nx/length,ny/length,nz/length);
+                        (p[j+3]+u)/FilmUv.UNIT,(p[j+4]+w)/FilmUv.UNIT,lit?LightTexture.FULL_BRIGHT:light,nx/length,ny/length,nz/length);
             }
         }
     }

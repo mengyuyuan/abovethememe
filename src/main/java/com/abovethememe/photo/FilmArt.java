@@ -6,7 +6,9 @@ import net.minecraft.nbt.*;
 
 /** A data-only negative. No file paths, class names, texture lookups or scripts in the decoder. */
 record FilmArt(String label, int shape, List<Ink> ink, List<Frame> frames) {
-    record Ink(int width,int height,int[] rgba) {}
+    record Ink(int width,int height,int[] rgba,boolean emissive,boolean additive) {
+        Ink(int width,int height,int[] rgba) { this(width,height,rgba,false,false); }
+    }
     record Frame(int time,List<Quad> faces) {}
     record Quad(int material,int color,short[] points) {}
     static final int MAX=384*1024, TOTAL=4*1024*1024, PART=20000, COUNT=192, ITEM=16384;
@@ -20,10 +22,16 @@ record FilmArt(String label, int shape, List<Ink> ink, List<Frame> frames) {
     byte[] bytes() throws IOException {
         var bytes=new ByteArrayOutputStream();
         try (var out=new DataOutputStream(bytes)) {
-            out.writeByte(1);
+            int emission=0,additive=0;
+            for (int i=0;i<ink.size();i++) {
+                if (ink.get(i).emissive) emission|=1<<i;
+                if (ink.get(i).additive) additive|=1<<i;
+            }
+            out.writeByte(emission==0?1:2);
             out.writeUTF(label.substring(0,Math.min(96,label.length())));
             out.writeByte(shape);
             out.writeByte(ink.size());
+            if (emission!=0) { out.writeInt(emission); out.writeInt(additive); }
             for (var i:ink) {
                 out.writeShort(i.width);
                 out.writeShort(i.height);
@@ -46,17 +54,21 @@ record FilmArt(String label, int shape, List<Ink> ink, List<Frame> frames) {
     static FilmArt read(byte[] bytes) {
         if (bytes.length==0 || bytes.length>MAX) return null;
         try (var in=new DataInputStream(new ByteArrayInputStream(bytes))) {
-            if (in.readUnsignedByte()!=1) return null;
+            int version=in.readUnsignedByte();
+            if (version!=1 && version!=2) return null;
             String label=in.readUTF();
             int shape=in.readUnsignedByte(),materials=in.readUnsignedByte();
             if (label.length()>96 || shape>3 || materials<1 || materials>32) return null;
+            int emission=version==2?in.readInt():0;
+            int additive=version==2?in.readInt():0;
+            if ((additive&~emission)!=0 || materials<32 && (emission>>>materials)!=0) return null;
             var ink=new ArrayList<Ink>();
             for (int m=0;m<materials;m++) {
                 int w=in.readUnsignedShort(),h=in.readUnsignedShort();
                 if (w<1 || w>256 || h<1 || h>256 || w*h*4>in.available()) return null;
                 int[] colors=new int[w*h];
                 for (int i=0;i<colors.length;i++) colors[i]=in.readInt();
-                ink.add(new Ink(w,h,colors));
+                ink.add(new Ink(w,h,colors,(emission&(1<<m))!=0,(additive&(1<<m))!=0));
             }
             int count=in.readUnsignedByte(),prev=-128;
             if (count<1 || count>SAMPLES) return null;

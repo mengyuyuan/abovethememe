@@ -550,6 +550,11 @@ com/abovethememe/photo/FilmObjects.java
 com/abovethememe/photo/FilmLink.java
 com/abovethememe/photo/FilmCapture.java
 com/abovethememe/photo/FilmAtlas.java
+com/abovethememe/photo/FilmDraws.java
+com/abovethememe/photo/FilmPrint.java
+com/abovethememe/photo/FilmGeometry.java
+com/abovethememe/photo/FilmPaint.java
+com/abovethememe/photo/FilmSwatches.java
 com/abovethememe/mixin/client/PhotoAtlasAccess.java
 com/abovethememe/mixin/client/PhotoTileMixin.java
 com/abovethememe/photo/FilmMotion.java

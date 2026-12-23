@@ -24,7 +24,7 @@ final class FilmForm {
     static byte[] unpack(byte[] data,int remaining) {
         int max=Math.min(remaining,FilmArt.MAX);
         if (max<=0 || data.length==0 || data.length>FilmArt.MAX) return null;
-        if (data[0]==1) return data.length<=max?data:null; // Uncompressed FilmArt.
+        if (data[0]==1 || data[0]==2) return data.length<=max?data:null; // Uncompressed FilmArt.
         var zip=new Inflater();
         try {
             zip.setInput(data);

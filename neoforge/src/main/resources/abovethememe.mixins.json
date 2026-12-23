@@ -215,6 +215,7 @@
     "client.PhotoSpriteAccess",
     "client.PhotoSparkMixin",
     "client.PhotoOffsetMixin",
+    "client.PhotoWorldDrawMixin",
     "client.PhotoAtlasAccess",
     "client.PhotoTileMixin",
     "client.PhotoKeyMixin",

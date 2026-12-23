@@ -9,13 +9,17 @@ import net.minecraft.resources.ResourceLocation;
 
 /** Resolve only the sprites actually touched by a draw, before quantizing atlas UVs. */
 public final class FilmAtlas {
+    // Untextured model passes carry colour on their vertices.
+    static final Layer WHITE=new Layer(ResourceLocation.tryParse("abovethememe:film/vertex_colour"),null,
+            new FilmArt.Ink(1,1,new int[]{-1},true,false));
     public interface Frame {
         NativeImage above$photoImage();
         int above$photoX();
         int above$photoY();
     }
 
-    record Layer(ResourceLocation texture,ResourceLocation sprite) {
+    record Layer(ResourceLocation texture,ResourceLocation sprite,FilmArt.Ink paint) {
+        Layer(ResourceLocation texture,ResourceLocation sprite) { this(texture,sprite,null); }
         FilmArt.Ink tile(boolean animatedOnly) {
             var source=Minecraft.getInstance().getTextureManager().getTexture(texture,null);
             if (!(source instanceof TextureAtlas atlas)) return null;

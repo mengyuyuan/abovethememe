@@ -307,6 +307,7 @@ class MultiplayerNetworkStressTest {
                 "PhotoShelf","FingerGesture","FingerLayer","GrayRoad","GrayHorizon","Shutter",
                 "FilmCapture","FilmDisplay","FilmItemRenderer","FilmVertices","AvatarPlayer",
                 "FilmAtlas","FilmObserver","FilmStudio","MobDisplay","RideDisplay","InkDisplay",
+                "FilmDraws","FilmPaint","FilmPrint","FilmCanvas",
                 "PistonDisplay","PropDisplay","BladeDisplay","SparkDisplay","SparkRecorder",
                 "PhotoBookmarks","PhotoJournalScreen","PhotoView","PhotoFinder","PhotoRain","PhotoSky",
                 "PhotoRenderColumns","PhotoWindow","PhotoFade","PhotoPlayback","PhotoPlate","PhotoPass",
