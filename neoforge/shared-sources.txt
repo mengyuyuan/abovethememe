@@ -623,6 +623,7 @@ com/abovethememe/client/longji/DragonFlare.java
 com/abovethememe/client/longji/SkinMesh.java
 com/abovethememe/client/longji/RiderRig.java
 com/abovethememe/client/longji/SpineLens.java
+com/abovethememe/client/dayun/Flat2dView.java
 com/abovethememe/client/longji/SpineVisual.java
 com/abovethememe/client/longji/SpineGlow.java
 com/abovethememe/client/longji/SpineLayer.java

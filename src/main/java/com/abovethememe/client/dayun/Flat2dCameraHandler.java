@@ -70,6 +70,7 @@ public class Flat2dCameraHandler {
     }
 
     private static void resetClientTracking() {
+        Flat2dView.reset();
         landing = null;
         prevShiftDown = false;
         prevJumpDown = false;
@@ -93,6 +94,7 @@ public class Flat2dCameraHandler {
     }
 
     public static void clearLocal2dState() {
+        Flat2dView.reset();
         landing = null;
         syncClientNoGravity(Minecraft.getInstance(), false);
         paperAirplaneGraceTicks = 0;
@@ -148,6 +150,7 @@ public class Flat2dCameraHandler {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
+        Flat2dView.tick(mc);
         if (mc.player == null || mc.level == null) return;
         if (mc.screen != null) {
             landing = null;
@@ -358,6 +361,11 @@ public class Flat2dCameraHandler {
                 Vec3 fVec;
                 Vec3 rVec;
                 if (face.getAxis() == Direction.Axis.Y) {
+                    if (Flat2dView.rendering()) {
+                        // Both prediction and SURFACE_MOVE must use the same screen axes.
+                        look = Vec3.directionFromRotation(0, Flat2dView.heading());
+                        if (face == Direction.DOWN) fwd = -fwd;
+                    }
                     fVec = new Vec3(look.x, 0.0, look.z);
                     fVec = fVec.lengthSqr() < 1e-4 ? new Vec3(0, 0, 1) : fVec.normalize();
                     rVec = fVec.cross(new Vec3(0, 1, 0)).normalize();
@@ -388,6 +396,11 @@ public class Flat2dCameraHandler {
 
     @SubscribeEvent
     public static void onComputeCameraAngles(ViewportEvent.ComputeCameraAngles event) {
+        if (Flat2dView.rendering()) {
+            smoothedCameraRoll = 0;
+            lastRollNanos = 0;
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         float targetRoll = 0.0f;
         if (mc.player != null) {
@@ -438,7 +451,7 @@ public class Flat2dCameraHandler {
                     if (alert || !flat.isTamed() || AnomalyHud.Hint.RIDE.show(holdingBox ? 1 : 2)) {
                         String jump = mc.options.keyJump.getTranslatedKeyMessage().getString();
                         AnomalyHud.hint(gg, alert ? jump + "  稳住" : !flat.isTamed() ? "驯服  " + flat.getTameProgress() + "%"
-                                : holdingBox ? "右键  封存大运" : jump + "  漂移    Alt  更多", h - 56, alert ? 0xffaf60 : 0xc8e8de);
+                                : holdingBox ? "右键  封存大运" : jump + "  漂移    " + Flat2dView.hint() + "    Alt  更多", h - 56, alert ? 0xffaf60 : 0xc8e8de);
                     }
                     return;
                 }
@@ -468,7 +481,7 @@ public class Flat2dCameraHandler {
                 String text = boat ? "靠岸后  " + jump + "  滑翔" : wet ? "纸面湿透了  ·  靠火烘干"
                         : flying ? sneak + "  俯冲    热气流上升" : cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING ?
                           jump + "  弹起    " + sneak + "  穿缝" : "长按 " + jump + "  滑翔";
-                AnomalyHud.hint(gg, text + "    Alt  更多", h - 56, boat || wet ? 0xb8eeff : 0xfbe5b4, AnomalyHud.Hint.FLAT.opacity());
+                AnomalyHud.hint(gg, text + "    " + Flat2dView.hint() + "    Alt  更多", h - 56, boat || wet ? 0xb8eeff : 0xfbe5b4, AnomalyHud.Hint.FLAT.opacity());
             }
             return;
         }
