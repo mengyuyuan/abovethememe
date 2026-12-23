@@ -11,7 +11,7 @@
 -import org.spongepowered.asm.mixin.Unique;
  import com.mojang.blaze3d.vertex.PoseStack;
  import net.minecraft.client.model.player.PlayerModel;
-@@ -16,51 +15,21 @@
+@@ -16,55 +15,23 @@
  import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  
 -@Mixin(LivingEntityRenderer.class)
@@ -73,8 +73,14 @@
 -                if (abovethememe$activePose == null) abovethememe$activePose = new AimuPose.Snapshot(model);
 -                com.abovethememe.client.longji.SpineMuscle.drive(player,model,cart,partial);
 -            }
+-            if (com.abovethememe.client.dayun.Flat2dPose.active(player)) {
+-                if (abovethememe$activePose == null) abovethememe$activePose = new AimuPose.Snapshot(model);
+-                com.abovethememe.client.dayun.Flat2dPose.animate(player,model,partial);
+-            }
 -        }
 +        if (player.getVehicle() instanceof com.abovethememe.entity.DragonCarriage cart)
 +            com.abovethememe.client.longji.SpineMuscle.drive(player,model,cart,partial);
++        if (com.abovethememe.client.dayun.Flat2dPose.active(player))
++            com.abovethememe.client.dayun.Flat2dPose.animate(player,model,partial);
      }
  }

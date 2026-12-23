@@ -1,0 +1,13 @@
+--- a/com/abovethememe/client/dayun/Flat2dPose.java
++++ b/com/abovethememe/client/dayun/Flat2dPose.java
+@@ -52,9 +52,4 @@
+         }
+-        model.hat.copyFrom(model.head);
+-        model.jacket.copyFrom(model.body);
+-        model.leftSleeve.copyFrom(model.leftArm);
+-        model.rightSleeve.copyFrom(model.rightArm);
+-        model.leftPants.copyFrom(model.leftLeg);
+-        model.rightPants.copyFrom(model.rightLeg);
++        // Clothing follows its parent bone automatically on this version.
+     }
+ }
