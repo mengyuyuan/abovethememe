@@ -24,7 +24,7 @@ public final class ArchivePrints {
         }
         String name=player.getGameProfile().getName();
         for(var card:PhotoCatalog.cards.values()) {
-            if(!name.equals(card.getString("Author")) || card.getByteArray("Cover").length!=PhotoCatalog.BYTES) continue;
+            if(card.getBoolean("Recycled") || !name.equals(card.getString("Author")) || card.getByteArray("Cover").length!=PhotoCatalog.BYTES) continue;
             if((out.isEmpty() || out.get(0)!=card) && (out.size()<2 || out.get(1)!=card)) out.add(card);
         }
         return List.copyOf(out);

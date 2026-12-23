@@ -138,17 +138,25 @@ final class Photo {
     int before() { return data.getInt("Before"); }
     int after() { return data.getInt("After"); }
     CompoundTag card() {
+        var card=header(data,time,end,takes.size());
+        card.putBoolean("Playing",playing);
+        motion.describe(card);
+        dust.describe(card);
+        return card;
+    }
+
+    // Index repair must not decode actors, piston pages, animation tracks or terrain.
+    // The live card adds playback diagnostics when the print is actually opened.
+    static CompoundTag header(CompoundTag data,int time,int end,int takeCount) {
         CompoundTag card = new CompoundTag();
         for (String k : List.of("Id","Author","Title","Renamed","Cover","Mode","Ordinary","Before","After","Version","Day","DayTime","Date","Taken","Center","World"))
             if (data.contains(k)) card.put(k,data.get(k).copy());
         card.putBoolean("Imprint",data.contains("Portrait"));
-        card.putBoolean("Gap",PhotoReel.gap(this,time));
+        card.putBoolean("Gap",!PhotoReel.intact(data,time,time));
         if (data.contains("Cuts")) card.put("Cuts",data.get("Cuts").copy());
-        card.putInt("TakeCount",takes.size());
-        motion.describe(card);
-        dust.describe(card);
-        if (avatarBytes>0) {
-            var models=data.getCompound(AvatarData.KEY);
+        card.putInt("TakeCount",takeCount);
+        var models=data.getCompound(AvatarData.KEY);
+        if (!models.isEmpty()) {
             int actions=0;
             for (String id:models.getAllKeys()) for (String key:models.getCompound(id).getCompound("Clips").getAllKeys())
                 if (key.startsWith("+")) actions++;
@@ -157,7 +165,6 @@ final class Photo {
         }
         card.putInt("Time",time);
         card.putInt("End",end);
-        card.putBoolean("Playing",playing);
         return card;
     }
     void commit() {

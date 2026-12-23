@@ -138,7 +138,7 @@ public final class PhotoActions {
         ModNetwork.sendToPlayer(p,new PhotoPacket(op,n));
     }
     static void card(ServerPlayer p,Photo f) {
-        send(p,"card",f.card());
+        Photos.current.album.sendCard(p,f.card());
         send(p,"refresh",new CompoundTag());
     }
     // Updating the album caption never resends a cover, wakes a room or clears a search in progress.
@@ -231,6 +231,10 @@ public final class PhotoActions {
         if (op.equals("touch")) { Finger.touch(p,n.getInt("Target")); return; }
         if (op.equals("scan")) {
             m.album.discover(m.server);
+            return;
+        }
+        if (op.equals("reprint") || op.equals("recycle") || op.equals("restorePrint")) {
+            if (n.hasUUID("Id")) m.album.manage(p,n.getUUID("Id"),op);
             return;
         }
         if (op.equals("summary") && n.hasUUID("Id")) {

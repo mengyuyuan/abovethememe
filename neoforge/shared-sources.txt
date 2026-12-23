@@ -437,6 +437,8 @@ com/abovethememe/util/LivingEntityJumpAccessor.java
 com/abovethememe/util/SutherlandHodgmanClipper.java
 com/abovethememe/photo/CameraItem.java
 com/abovethememe/photo/Album.java
+com/abovethememe/photo/PhotoVault.java
+com/abovethememe/photo/PhotoAlbumScreen.java
 com/abovethememe/photo/Photo.java
 com/abovethememe/photo/PhotoAtlas.java
 com/abovethememe/photo/PhotoJourney.java

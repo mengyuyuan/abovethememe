@@ -39,8 +39,11 @@ public final class PhotoPort {
         return net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get().resolve("abovethememe/photos");
     }
     static CompoundTag read(Path path) throws IOException {
-        try (DataInputStream stream = new DataInputStream(new BufferedInputStream(
-                new java.util.zip.GZIPInputStream(Files.newInputStream(path))))) {
+        // GZIPInputStream can throw before the outer stream is constructed.
+        // Close the raw file as well so Windows can replace a damaged negative.
+        try (var file=Files.newInputStream(path);
+             DataInputStream stream = new DataInputStream(new BufferedInputStream(
+                new java.util.zip.GZIPInputStream(file)))) {
             return NbtIo.read(stream, new NbtAccounter(256L << 20));
         }
     }

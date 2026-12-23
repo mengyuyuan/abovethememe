@@ -195,6 +195,7 @@ public final class Viewer {
         ModCreativeTabs.PHOTOS.get().buildContents(new CreativeModeTab.ItemDisplayParameters(
                 mc.level.enabledFeatures(),mc.player.canUseGameMasterBlocks(),mc.level.registryAccess()));
         if (mc.screen instanceof PhotoShelf shelf) shelf.above$refreshPhotos();
+        if (mc.screen instanceof PhotoAlbumScreen album) album.refresh();
     }
     public static void receive(String op,CompoundTag n) {
         switch (op) {
@@ -213,6 +214,15 @@ public final class Viewer {
             }
             case "crossing" -> PhotoCrossing.receive(n);
             case "refresh" -> refresh();
+            case "albumResult" -> {
+                if (!n.hasUUID("Id")) return;
+                var card=PhotoCatalog.cards.get(n.getUUID("Id"));
+                if (card!=null && card.getBoolean("Recycled")!=n.getBoolean("Recycled")) {
+                    card.putBoolean("Recycled",n.getBoolean("Recycled"));
+                    refresh();
+                }
+                if (mc.screen instanceof PhotoAlbumScreen album) album.result(n);
+            }
             case "avatarPart","avatarDrop" -> AvatarPlayer.packet(op,n);
             case "filmAsk" -> FilmCapture.answer(n);
             case "filmSlots","filmPart","filmPose","filmDust" -> FilmDisplay.receive(op,n);

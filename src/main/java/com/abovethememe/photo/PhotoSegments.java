@@ -138,7 +138,25 @@ final class PhotoSegments {
         if (!refs.isEmpty()) data.put("Segments",refs);
     }
 
-    static void expand(Path dir,CompoundTag data) throws IOException {
+    static byte[] mesh(Path file,String hash,int limit) throws IOException {
+        if (Files.size(file)>limit) throw new IOException("Oversized photo avatar");
+        try (var stream=Files.newInputStream(file)) {
+            byte[] bytes=stream.readNBytes(limit+1);
+            if (bytes.length>limit || !hash.equals(AvatarData.hash(bytes)))
+                throw new IOException("Damaged photo avatar "+hash);
+            return bytes;
+        }
+    }
+
+    static CompoundTag strip(Path file,String hash) throws IOException {
+        var segment=PhotoPort.read(file);
+        if (!hash.equals(PhotoContents.digest(segment))) throw new IOException("Photo segment damaged: "+hash);
+        return segment;
+    }
+
+    static void expand(Path dir,CompoundTag data) throws IOException { expand(dir,null,data); }
+
+    static void expand(Path dir,Path backup,CompoundTag data) throws IOException {
         var models=data.getCompound(AvatarData.KEY);
         int remaining=AvatarData.TOTAL,attempts=0;
         for (String id:models.getAllKeys()) {
@@ -148,13 +166,10 @@ final class PhotoSegments {
             group.remove("MeshRef");
             var file=dir.resolve(id+".avatar");
             try {
-                if (!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS) || Files.size(file)>Math.min(remaining,AvatarData.MAX)) continue;
-                try (var stream=Files.newInputStream(file)) {
-                    byte[] bytes=stream.readNBytes(Math.min(remaining,AvatarData.MAX)+1);
-                    if (bytes.length>remaining || bytes.length>AvatarData.MAX || !id.equals(AvatarData.hash(bytes))) continue;
-                    remaining-=bytes.length;
-                    group.putByteArray("Mesh",bytes);
-                }
+                int limit=Math.min(remaining,AvatarData.MAX);
+                byte[] bytes=PhotoVault.read(file,backup==null?null:backup.resolve(id+".avatar"),p->mesh(p,id,limit));
+                remaining-=bytes.length;
+                group.putByteArray("Mesh",bytes);
             } catch (IOException missing) { /* Only this actor reverts to its recorded skin. */ }
         }
         if (!data.contains("Segments")) return;
@@ -162,8 +177,8 @@ final class PhotoSegments {
             var ref=(CompoundTag)entry;
             String hash=ref.getString("Hash");
             if (!hash.matches("[0-9a-f]{64}")) throw new IOException("Invalid segment reference");
-            var segment=PhotoPort.read(dir.resolve(hash+".nbt"));
-            if (!hash.equals(PhotoContents.digest(segment))) throw new IOException("Photo segment damaged: "+hash);
+            var segment=PhotoVault.read(dir.resolve(hash+".nbt"),backup==null?null:backup.resolve(hash+".nbt"),
+                    p->strip(p,hash));
             for (String key:List.of("Frames","Changes",PhotoCues.KEY,PhotoProps.KEY)) for (Tag t:segment.getList(key,10)) {
                 var row=(CompoundTag)t;
                 if (ref.getInt("Take")!=0) row.putInt("Take",ref.getInt("Take"));

@@ -13,6 +13,7 @@ import java.util.concurrent.*;
 /** One catalog per running server. The original chunks are immutable; working versions live next to them. */
 final class Album {
     private final Path root;
+    private final PhotoVault vault;
     private final Map<UUID,CompoundTag> cards = new LinkedHashMap<>();
     final Map<UUID,Photo> active = new LinkedHashMap<>();
     private final Map<UUID,Integer> slots = new HashMap<>();
@@ -21,6 +22,7 @@ final class Album {
     private final Map<UUID,CompoundTag> priorEditions=new HashMap<>();
     private static final List<String> EDITION=List.of("Portrait","Cuts");
     private final Map<UUID,CompoundTag> waiting=new HashMap<>();
+    private final Map<UUID,CompoundTag> bins=new HashMap<>();
 
     boolean hasPrints() { return !cards.isEmpty() || !active.isEmpty(); }
     boolean known(UUID id) { return active.containsKey(id) || cards.containsKey(id) && !waiting.containsKey(id); }
@@ -30,34 +32,87 @@ final class Album {
         var card=cards.get(id);
         return card!=null && card.getBoolean("Renamed")?card.getString("Title"):null;
     }
-    private final ExecutorService writer = Executors.newSingleThreadExecutor(task -> {
-        Thread t = new Thread(task,"OOB photo writer");
-        t.setDaemon(true);
-        return t;
-    });
-    Album(Path root) { this.root = root; }
+    private static ExecutorService worker(String name) {
+        return Executors.newSingleThreadExecutor(task -> {
+            Thread t = new Thread(task,name);
+            t.setDaemon(true);
+            return t;
+        });
+    }
+    private final ExecutorService writer=worker("OOB photo writer");
+    private final ExecutorService archive=worker("OOB photo backup");
+    private final Set<UUID> queued=ConcurrentHashMap.newKeySet();
+    private void protect(UUID id) {
+        if (queued.add(id)) archive.execute(()->{
+            queued.remove(id);
+            vault.protect(id);
+        });
+    }
+    Album(Path root) { this.root=root; vault=new PhotoVault(root); }
 
-    private Path file(UUID id) { return root.resolve("library").resolve(id+".nbt"); }
+    private Path file(UUID id) { return vault.film(id); }
     private Path meta(UUID id) { return root.resolve("library").resolve(id+".card"); }
     private int slot(UUID id) { return slots.computeIfAbsent(id,k -> slots.size()); }
 
+    // Even an unreadable or different-version negative owns its filename.
+    private boolean occupied(UUID id) {
+        return cards.containsKey(id) || active.containsKey(id) ||
+                Files.exists(file(id),LinkOption.NOFOLLOW_LINKS) || Files.exists(vault.spare(id),LinkOption.NOFOLLOW_LINKS);
+    }
+
+    // Paper is a reference, just like the creative tab. Loading every strip of a
+    // long recording on the server thread can wait until somebody actually opens it.
+    boolean printable(UUID id) {
+        return active.containsKey(id) || known(id) && (PhotoVault.regular(file(id)) || PhotoVault.regular(vault.spare(id)));
+    }
+
     void open() {
+        // Enumerate negatives, not just the disposable index. Restore before scanning
+        // packages, so a lost .card never gives an imported photograph a second ID.
+        var ids=new LinkedHashSet<UUID>();
         try {
             Files.createDirectories(root.resolve("library"));
-            try (var entries=Files.newDirectoryStream(root.resolve("library"),"*.card")) {
-                for (Path path : entries) {
-                    try {
-                        CompoundTag card = PhotoPort.read(path);
-                        UUID id = card.getUUID("Id");
-                        if (Files.isRegularFile(file(id))) {
-                            cards.put(id,card);
-                            if (card.contains("Fingerprint")) fingerprints.put(card.getString("Fingerprint"),id);
-                        }
-                    } catch (Exception e) { warn(path,e); }
-                }
-            }
         } catch (IOException e) { warn(root,e); }
+        for (var dir:List.of(root.resolve("library"),vault.backup.resolve("library"))) {
+            if (!Files.isDirectory(dir,LinkOption.NOFOLLOW_LINKS)) continue;
+            try (var entries=Files.newDirectoryStream(dir,"*.nbt")) {
+                for (Path path:entries) {
+                    String name=path.getFileName().toString();
+                    if (name.length()!=40 || !PhotoVault.regular(path)) continue;
+                    try { ids.add(UUID.fromString(name.substring(0,36))); }
+                    catch (IllegalArgumentException ignored) { /* Not a negative. */ }
+                }
+            } catch (IOException e) { warn(dir,e); }
+        }
+        boolean lostParts=!Files.isDirectory(root.resolve("segments"));
+        for (UUID id:ids) try {
+            boolean lostFilm=!PhotoVault.regular(file(id));
+            var card=index(id);
+            if (card==null) continue;
+            cards.put(id,card);
+            if (card.contains("Fingerprint")) fingerprints.put(card.getString("Fingerprint"),id);
+            if (lostFilm || lostParts && Files.isDirectory(vault.backup.resolve("segments")) || vault.needsBackup(id))
+                protect(id);
+        } catch (Exception e) { warn(file(id),e); }
         scan();
+    }
+
+    private CompoundTag index(UUID id) throws IOException {
+        Path path=meta(id);
+        if (PhotoVault.regular(path) && PhotoVault.regular(file(id))) {
+            try {
+                var card=PhotoPort.read(path);
+                if (card.hasUUID("Id") && id.equals(card.getUUID("Id")) && card.contains("End") &&
+                        !card.contains("Waiting") && PhotoPort.VERSION.equals(card.getString("Version")) &&
+                        Files.size(file(id))>0 && Files.getLastModifiedTime(path).compareTo(Files.getLastModifiedTime(file(id)))>=0)
+                    return card;
+            } catch (Exception e) { AboveTheMemeMod.LOGGER.warn("Rebuilding photo index {}",path); }
+        }
+        var data=vault.load(id);
+        if (!PhotoPort.VERSION.equals(data.getString("Version"))) return null;
+        var card=libraryCard(data,Photo.header(data,data.getInt("Time"),data.getInt("End"),data.getList("Takes",10).size()));
+        try { write(path,card); } catch (IOException e) { warn(path,e); }
+        return card;
     }
 
     boolean scan() {
@@ -89,9 +144,9 @@ final class Album {
                     }
                     UUID id=data.getUUID("Id");
                     UUID previousId=id;
-                    if (cards.containsKey(id)) {
+                    if (occupied(id)) {
                         id=UUID.nameUUIDFromBytes(HexFormat.of().parseHex(digest));
-                        if (cards.containsKey(id)) continue;
+                        if (occupied(id)) continue;
                         data.putUUID("Id",id);
                     }
                     String reason="";
@@ -108,6 +163,7 @@ final class Album {
                     PhotoContents.remap(data,previousId,id);
                     data.putString("Fingerprint",digest);
                     data.remove("Origin");
+                    data.remove("Photographer");
                     data.remove("Takes");
                     data.remove("Developing");
                     for (Tag t:data.getList("Chunks",10)) ((CompoundTag)t).remove("Take");
@@ -155,9 +211,9 @@ final class Album {
         Photo f=active.get(id);
         if (f!=null || !cards.containsKey(id)) return f;
         try {
-            CompoundTag data=PhotoPort.read(file(id));
-            if (!id.equals(data.getUUID("Id")) || !PhotoPort.VERSION.equals(data.getString("Version"))) return null;
-            PhotoSegments.expand(root.resolve("segments"),data);
+            CompoundTag data=vault.load(id);
+            if (!PhotoPort.VERSION.equals(data.getString("Version"))) return null;
+            PhotoSegments.expand(root.resolve("segments"),vault.backup.resolve("segments"),data);
             FilmArt.clean(data);
             AvatarData.clean(data);
             f=new Photo(data,slot(id));
@@ -186,20 +242,27 @@ final class Album {
         var temp=Files.createTempFile(dest.getParent(),"photo-", ".tmp");
         try {
             PhotoPort.write(tag,temp);
-            try { Files.move(temp,dest,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE); }
-            catch (AtomicMoveNotSupportedException e) { Files.move(temp,dest,StandardCopyOption.REPLACE_EXISTING); }
+            replace(temp,dest);
         } finally { Files.deleteIfExists(temp); }
+    }
+    static void replace(Path temp,Path dest) throws IOException {
+        try { Files.move(temp,dest,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE); }
+        catch (AtomicMoveNotSupportedException e) { Files.move(temp,dest,StandardCopyOption.REPLACE_EXISTING); }
+    }
+    private static CompoundTag libraryCard(CompoundTag data,CompoundTag card) {
+        if (data.hasUUID("Photographer")) card.putUUID("Photographer",data.getUUID("Photographer"));
+        if (data.hasUUID("Origin")) card.putUUID("Origin",data.getUUID("Origin"));
+        if (data.contains("Developing")) card.put("Developing",data.get("Developing").copy());
+        if (data.contains("Fingerprint")) {
+            card.putString("Fingerprint",data.getString("Fingerprint"));
+            if (EDITION.stream().anyMatch(k->data.contains("Initial"+k))) card.putBoolean("EditionSaved",true);
+        }
+        return card;
     }
     void save(Photo f) {
         if (!f.dirty) return;
         f.commit();
-        var card=f.card();
-        if (f.data.hasUUID("Origin")) card.putUUID("Origin", f.data.getUUID("Origin"));
-        if (f.data.contains("Developing")) card.put("Developing",f.data.get("Developing").copy());
-        if (f.data.contains("Fingerprint")) {
-            card.putString("Fingerprint",f.data.getString("Fingerprint"));
-            if (EDITION.stream().anyMatch(k->f.data.contains("Initial"+k))) card.putBoolean("EditionSaved",true);
-        }
+        var card=libraryCard(f.data,f.card());
         cards.put(f.id,card);
         var snapshot=PhotoSegments.snapshot(f.data);
         f.dirty=false;
@@ -208,6 +271,7 @@ final class Album {
             try {
                 PhotoSegments.pack(root.resolve("segments"),snapshot);
                 write(file(f.id),snapshot);
+                protect(f.id);
                 write(meta(f.id),card);
             }
             catch (Exception e) { warn(file(f.id),e); f.dirty=true; }
@@ -222,6 +286,7 @@ final class Album {
         copy.remove("InitialPortrait");
         copy.remove("InitialCuts");
         copy.remove("Origin");
+        copy.remove("Photographer");
         copy.remove("StudioOrigin");
         copy.remove("Takes");
         for (var raw:copy.getList("AnimalTracks",10)) {
@@ -275,9 +340,75 @@ final class Album {
         }
     }
 
-    private void sendCard(ServerPlayer p,CompoundTag card) {
+    private Path binFile(UUID player) { return root.resolve("recycle").resolve(player+".nbt"); }
+    private CompoundTag bin(UUID player) {
+        return bins.computeIfAbsent(player,key->{
+            Path path=binFile(key);
+            if (PhotoVault.regular(path)) try { return PhotoPort.read(path); }
+            catch (Exception e) { warn(path,e); }
+            return new CompoundTag();
+        });
+    }
+
+    boolean recycled(UUID player,UUID id) { return bin(player).getBoolean(id.toString()); }
+
+    // A personal deletion only hides a catalog entry. It cannot touch anybody
+    // else's paper, issue a recall, pause development, or unlink a live visitor.
+    void recycle(UUID player,UUID id,boolean trash) throws IOException {
+        if (!cards.containsKey(id)) throw new IOException("Unknown photo "+id);
+        if (recycled(player,id)==trash) return;
+        var next=bin(player).copy();
+        if (trash) next.putBoolean(id.toString(),true);
+        else next.remove(id.toString());
+        write(binFile(player),next);
+        bins.put(player,next);
+    }
+
+    // Legacy shutters recorded a name only. Never trust a client-supplied
+    // author, filename, item tag or access flag when printing on a server.
+    static boolean photographer(CompoundTag card,UUID id,String name) {
+        return card.hasUUID("Photographer")?id.equals(card.getUUID("Photographer")):
+                !name.isBlank() && name.equals(card.getString("Author"));
+    }
+    private boolean personal(ServerPlayer p,CompoundTag card) {
+        var server=p.getServer();
+        return card.contains("Fingerprint") || photographer(card,p.getUUID(),p.getGameProfile().getName())
+                || server!=null && !server.isDedicatedServer() && server.isSingleplayerOwner(p.getGameProfile());
+    }
+    void manage(ServerPlayer p,UUID id,String op) {
+        var card=cards.get(id);
+        if (card==null || !p.isCreative() && (!PhotoCuts.camera(p.getMainHandItem()) || !personal(p,card))) return;
+        UUID player=p.getUUID();
+        var result=new CompoundTag();
+        result.putUUID("Id",id);
+        String message;
+        if (op.equals("reprint")) {
+            if (recycled(player,id)) message="请先从回收站还原";
+            else if (p.getInventory().getFreeSlot()<0) message="背包已满，底片仍在";
+            else if (!printable(id)) message="底片暂时无法读取，请检查照片包或备份";
+            else if (p.getInventory().add(PhotoCatalog.paper(card))) message="冲洗完成，相纸已放入背包";
+            else message="未能放入背包，底片仍在";
+        } else {
+            boolean trash=op.equals("recycle");
+            try {
+                recycle(player,id,trash);
+                message=trash?"已移入你的回收站":"已还原到你的相册";
+            } catch (IOException e) {
+                warn(binFile(player),e);
+                message="未能保存更改，请检查磁盘空间";
+            }
+        }
+        result.putBoolean("Recycled",recycled(player,id));
+        result.putString("Message",message);
+        PhotoActions.send(p,"albumResult",result);
+    }
+
+    void sendCard(ServerPlayer p,CompoundTag card) {
         var visible=card.copy();
-        for (String key:List.of("Origin","Developing","Fingerprint","EditionSaved")) visible.remove(key);
+        UUID id=card.getUUID("Id");
+        for (String key:List.of("Origin","Developing","Fingerprint","EditionSaved","Photographer")) visible.remove(key);
+        visible.putBoolean("Personal",personal(p,cards.getOrDefault(id,card)));
+        visible.putBoolean("Recycled",recycled(p.getUUID(),id));
         ModNetwork.sendToPlayer(p,new PhotoPacket("card",visible));
     }
 
@@ -290,8 +421,12 @@ final class Album {
     }
     void close() {
         active.values().forEach(this::save);
+        // All pending primary writes may still submit a backup. Finish them first.
+        writer.execute(archive::shutdown);
         writer.shutdown();
-        try { writer.awaitTermination(30,TimeUnit.SECONDS); }
+        try {
+            if (writer.awaitTermination(30,TimeUnit.SECONDS)) archive.awaitTermination(30,TimeUnit.SECONDS);
+        }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 }
