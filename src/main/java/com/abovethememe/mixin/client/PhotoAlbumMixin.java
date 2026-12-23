@@ -20,6 +20,7 @@ abstract class PhotoAlbumMixin extends Screen implements PhotoShelf {
     @Shadow private EditBox searchBox;
     @Shadow private float scrollOffs;
     @Unique private Button above$folder;
+    @Unique private Button above$prints;
 
     protected PhotoAlbumMixin(Component title) { super(title); }
 
@@ -39,9 +40,12 @@ abstract class PhotoAlbumMixin extends Screen implements PhotoShelf {
     private void above$createFolderButton(CallbackInfo ci) {
         var screen=(CreativeModeInventoryScreen)(Object)this;
         int y=Math.min(height-19,screen.getGuiTop()+screen.getYSize()+32);
-        above$folder=addRenderableWidget(Button.builder(Component.literal("打开照片文件夹"),b->PhotoShelf.folder())
-                .bounds(width/2-54,y,108,17).build());
+        above$prints=addRenderableWidget(Button.builder(Component.literal("我的底片"),b->PhotoShelf.album())
+                .bounds(width/2-93,y,91,17).build());
+        above$folder=addRenderableWidget(Button.builder(Component.literal("照片文件夹"),b->PhotoShelf.folder())
+                .bounds(width/2+2,y,91,17).build());
         above$folder.visible=above$albumOpen();
+        above$prints.visible=above$folder.visible;
     }
 
     @Inject(method="selectTab",at=@At("TAIL"))
@@ -49,6 +53,7 @@ abstract class PhotoAlbumMixin extends Screen implements PhotoShelf {
         if (above$folder!=null) {
             if (above$folder.visible && !above$albumOpen()) searchBox.setSuggestion(null);
             above$folder.visible=above$albumOpen();
+            above$prints.visible=above$folder.visible;
         }
     }
 

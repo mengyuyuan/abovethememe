@@ -14,6 +14,11 @@ public interface PhotoShelf {
     void above$refreshPhotos();
 
     static void folder() { Viewer.folder(); }
+    static void album() {
+        var mc=Minecraft.getInstance();
+        mc.setScreen(new PhotoAlbumScreen(mc.screen));
+        Viewer.send("scan",new CompoundTag());
+    }
     static boolean hasCaption(ItemStack stack) {
         return stack.getItem() instanceof PhotoPaper && PhotoCatalog.cards.containsKey(PhotoCatalog.id(stack));
     }
@@ -21,13 +26,14 @@ public interface PhotoShelf {
         var menu=screen.getMenu();
         menu.items.clear();
         String term=input.strip().toLowerCase(Locale.ROOT);
-        if (PhotoCatalog.cards.isEmpty() && term.isEmpty()) menu.items.add(new ItemStack(ModItems.MEMORY_CAMERA.get()));
         PhotoCatalog.cards.values().stream()
+                .filter(c->!c.getBoolean("Recycled"))
                 .filter(c->c.getString("Title").toLowerCase(Locale.ROOT).contains(term)
                         || c.getString("Author").toLowerCase(Locale.ROOT).contains(term))
                 .sorted(Comparator.comparing((CompoundTag c)->c.getString("Date"))
                         .thenComparingLong(c->c.getLong("Taken")).reversed().thenComparing(c->c.getUUID("Id")))
                 .forEach(c->menu.items.add(PhotoCatalog.paper(c)));
+        if (menu.items.isEmpty() && term.isEmpty()) menu.items.add(new ItemStack(ModItems.MEMORY_CAMERA.get()));
         menu.scrollTo(0);
     }
     static int tint(CompoundTag c) {

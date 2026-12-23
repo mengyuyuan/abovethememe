@@ -372,7 +372,8 @@ final class PhotoScreen extends Screen {
             button(x-110,y+58,72,"保存",this::onClose);
             button(x-36,y+58,72,"延时合影",() -> action("timer"));
             button(x+38,y+58,72,"补进旧照",() -> action("append")).active=card.getBoolean("Append");
-            button(x-110,y+79,220,"打开照片文件夹",Viewer::folder);
+            button(x-110,y+79,108,"我的底片",PhotoShelf::album);
+            button(x+2,y+79,108,"照片文件夹",Viewer::folder);
         } else {
             if (card.contains("Waiting")) {
                 button(x-48,y+63,96,"关闭",this::onClose);

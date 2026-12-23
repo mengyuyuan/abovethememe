@@ -39,7 +39,9 @@ public final class PhotoPort {
         return net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("abovethememe/photos");
     }
     static CompoundTag read(Path path) throws IOException {
-        return NbtIo.readCompressed(path, NbtAccounter.create(256L << 20));
+        try (var file=Files.newInputStream(path)) {
+            return NbtIo.readCompressed(file, NbtAccounter.create(256L << 20));
+        }
     }
     static void write(CompoundTag root, Path file) throws IOException {
         NbtIo.writeCompressed(root, file);

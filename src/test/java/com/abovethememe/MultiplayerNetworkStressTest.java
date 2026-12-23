@@ -303,7 +303,7 @@ class MultiplayerNetworkStressTest {
         List<String> violations = new ArrayList<>();
         // Rendering adapters share their package with the photo codecs. Check the boundary
         // in both directions: shared photo classes may not link to these adapters either.
-        var photoViews = java.util.Set.of("Viewer","PhotoClient","PhotoScreen","PhotoRosterScreen",
+        var photoViews = java.util.Set.of("Viewer","PhotoClient","PhotoScreen","PhotoRosterScreen","PhotoAlbumScreen",
                 "PhotoShelf","FingerGesture","FingerLayer","GrayRoad","GrayHorizon","Shutter",
                 "FilmCapture","FilmDisplay","FilmItemRenderer","FilmVertices","AvatarPlayer",
                 "FilmAtlas","FilmObserver","FilmStudio","MobDisplay","RideDisplay","InkDisplay",

@@ -33,7 +33,11 @@ public final class PhotoCatalog {
         return stack;
     }
     public static void fill(CreativeModeTab.Output out) {
-        if (cards.isEmpty()) out.accept(ModItems.MEMORY_CAMERA.get(),CreativeModeTab.TabVisibility.PARENT_TAB_ONLY);
-        for (var t:cards.values()) out.accept(paper(t));
+        boolean empty=true;
+        for (var t:cards.values()) if (!t.getBoolean("Recycled")) {
+            out.accept(paper(t));
+            empty=false;
+        }
+        if (empty) out.accept(ModItems.MEMORY_CAMERA.get(),CreativeModeTab.TabVisibility.PARENT_TAB_ONLY);
     }
 }

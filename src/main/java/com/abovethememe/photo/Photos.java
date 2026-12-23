@@ -165,6 +165,7 @@ public final class Photos {
         tag.putUUID("Origin",origin);
         tag.putString("World",PhotoAtlas.name(sl));
         tag.putString("Author",p.getGameProfile().getName());
+        tag.putUUID("Photographer",p.getUUID());
         tag.putString("Date",java.time.LocalDate.now().toString());
         tag.putLong("Day",sl.getDayTime()/24000+1);
         tag.putInt("DayTime",Math.floorMod(sl.getDayTime(),24000));
