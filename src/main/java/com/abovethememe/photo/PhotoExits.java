@@ -94,6 +94,16 @@ final class PhotoExits {
         var level=p.serverLevel();
         for (var stack:p.getInventory().items) stack(stack,level,p.position());
         stack(p.getOffhandItem(),level,p.position());
+        if (p.isInWater()) {
+            surface(p.getMainHandItem(),true,false);
+            surface(p.getOffhandItem(),true,false);
+        }
+    }
+    private void surface(ItemStack stack,boolean wet,boolean inverted) {
+        var id=PhotoCatalog.id(stack);
+        var film=id==null?null:photos.album.active.get(id);
+        if (film!=null && !film.flat() && film.suppressed<=photos.now())
+            film.surface.expose(photos.now(),wet,inverted);
     }
 
     void joined(Entity entity) {
@@ -129,6 +139,8 @@ final class PhotoExits {
             var item=entity instanceof ItemFrame frame?frame.getItem():((ItemEntity)entity).getItem();
             if (entity instanceof ItemEntity && (entity.isOnFire() || entity.isInLava())) continue;
             stack(item,sl,entity.position());
+            if (entity.isInWater() || entity instanceof ItemFrame)
+                surface(item,entity.isInWater(),entity instanceof ItemFrame holder && holder.getRotation()==4);
         }
     }
 

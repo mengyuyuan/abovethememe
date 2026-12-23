@@ -33,7 +33,43 @@ final class PhotoScreen extends Screen {
         send("seek");
         minecraft.setScreen(this);
     }
+    private boolean touching,brushing,inverted,creased;
+    private double touchX,touchY;
+    private long turnedAt;
+    private float turnStart;
+    private float turnProgress() {
+        float t=Math.min(1,(System.nanoTime()-turnedAt)/370000000f);
+        return turnStart+((inverted?1:0)-turnStart)*(t*t*(3-2*t));
+    }
+    private double printX(double x) { return inverted?2*(width/2)-x:x; }
+    private double printY(double y) { return inverted?2*(height/2-35)-y:y; }
+    void lift(GuiGraphics g,int x,int y) {
+        if (!physical()) return;
+        float progress=turnProgress();
+        float angle=(float)Math.PI*progress;
+        float fit=1-.46f*(float)Math.abs(Math.sin(angle));
+        g.pose().translate(x,y,0);
+        g.pose().scale(fit,fit,1);
+        g.pose().mulPose(com.mojang.math.Axis.ZP.rotation(angle));
+        g.pose().translate(-x,-y,0);
+    }
     private int push,dent,quiet;
+    private boolean physical() {
+        return viewingPrint() && !naming && !inside && !gap && !card.getBoolean("Ordinary") && quiet<=0;
+    }
+    private void touch(String op,double x,double y,double toX,double toY) {
+        var n=target();
+        x=printX(x); y=printY(y); toX=printX(toX); toY=printY(toY);
+        n.putString("Touch",op);
+        n.putFloat("U",(float)((x-width/2+117)/234));
+        n.putFloat("V",(float)((y-height/2+101)/132));
+        n.putFloat("EndU",(float)((toX-width/2+117)/234));
+        n.putFloat("EndV",(float)((toY-height/2+101)/132));
+        Viewer.send("paper",n);
+    }
+    private boolean brush() {
+        return minecraft.player!=null && minecraft.player.isHolding(com.abovethememe.registry.ModItems.AUTHOR_BRUSH.get());
+    }
     private boolean imprint,panning;
     private Button playback,splice;
     private final EditBox[] fields=new EditBox[2];
@@ -104,7 +140,33 @@ final class PhotoScreen extends Screen {
         }
         push=n.getInt("Push");
         dent=n.getInt("Dent");
+        if (inverted!=n.getBoolean("Inverted")) {
+            turnStart=turnProgress();
+            inverted=!inverted;
+            turnedAt=System.nanoTime();
+        }
+        creased=n.getBoolean("Creased");
         if (playback!=null) playback.setMessage(Component.literal(playing?"暂停":"播放"));
+    }
+    private void surface(GuiGraphics g,int x,int y,int mx,int my) {
+        if (creased) {
+            g.fill(x-1,y-101,x,y+31,0xb54c423c);
+            g.fill(x,y-101,x+1,y+31,0xc1f5ebcf);
+        }
+        if (touching && brushing) {
+            int endX=Math.max(x-117,Math.min(x+116,mx)),endY=Math.max(y-101,Math.min(y+30,my));
+            int count=(int)Math.hypot(endX-touchX,endY-touchY)+1;
+            for (int i=0;i<=count;i++) {
+                int u=(int)(touchX+(endX-touchX)*i/count),v=(int)(touchY+(endY-touchY)*i/count);
+                g.fill(u-1,v-1,u+1,v+1,0xe9181014);
+            }
+        }
+        if (age>65 && (Math.abs(mx-x)>=117 || my<y-101 || my>=y+31)) return;
+        String turn=card.contains("Frame") || card.contains("Mount")?"":inverted?"F 翻正   ":"F 倒转   ";
+        String hint=turn+(creased?"G 展平":"G 对折")+"   右键 敲击   拖动 "+(brush()?"落墨":"晃动");
+        int span=font.width(hint)/2+6;
+        g.fill(x-span,y+15,x+span,y+29,0xac151d21);
+        g.drawCenteredString(font,hint,x,y+18,0xfff0eadb);
     }
     private void border(GuiGraphics g,int x,int y,float partial) {
         if (card.contains("Waiting")) return;
@@ -366,6 +428,11 @@ final class PhotoScreen extends Screen {
             }
             return super.keyPressed(key,scan,modifiers);
         }
+        if (physical() && (key==org.lwjgl.glfw.GLFW.GLFW_KEY_G ||
+                key==org.lwjgl.glfw.GLFW.GLFW_KEY_F && !card.contains("Frame") && !card.contains("Mount"))) {
+            touch(key==org.lwjgl.glfw.GLFW.GLFW_KEY_F?"flip":"crease",width/2,height/2-35,0,0);
+            return true;
+        }
         if (!inside && viewingPrint() && !card.getBoolean("Ordinary") && minecraft.options.keyUp.matches(key,scan)) {
             enter(target());return true;
         }
@@ -432,13 +499,19 @@ final class PhotoScreen extends Screen {
     @Override public boolean mouseClicked(double a,double b,int i) {
         if (PhotoPass.busy()) return true;
         if (naming) return super.mouseClicked(a,b,i);
+        if (i==1 && physical() && Math.abs(a-width/2)<117 && b>=height/2-101 && b<height/2+31) {
+            touching=true;
+            brushing=brush();
+            touchX=a; touchY=b;
+            return true;
+        }
         if (i==0 && inside && !PhotoView.active() && b<height-(more?98:55)) {
             panning=true;
             return true;
         }
         if (i==0 && viewingPrint() && !gap && !inside && !card.getBoolean("Ordinary") &&
                 Math.abs(a-width/2)<117 && b>=height/2-101 && b<height/2+31) {
-            var actor=Viewer.portrait(a,b);
+            var actor=Viewer.portrait(printX(a),printY(b));
             if (actor!=null) {
                 var n=new CompoundTag();
                 for (String k:java.util.List.of("Id","Frame","Mount")) if (card.contains(k)) n.put(k,card.get(k));
@@ -470,6 +543,7 @@ final class PhotoScreen extends Screen {
         return handled;
     }
     @Override public boolean mouseDragged(double a,double b,int i,double dx,double dy) {
+        if (touching && i==1) return true;
         if (panning && i==0 && minecraft.player!=null) {
             double factor=600.0/Math.max(1,width);
             minecraft.player.turn(-dx*factor,-dy*factor);
@@ -478,6 +552,14 @@ final class PhotoScreen extends Screen {
         return scrub(a,b,i)||super.mouseDragged(a,b,i,dx,dy);
     }
     @Override public boolean mouseReleased(double a,double b,int i) {
+        if (i==1 && touching) {
+            touching=false;
+            if (physical()) {
+                boolean drag=Math.hypot(a-touchX,b-touchY)>5;
+                touch(!drag?"tap":brushing?"ink":"shake",touchX,touchY,a,b);
+            }
+            return true;
+        }
         if (i==0 && panning) { panning=false;return true; }
         return super.mouseReleased(a,b,i);
     }
@@ -538,7 +620,11 @@ final class PhotoScreen extends Screen {
                 g.fill(x-131,y-103,x+137,y+64,0x6d0a0b0f);
                 g.fill(x-134,y-106,x+134,y+60,0xffeee9db);
                 g.fill(x-128,y-101,x+128,y+31,0xff181a1c);
-                Viewer.cover(g,card,x-117,y-101,234,132);
+                g.pose().pushPose();
+                try {
+                    lift(g,x,y-35);
+                    Viewer.cover(g,card,x-117,y-101,234,132);
+                } finally { g.pose().popPose(); }
                 if (card.contains("Waiting")) {
                     g.fill(x-117,y-5,x+117,y+31,0xd11a1815);
                     g.drawWordWrap(font,Component.literal(card.getString("Waiting")),x-112,y,220,0xffffe0bd);
@@ -548,8 +634,9 @@ final class PhotoScreen extends Screen {
                 else Viewer.preview(g,card,x,y-35);
                 if (PhotoPass.zoom(g,x,y-35)) return;
                 border(g,x,y,partial);
+                if (physical()) surface(g,x,y,mx,my);
                 if (!inside && !gap && !card.getBoolean("Ordinary") && !card.contains("Waiting")
-                        && Math.abs(mx-x)<117 && my>=y-101 && my<y+31 && Viewer.portrait(mx,my)!=null) {
+                        && Math.abs(mx-x)<117 && my>=y-101 && my<y+31 && Viewer.portrait(printX(mx),printY(my))!=null) {
                     g.fill(x-49,y-99,x+49,y-84,0xdc142527);
                     g.drawCenteredString(font,"点击入片跟随",x,y-96,0xfffce0a7);
                 }

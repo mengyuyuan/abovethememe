@@ -18,6 +18,9 @@ public abstract class UseArmMixin {
             next.call(actor,gait,amount,age,yaw,pitch);
             if (age>0 && actor instanceof net.minecraft.world.entity.player.Player player)
                 com.abovethememe.photo.FingerLayer.arm(model,player,age-actor.tickCount);
+            if (actor instanceof net.minecraft.world.entity.player.Player holder &&
+                    holder.getMainHandItem().getItem() instanceof com.abovethememe.photo.PhotoPaper)
+                com.abovethememe.photo.PhotoPane.hold(model,holder,age-actor.tickCount);
             if (actor.getUseItem().getItem() instanceof com.abovethememe.photo.CameraItem)
                 com.abovethememe.photo.Shutter.aim(model,actor,age-actor.tickCount);
             return;

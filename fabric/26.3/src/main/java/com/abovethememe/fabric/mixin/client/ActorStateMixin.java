@@ -15,4 +15,11 @@ abstract class ActorStateMixin {
     private void oob$owner(Entity owner,EntityRenderState state,float partial,CallbackInfo ci) {
         state.setData(Actors.FRAME,new Actors.Frame(owner,partial));
     }
+
+    @Inject(method="extractRenderState",at=@At("RETURN"))
+    private void oob$paper(Entity owner,EntityRenderState state,float partial,CallbackInfo ci) {
+        if (state.nameTag!=null && state.nameTagAttachment!=null &&
+                com.abovethememe.photo.PhotoPane.coversTag(state.nameTagAttachment.add(state.x,state.y+.5,state.z)))
+            state.nameTag=null;
+    }
 }

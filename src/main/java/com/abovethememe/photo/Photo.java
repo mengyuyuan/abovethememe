@@ -16,6 +16,7 @@ final class Photo {
     int avatarBytes;
     final List<PhotoTake> takes=new ArrayList<>();
     final PhotoEdge edge=new PhotoEdge();
+    final PhotoSurface surface=new PhotoSurface();
     final PhotoProps props=new PhotoProps();
     final PhotoInk ink=new PhotoInk();
     final PhotoWeather weather=new PhotoWeather();

@@ -80,7 +80,7 @@ public final class PhotoClient {
         if (e.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY || e.getStage()==RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS)
             Viewer.brush(e.getPoseStack(),e.getCamera().getPosition(),e.getStage()==RenderLevelStageEvent.Stage.AFTER_SKY);
         if (e.getStage()==RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
-            Viewer.render(e.getPoseStack(),e.getCamera().getPosition());
+            Viewer.render(e.getPoseStack(),e.getCamera().getPosition(),e.getPartialTick().getGameTimeDeltaPartialTick(false));
             Shutter.world(e.getPoseStack(),e.getCamera().getPosition(),e.getPartialTick().getGameTimeDeltaPartialTick(false));
         }
         if (e.getStage()==RenderLevelStageEvent.Stage.AFTER_LEVEL) {
@@ -98,15 +98,23 @@ public final class PhotoClient {
     @SubscribeEvent public static void lostAction(InputEvent.InteractionKeyMappingTriggered e) {
         if (Viewer.lost() || PhotoView.active()) { e.setSwingHand(false); e.setCanceled(true); }
     }
+    @SubscribeEvent public static void dial(InputEvent.MouseScrollingEvent e) {
+        if (PhotoPane.wheel(e.getScrollDeltaY())) e.setCanceled(true);
+    }
     @SubscribeEvent public static void lostHand(RenderHandEvent e) {
         var mc=Minecraft.getInstance();
-        if (Viewer.lost() || PhotoView.active() || PhotoPass.busy() ||
+        if (PhotoPane.replaces(e.getItemStack()) || Viewer.lost() || PhotoView.active() || PhotoPass.busy() ||
                 mc.level!=null && mc.level.dimension()==Photos.STUDIO &&
                 (mc.screen instanceof PhotoScreen || PhotoCatalog.id(e.getItemStack())!=null)) e.setCanceled(true);
     }
 
     @SubscribeEvent public static void frame(RenderItemInFrameEvent e) {
         if (Viewer.frame(e.getItemFrameEntity(),e.getItemStack(),e.getPoseStack(),e.getMultiBufferSource(),e.getPackedLight())) e.setCanceled(true);
+    }
+    static net.minecraft.resources.ResourceLocation face(java.util.UUID who) {
+        var connection=Minecraft.getInstance().getConnection();
+        var info=connection==null?null:connection.getPlayerInfo(who);
+        return info==null?null:info.getSkin().texture();
     }
     static void skin(VertexConsumer v,PoseStack pose,float x,float y,float z,int rgb,int light) {
         int overlay=net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY;
