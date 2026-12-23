@@ -104,6 +104,23 @@ final class PhotoVaultTest {
         } finally { third.close(); }
     }
 
+    @Test void savePublishedDuringRecoveryWinsOverTheBackup() throws Exception {
+        var primary=file("nbt");
+        var spare=new PhotoVault(root()).spare(id);
+        Album.write(spare,legacy());
+        var newer=legacy();
+        newer.putString("Title","新底片");
+        var recovered=PhotoVault.read(primary,spare,path->{
+            var film=PhotoPort.read(path);
+            // Simulate the writer committing after the initial miss, before the restore publishes.
+            if (path.equals(spare)) Album.write(primary,newer);
+            return film;
+        });
+        assertEquals(newer,recovered);
+        assertEquals(newer,PhotoPort.read(primary));
+        assertEquals(legacy(),PhotoPort.read(spare));
+    }
+
     @Test void recycleBinPersistsPerPlayerAndNeverDeletesOrRollsBackAWorkingPhoto() throws Exception {
         UUID owner=UUID.randomUUID(),other=UUID.randomUUID();
         var album=new Album(root());
