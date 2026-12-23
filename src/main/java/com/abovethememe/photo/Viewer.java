@@ -172,6 +172,7 @@ public final class Viewer {
         ghosts.clear();
         animals.clear();
         walls.clear();
+        PhotoPane.clear();
         pendingPressure.clear();
         joins.clear();
         fingers.clear();
@@ -202,6 +203,7 @@ public final class Viewer {
                 if (!n.hasUUID("Id")) return;
                 UUID id=n.getUUID("Id");
                 PhotoCatalog.cards.put(id,n);
+                walls.remove(id);
                 if (mc.screen instanceof PhotoScreen screen) screen.edition(n);
                 if (mc.screen instanceof PhotoJournalScreen screen) screen.edition(n);
                 for (String size:new String[]{"Cover","Print"}) {
@@ -255,8 +257,10 @@ public final class Viewer {
             case "focusArea" -> PhotoWindow.update(n);
             case "roster" -> mc.setScreen(new PhotoRosterScreen(n));
             case "settings","show" -> {
+                boolean walk=op.equals("show") && PhotoPane.requested(n);
                 var screen=new PhotoScreen(n,op.equals("settings"));
                 mc.setScreen(screen);
+                if (walk && mc.screen==screen) PhotoPass.enter(n,screen.target());
             }
             case "outside" -> {
                 PhotoPass.depart();
@@ -268,6 +272,8 @@ public final class Viewer {
             case "wall" -> {
                 if (mc.player==null) return;
                 var prior=walls.get(n.getUUID("Id"));
+                PhotoPane.inherit(n,prior==null?null:prior.optics);
+                if (prior!=null && PhotoPane.listening(n)) PhotoPlayback.sound(prior.optics,n);
                 var players=prior==null?new HashMap<UUID,PhotoDouble>():prior.players;
                 var creatures=prior==null?new HashMap<UUID,LivingEntity>():prior.creatures;
                 var playhead=prior==null?new PhotoPlayhead():prior.timeline;
@@ -278,6 +284,7 @@ public final class Viewer {
                 walls.put(n.getUUID("Id"),new Wall(n,figures,transfers(n,players),mc.player.tickCount,players,creatures,playhead));
             }
             case "clock" -> {
+                PhotoRipple.hear(n,clock);
                 PhotoView.clock(n);
                 if (!n.contains("Rim") && clock.contains("Rim") && clock.hasUUID("Id") && clock.getUUID("Id").equals(n.getUUID("Id")))
                     n.put("Rim",clock.get("Rim"));
@@ -351,6 +358,7 @@ public final class Viewer {
         PhotoPass.tick();
         PhotoFade.audio();
         PhotoWindow.flush();
+        PhotoPane.tick();
         if (PhotoView.subject!=null && !PhotoView.active()) PhotoView.clear();
         PropDisplay.releaseOldLevel();
         PhotoSky.update(clock,timeline.frame,true);
@@ -392,6 +400,7 @@ public final class Viewer {
         while (ClientSetup.PHOTO_VIEW.consumeClick()) {
             if (mc.screen!=null) break;
             if (mc.level.dimension()==Photos.STUDIO) send("inside",new CompoundTag());
+            else if (PhotoPane.walkIn()) break;
             else if (wall!=null) send("inspect",wall);
             else if (PhotoCuts.camera(mc.player.getMainHandItem())) send("settings",new CompoundTag());
             else if (mc.player.isHolding(stack->PhotoCatalog.id(stack)!=null)) send("held",new CompoundTag());
@@ -537,22 +546,52 @@ public final class Viewer {
             tag.putInt("Frame",frame.getId());
             send("wall",tag);
         }
+        return print(id,card,pose,out,light,null);
+    }
+
+    static void forgetWalls() { walls.clear(); looked.clear(); }
+
+    static CompoundTag optics(UUID id) {
+        var wall=walls.get(id);
+        return wall==null?null:wall.optics;
+    }
+    static double wallTime(UUID id) {
+        var wall=walls.get(id);
+        return wall==null?0:wall.timeline.sample(System.nanoTime(),mc.isPaused());
+    }
+    static void echoes(UUID id,Vec3 eye,PoseStack stack,net.minecraft.client.renderer.MultiBufferSource out) {
+        var wall=walls.get(id);
+        if (wall==null) return;
+        double time=wallTime(id);
+        for (var actor:wall.actors) {
+            var point=AvatarPlayer.position(actor,time,false).subtract(eye);
+            if (point.lengthSqr()>96*96 || actor.getBoundingBox().inflate(.15).contains(eye)) continue;
+            stack.pushPose();
+            try {
+                stack.translate(point.x,point.y,point.z);
+                if (!FilmDisplay.actor(actor,stack,out,0xf000f0))
+                    mc.getEntityRenderDispatcher().getRenderer(actor).render(actor,actor.getYRot(),AvatarPlayer.partial(actor),stack,out,0xf000f0);
+            } finally { stack.popPose(); }
+        }
+    }
+
+    static boolean print(UUID id,CompoundTag card,PoseStack pose,net.minecraft.client.renderer.MultiBufferSource out,
+                         int light,PhotoPane.View view) {
+        var wall=walls.get(id);
         pose.pushPose();
         try {
             boolean gap=wall!=null && wall.optics.getBoolean("Gap");
-            var image=gap?blankPrint():texture(card,"Cover",128,72);
+            var full=view!=null && wall!=null && wall.optics.contains("Print");
+            var image=gap?blankPrint():full?texture(wall.optics,"Print",256,144):texture(card,"Cover",128,72);
             double time=wall==null?0:wall.timeline.sample(System.nanoTime(),mc.isPaused());
             int color=wall==null || gap?0xffffffff:PhotoSky.tint(wall.optics,time);
-            var v=out.getBuffer(net.minecraft.client.renderer.RenderType.entityCutoutNoCull(image));
-            PhotoClient.weather(v,pose,.45f,-.253125f,-.008f,0,1,color,light);
-            PhotoClient.weather(v,pose,-.45f,-.253125f,-.008f,1,1,color,light);
-            PhotoClient.weather(v,pose,-.45f,.253125f,-.008f,1,0,color,light);
-            PhotoClient.weather(v,pose,.45f,.253125f,-.008f,0,0,color,light);
+            PhotoPane.background(wall==null || gap?null:wall.optics,image,color,light,view,pose,out);
             if (wall==null || gap) return true;
             var n=wall.optics;
             Vec3 eye=new Vec3(n.getDouble("EyeX"),n.getDouble("EyeY"),n.getDouble("EyeZ"));
             float yaw=n.getFloat("Yaw");
             Vec3 aim=Vec3.directionFromRotation(n.getFloat("Pitch"),yaw),right=Vec3.directionFromRotation(0,yaw+90);
+            if (view!=null) eye=view.shift(eye,aim,right);
             var motes=PhotoPlayback.wall(n,aim,right,pose,out);
             for (var e:wall.actors) {
                 Vec3 delta=AvatarPlayer.position(e,time,false).subtract(eye);
@@ -615,6 +654,7 @@ public final class Viewer {
             com.abovethememe.client.gui.AnomalyHud.film(g);
         if (PhotoView.active()) { PhotoView.hud(g,w,h,key,timeline.frame); return; }
         Shutter.paper(g,w,h);
+        PhotoPane.hud(g,w,h);
         if (flashing()) g.fill(0,0,w,h,(flash*38<<24)|0xffffff);
         if (!lost() && mc.level.dimension()==Photos.STUDIO) {
             if (facingEdge()) {
@@ -767,8 +807,12 @@ public final class Viewer {
         Vec3 ahead=Vec3.directionFromRotation(clock.getFloat("Pitch"),yaw);
         Vec3 right=Vec3.directionFromRotation(0,yaw+90);
         Vec3 up=right.cross(ahead);
+        // Scissors must stay axis-aligned even while the emulsion turns. A rotated
+        // rectangle gives the 26.3 picture-in-picture renderer an empty clip.
         g.enableScissor(x-117,y-66,x+117,y+66);
+        g.pose().pushPose();
         try {
+            if (mc.screen instanceof PhotoScreen sheet) sheet.lift(g,x,y);
             var ids=new IdentityHashMap<LivingEntity,UUID>();
             ghosts.forEach((id,e)->ids.put(e,id));
             animals.forEach((id,e)->ids.put(e,id));
@@ -842,7 +886,10 @@ public final class Viewer {
             SparkDisplay.draw(clock,time,camera,g.pose(),g.bufferSource(),ahead,right,g,x,y);
             InkDisplay.project(clock,time,camera,ahead,right,g.pose(),g.bufferSource(),g,x,y);
             PhotoSky.preview(clock,time,g,x,y);
-        } finally { g.disableScissor(); }
+        } finally {
+            g.pose().popPose();
+            g.disableScissor();
+        }
     }
     static void inventory(GuiGraphics g,CreativeModeInventoryScreen screen) {
         for (var slot:screen.getMenu().slots) {
@@ -874,7 +921,9 @@ public final class Viewer {
         g.drawString(mc.font,PhotoScreen.stamp(-card.getInt("Before"))+"   /   "+PhotoScreen.stamp(card.getInt("End")),x+12,y+77,0xff443b30,false);
     }
     private static void edge(PoseStack pose,Vec3 eye) {
-        if (PhotoPass.window(pose,eye) && clock.getInt("Dent")==0 && clock.getInt("Push")==0) return;
+        boolean window=PhotoPass.window(pose,eye);
+        PhotoRipple.peek(clock,pose,eye);
+        if (window && clock.getInt("Dent")==0 && clock.getInt("Push")==0) return;
         if (!clock.contains("EdgeX") || clock.getBoolean("Lost")) return;
         var at=new Vec3(clock.getDouble("EdgeX"),clock.getDouble("EdgeY"),clock.getDouble("EdgeZ")).subtract(eye);
         if (at.lengthSqr()>1600) return;
@@ -935,8 +984,9 @@ public final class Viewer {
         }
     }
 
-    static void render(PoseStack stack,Vec3 eye) {
+    static void render(PoseStack stack,Vec3 eye,float partial) {
         PhotoCrossing.render(stack,eye);
+        PhotoPane.render(stack,eye,partial);
         if (mc.level==null || mc.level.dimension()!=Photos.STUDIO || lost()) return;
         var buffer=mc.renderBuffers().bufferSource();
         if (!PhotoView.active()) timeline.sample(System.nanoTime(),mc.isPaused());
@@ -957,6 +1007,7 @@ public final class Viewer {
             }
             buffer.endBatch();
         }
+        PhotoRipple.studio(clock,stack,eye,buffer,partial);
         edge(stack,eye);
     }
 

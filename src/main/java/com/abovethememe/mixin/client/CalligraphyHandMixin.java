@@ -28,6 +28,12 @@ public abstract class CalligraphyHandMixin {
             ci.cancel();
             return;
         }
+        if (entity instanceof Player holder && arm==holder.getMainArm() &&
+                stack.getItem() instanceof com.abovethememe.photo.PhotoPaper &&
+                com.abovethememe.photo.PhotoPane.presenting(holder)) {
+            ci.cancel();
+            return;
+        }
         if (entity instanceof Player player && stack.getItem() instanceof AuthorBrushItem
                 && AuthorCalligraphyRenderer.replacesHeldModel(player, arm)) ci.cancel();
     }

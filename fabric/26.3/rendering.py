@@ -23,6 +23,8 @@ def translate(name,s,calls):
         s=s.replace("g.setColor(1,1,1,1);","").replace("g.setColor(((tint>>16)&255)/255f,((tint>>8)&255)/255f,(tint&255)/255f,(tint>>>24)/255f);","")
         s=s.replace("g.blit(ID,0,0,TILE,TILE,(float)u,(float)v,TILE,TILE,SIDE,SIDE);",
                     "g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,ID,0,0,(float)u,(float)v,TILE,TILE,TILE,TILE,SIDE,SIDE,tint);")
+    if name == "PhotoScreen":
+        s=s.replace("com.mojang.math.Axis.ZP.rotation(angle)","angle")
     if name == "PaperTitle":
         s=s.replace("Axis.ZP.rotation(-sheet.roll())","-sheet.roll()")
         s=s.replace("texture.setFilter(true,false)",R+"Frames.linear(texture,false)")

@@ -93,13 +93,31 @@ final class PhotoEdge {
             tag.putDouble("EdgeZ",foot.z);
             tag.putFloat("EdgeYaw",f.data.getFloat("Yaw"));
             tag.putBoolean("Near",near(p));
-            tag.putBoolean("Open",held(m,f) || !p.getPersistentData().getBoolean("OobTaken"));
+            boolean looking=held(m,f);
+            tag.putBoolean("Open",looking || !p.getPersistentData().getBoolean("OobTaken"));
+            if (looking) {
+                ServerPlayer watcher=null;
+                long best=Long.MIN_VALUE;
+                for (var e:raised.entrySet()) {
+                    var other=m.server.getPlayerList().getPlayer(e.getKey());
+                    if (other==null || !other.isAlive() || other.isSpectator() || other.isInvisibleTo(p)) continue;
+                    if (watcher==null || e.getValue()>best) { watcher=other; best=e.getValue(); }
+                }
+                if (watcher!=null) {
+                    tag.putUUID("Peeking",watcher.getUUID());
+                    tag.putFloat("PeekPitch",watcher.getXRot());
+                }
+            }
             tag.putInt("Push",effort.getOrDefault(p.getUUID(),0));
         } else {
             int progress=0;
             for (int n:effort.values()) progress=Math.max(n,progress);
             tag.putInt("Push",progress);
         }
+        imprint(m,f,tag);
+    }
+    void imprint(Photos m,Photo f,CompoundTag tag) {
+        f.surface.write(m,f,tag);
         tag.putInt("Dent",(int)Math.max(0,12-(m.now()-dent)));
     }
 }

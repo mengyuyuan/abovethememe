@@ -45,7 +45,7 @@ final class PhotoPlayback {
     static boolean previewing;
     static void sound(CompoundTag last,CompoundTag clock) {
         if (mc.level==null || mc.player==null || mc.isPaused() || !clock.contains(PhotoCues.KEY)
-                || !clock.getBoolean("Inside") && !Viewer.viewingPrint(mc.screen)) return;
+                || !clock.getBoolean("Inside") && !Viewer.viewingPrint(mc.screen) && !PhotoPane.listening(clock)) return;
         var rows=clock.getList(PhotoCues.KEY,10);
         for (int i=rows.size()-1;i>=0;i--) {
             var r=rows.getCompound(i);

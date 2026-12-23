@@ -495,7 +495,7 @@ public final class Photos {
         data.remove("OobPhotoReset");
         data.remove("OobLostAt");
         data.remove(RETURN); data.remove(IN); data.remove(LOST); data.remove("OobTaken");
-        if (f!=null) { f.safe.remove(p.getUUID()); f.edge.clear(p); }
+        if (f!=null) { f.safe.remove(p.getUUID()); f.edge.clear(p); f.surface.clear(p.getUUID()); }
         viewing.remove(p.getUUID());
         viewers.remove(p.getUUID());
     }
@@ -792,6 +792,7 @@ public final class Photos {
                 }
                 if (f.loaded.contains(f.key(f.center))) f.edge.place(f,studio());
                 if (f.edge.step(this,f,p)) continue;
+                f.surface.step(this,f,p);
                 if (tick%2==0 && wasLost==data.getBoolean(LOST)) sync(p,f);
             }
             if (tick%2==0 && p.level()!=studio() && tick<=viewers.getOrDefault(p.getUUID(),-1L)) {

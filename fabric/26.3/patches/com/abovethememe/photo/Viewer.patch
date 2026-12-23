@@ -99,4 +99,4 @@
 +            InkDisplay.project(clock,time,camera,ahead,right,platePose,preview,g,x,y);
 +            preview.finish(g,x-117,y-66,234,132);
              PhotoSky.preview(clock,time,g,x,y);
-         } finally { g.disableScissor(); }
+         } finally {

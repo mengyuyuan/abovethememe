@@ -501,6 +501,10 @@ com/abovethememe/photo/Photos.java
 com/abovethememe/photo/PhotoActions.java
 com/abovethememe/photo/Finger.java
 com/abovethememe/photo/PhotoScreen.java
+com/abovethememe/photo/PhotoDepth.java
+com/abovethememe/photo/PhotoSurface.java
+com/abovethememe/photo/PhotoPane.java
+com/abovethememe/photo/PhotoRipple.java
 com/abovethememe/photo/Viewer.java
 com/abovethememe/photo/PhotoPaper.java
 com/abovethememe/photo/PhotoCatalog.java

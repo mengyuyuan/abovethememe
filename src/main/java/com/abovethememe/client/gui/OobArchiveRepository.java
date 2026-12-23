@@ -589,7 +589,9 @@ public final class OobArchiveRepository {
                 ArchiveBlock.heading("快门留下了谁"),
                 ArchiveBlock.bullet("手持相机按 H 打开机背，选模式和快门前后的分钟数。按住右键取景，松开拍照。"),
                 ArchiveBlock.bullet("选「记录」，入镜者留在外面活动。选「封印」，入镜者会被收进相片。第一次观察动物，建议先选记录。"),
-                ArchiveBlock.bullet("举起相片打开预览，向前走入画面。片内按 H 调出时间轴，点「初见」追到拍摄对象最早留下的身影。按 G 结束跟随。")));
+                ArchiveBlock.bullet("主手拿相片，按住 Alt 举起。滚轮拨时，K 播放或暂停，H 走进相片。回到拍摄地，再举起来比对旧景。"),
+                ArchiveBlock.bullet("对空右键细看。右键敲画面，拖动晃动相纸，副手持作者之笔时拖动能落墨。F 翻转，G 对折。留意里面的朋友。"),
+                ArchiveBlock.bullet("片内按 H 调出时间轴，点「初见」追到拍摄对象最早留下的身影。按 G 结束跟随。")));
         map.put(TruthLayer.DECONSTRUCTION, List.of(
                 ArchiveBlock.heading("回到快门"),
                 ArchiveBlock.bullet("片中有人走进灰景找不到回路时，把同一张照片拨回「快门」。片内外都可以操作。"),

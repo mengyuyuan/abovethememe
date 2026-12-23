@@ -310,7 +310,7 @@ class MultiplayerNetworkStressTest {
                 "PistonDisplay","PropDisplay","BladeDisplay","SparkDisplay","SparkRecorder",
                 "PhotoBookmarks","PhotoJournalScreen","PhotoView","PhotoFinder","PhotoRain","PhotoSky",
                 "PhotoRenderColumns","PhotoWindow","PhotoFade","PhotoPlayback","PhotoPlate","PhotoPass",
-                "PhotoCrossing","SkinExposure","ArchivePrints","ThreadGlass");
+                "PhotoCrossing","PhotoPane","PhotoRipple","SkinExposure","ArchivePrints","ThreadGlass");
         try (Stream<Path> walk = Files.walk(classesRoot)) {
             List<Path> classFiles = walk.filter(p -> p.toString().endsWith(".class")).toList();
             assertFalse(classFiles.isEmpty(), "Expected compiled .class files under " + classesRoot);

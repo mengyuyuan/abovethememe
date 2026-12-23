@@ -9,7 +9,7 @@
 +import net.minecraft.client.renderer.SubmitNodeCollector;
  import com.abovethememe.client.vfx.AuthorCalligraphyRenderer;
  import com.abovethememe.item.AuthorBrushItem;
-@@ -19,16 +23,16 @@
+@@ -19,22 +23,22 @@
  @Mixin(ItemInHandLayer.class)
  public abstract class CalligraphyHandMixin {
 -    @Inject(method = "renderArmWithItem", at = @At("HEAD"), cancellable = true)
@@ -29,6 +29,12 @@
 +            try (var scope=MultiBufferSource.enter(out)) {
 +                if (com.abovethememe.photo.Shutter.lens(model,entity,stack,arm,pose,scope.source(),light)) ci.cancel();
 +            }
+         }
+         if (entity instanceof Player holder && arm==holder.getMainArm() &&
+                 stack.getItem() instanceof com.abovethememe.photo.PhotoPaper &&
+                 com.abovethememe.photo.PhotoPane.presenting(holder)) {
+             ci.cancel();
+             return;
          }
          if (entity instanceof Player player && stack.getItem() instanceof AuthorBrushItem
 -                && AuthorCalligraphyRenderer.replacesHeldModel(player, arm)) ci.cancel();

@@ -11,6 +11,17 @@ public final class PhotoActions {
     private static final net.minecraft.server.level.TicketType<UUID> APPROACH=
             net.minecraft.server.level.TicketType.create("abovethememe:photo_approach",java.util.Comparator.<UUID>naturalOrder(),30);
     private record Timer(long due,PhotoLens lens,net.minecraft.world.entity.item.ItemEntity stand,byte[] pixels) {}
+    private static final Map<ServerPlayer,Map<UUID,Integer>> panes=new WeakHashMap<>();
+    private static ServerPlayer holder(ServerPlayer viewer,CompoundTag request,UUID id) {
+        if (!(viewer.level().getEntity(request.getInt("Holder")) instanceof ServerPlayer player)
+                || !player.isAlive() || !id.equals(PhotoCatalog.id(player.getMainHandItem()))
+                || player!=viewer && (player.isSpectator() || player.isInvisibleTo(viewer)
+                || player.distanceToSqr(viewer)>196 || !viewer.hasLineOfSight(player))) return null;
+        var seen=panes.computeIfAbsent(viewer,k->new HashMap<>());
+        seen.values().removeIf(t->viewer.tickCount-t>=2);
+        if (seen.size()>=8 || seen.putIfAbsent(id,viewer.tickCount)!=null) return null;
+        return player;
+    }
     private static final Map<ServerPlayer,Timer> delayed=new WeakHashMap<>();
     private record Exposure(net.minecraft.server.level.ServerLevel world,ItemStack camera,boolean timed,UUID append,long expiry,byte[] pixels,PhotoLens lens,UUID request,BitSet parts) {}
     private static final Map<ServerPlayer,Exposure> pending=new WeakHashMap<>();
@@ -106,6 +117,7 @@ public final class PhotoActions {
     }
     static void disconnect(ServerPlayer p) {
         crossing.remove(p);
+        panes.remove(p);
         FilmLink.forget(p);
         AvatarLink.forget(p);
         if (Photos.current!=null) Photos.current.motion.disconnect(p.getUUID());
@@ -114,6 +126,7 @@ public final class PhotoActions {
         pending.remove(p);
     }
     static void clear() {
+        panes.clear();
         for (var timer:delayed.values()) timer.stand.getPersistentData().remove("OobShutterStand");
         crossing.clear();
         delayed.clear();
@@ -276,12 +289,14 @@ public final class PhotoActions {
         if (!n.hasUUID("Id")) return;
         UUID id=n.getUUID("Id");
         var frame=inside==null?frame(p,n,id):null;
-        if (frame!=null && (op.equals("wall") || op.equals("inspect"))) {
+        var holder=inside==null && op.equals("pane")?holder(p,n,id):null;
+        if (op.equals("pane") && holder==null) return;
+        if (holder!=null || frame!=null && (op.equals("wall") || op.equals("inspect"))) {
             Photo hanging=m.album.get(id);
             if (hanging==null || m.studio()==null) return;
             hanging.lastUse=m.now();
-            m.exits.mark(hanging.id,p.serverLevel(),frame.position());
-            if (op.equals("wall")) {
+            if (holder==null) m.exits.mark(hanging.id,p.serverLevel(),frame.position());
+            if (holder!=null || op.equals("wall")) {
                 var packet=new CompoundTag();
                 packet.putUUID("Id",id);
                 packet.putInt("Time",hanging.time);
@@ -290,6 +305,16 @@ public final class PhotoActions {
                 PhotoPlayhead.write(hanging,packet);
                 var lens=PhotoLens.from(hanging);
                 lens.save(packet);
+                if (holder!=null) {
+                    if (holder==p) {
+                        boolean raised=n.getBoolean("Raised");
+                        hanging.edge.raise(p,raised,m.now());
+                        hanging.surface.held(p,raised,m.now());
+                    }
+                    packet.putBoolean("Hand",true);
+                    PhotoDepth.send(m,hanging,p,n,packet);
+                }
+                hanging.edge.imprint(m,hanging,packet);
                 if (PhotoReel.gap(hanging,hanging.time)) packet.putBoolean("Gap",true);
                 else if (hanging.data.getBoolean("FirstVisit")) {
                     int glass=!hanging.data.getBoolean("Wiped")?-1:hanging.wipeAt<0?42:(int)Math.min(42,m.now()-hanging.wipeAt);
@@ -297,7 +322,8 @@ public final class PhotoActions {
                     if (glass>=0) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
                 } else if (!hanging.flat()) packet.put("Poses",PhotoPortrait.display(hanging,m.studio()));
                 boolean active=packet.contains("Poses") && hanging.suppressed<=m.now();
-                if (active) Photos.visuals(hanging,lens.eye(),packet,PhotoBlade.visible(hanging,p),true);
+                if (active) Photos.visuals(hanging,lens.eye(),packet,PhotoBlade.visible(hanging,p),
+                        holder!=p || !n.getBoolean("Raised"));
                 FilmLink.show(p,hanging,packet,active?lens.eye():null);
                 send(p,"wall",packet);
             } else {
@@ -313,7 +339,10 @@ public final class PhotoActions {
         if (!mounted && inside==null && frame==null && !id.equals(PhotoCatalog.id(hand)) && !id.equals(PhotoCatalog.id(p.getOffhandItem()))) return;
         Photo f=inside!=null?inside:m.album.get(id);
         if (f==null || !id.equals(f.id)) return;
-        if (!mounted && inside==null && frame==null && (op.equals("view") || op.equals("lower"))) f.edge.raise(p,op.equals("view"),m.now());
+        if (!mounted && inside==null && frame==null && (op.equals("view") || op.equals("lower"))) {
+            f.edge.raise(p,op.equals("view"),m.now());
+            f.surface.held(p,op.equals("view"),m.now());
+        }
         if (switch(op) {
             case "enter","seek","play","back","forward","view","speed","prevCue","nextCue","prevTick","nextTick","loop","unloop","journal" -> true;
             default -> false;
@@ -349,6 +378,17 @@ public final class PhotoActions {
         if (op.equals("fold") || op.equals("lower")) announce(p,f,false);
         if (f.flat() || f.suppressed>m.now()) return;
         switch (op) {
+            case "paper" -> {
+                if (inside==null && !PhotoReel.gap(f,f.time)) f.surface.action(m,f,p,n,frame==null && !mounted);
+            }
+            case "dial" -> {
+                int delta=Math.max(-1200,Math.min(1200,n.getInt("Delta")));
+                if (delta==0 || inside!=null) return;
+                f.lastUse=m.now();
+                f.playing=false;
+                f.seekSerial++;
+                m.seek(f,f.time+delta);
+            }
             case "approach" -> {
                 if (inside==null && m.studio()!=null) {
                     announce(p,f,null);

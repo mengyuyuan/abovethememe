@@ -63,7 +63,7 @@ public final class PhotoSky {
         cells=new int[0];
         PhotoRain.clear();
     }
-    private static PhotoWeather.Sky sample(CompoundTag packet,double frame) {
+    static PhotoWeather.Sky sample(CompoundTag packet,double frame) {
         if (packet.getBoolean("Lost") || packet.getBoolean("Gap")) return null;
         var keys=packet.getLongArray(PhotoWeather.KEY);
         var sky=PhotoWeather.sample(keys,frame);
