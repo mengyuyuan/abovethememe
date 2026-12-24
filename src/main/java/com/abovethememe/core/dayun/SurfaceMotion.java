@@ -151,7 +151,10 @@ public final class SurfaceMotion {
         Direction face=cap.getAttachedFace();
         boolean wall=face.getAxis().isHorizontal();
         Point p=SurfaceGeometry.of(actor.level(),null).snap(cap.getAttachedBlockPos(),face,actor.position().add(0,wall?pivot(actor):0,0));
-        return FoldMap.Pose.at(p,wall?FoldMap.vertical(face):Vec3.directionFromRotation(0,actor.getYRot()));
+        // Aiming a held item writes the vanilla yaw every frame. Until the first
+        // step stores a fold, use the heading captured at landing on both sides.
+        float yaw=actor instanceof Player?cap.getFacingPlaneYaw():actor.getYRot();
+        return FoldMap.Pose.at(p,wall?FoldMap.vertical(face):Vec3.directionFromRotation(0,yaw));
     }
 
     static boolean road(ServerLevel level, BlockPos block, Direction face, Direction out, BlockPos destination, Direction end) {
@@ -339,6 +342,12 @@ public final class SurfaceMotion {
         if (player==null || player.isPassenger() || !player.isAlive() || player.isSpectator()) return false;
         var cap=Flat2dCapabilityProvider.existing(player);
         return cap!=null && cap.is2d() && (cap.getSurfaceMode()==SURFACE_CLING || cap.ridingSurface());
+    }
+
+    /** The first gravity tick after an unfold can precede vanilla's ground
+     * flag. Avoid a sideways flutter while the feet are already landing. */
+    public static boolean canFlutter(LivingEntity actor) {
+        return !actor.level().getBlockCollisions(actor,actor.getBoundingBox().move(0,-.08,0)).iterator().hasNext();
     }
 
     /** The normal travel code must not add a second WASD step or a jump after the surface input. */

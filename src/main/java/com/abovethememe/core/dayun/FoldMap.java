@@ -64,6 +64,9 @@ public final class FoldMap {
         public boolean contains(double a,double b) {
             return Math.abs(a-x)<=halfX+1e-7 && Math.abs(b-y)<=halfY+1e-7;
         }
+        public Tile shift(double dx,double dy) {
+            return new Tile(block,face,u,v,x+dx,y+dy,halfX,halfY,center);
+        }
         private Tile cross(int dx,int dy,Connections links) {
             Vec3 step=dx!=0?u.scale(dx):v.scale(dy);
             Edge edge=new Edge(block,face,Direction.getNearest(step.x,step.y,step.z));
@@ -73,9 +76,8 @@ public final class FoldMap {
         }
     }
 
-    /** Unfold just the ring that a body can actually span. The rest of the
-     * picture is still a depth projection. A cube corner can reach the same
-     * physical face by two different folds; show that face just once. */
+    /** One ring for local body contact. SurfaceGeometry.unfold builds the
+     * full view, including faces reached through several consecutive bends. */
     public static java.util.Map<BlockPos,Tile> neighbours(BlockPos block,Direction face,Connections links) {
         var root=new Point(block,face,Vec3.ZERO);
         var folds=new java.util.LinkedHashMap<BlockPos,Tile>();

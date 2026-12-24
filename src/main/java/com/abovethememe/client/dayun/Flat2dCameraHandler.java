@@ -49,7 +49,7 @@ public class Flat2dCameraHandler {
 
     private static boolean prevShiftDown = false;
     private static boolean prevJumpDown = false;
-    private static boolean sentWrap, sentMotion;
+    private static boolean sentWrap, sentMotion, wrapHeldAtExit;
     private static boolean clientManagedNoGrav = false;
     private static PaperWater.Landing landing;
     private static int paperAirplaneGraceTicks = 0;
@@ -72,6 +72,7 @@ public class Flat2dCameraHandler {
 
     private static void resetClientTracking() {
         Flat2dView.reset();
+        wrapHeldAtExit=false;
         sentWrap=sentMotion=false;
         landing = null;
         prevShiftDown = false;
@@ -221,6 +222,7 @@ public class Flat2dCameraHandler {
         }
         if (cap.ridingSurface() && !freeToggle) return;
         if (freeToggle && cap.getSurfaceMode()!=SurfaceMode.WALL_SPLAT && !mc.player.isPassenger()) {
+            wrapHeldAtExit=!cap.isFreeRoam() && com.abovethememe.client.ClientSetup.WRAP_BLOCK.isDown();
             ModNetwork.CHANNEL.sendToServer(new Flat2dInputPacket(Flat2dInputPacket.Action.TOGGLE_FREE_ROAM,
                     cap.getAttachedFace().get3DDataValue(),cap.getAttachedBlockPos(),0,0,0,0,0,mc.player.getYRot()));
             Flat2dView.release();
@@ -271,6 +273,10 @@ public class Flat2dCameraHandler {
         }
 
         boolean wrap=com.abovethememe.client.ClientSetup.WRAP_BLOCK.isDown();
+        // F8 wins over an Alt grip that is still down. A new press can
+        // immediately start another wrap at the destination.
+        if (!wrap) wrapHeldAtExit=false;
+        if (cap.isFreeRoam() && wrapHeldAtExit) wrap=false;
         if ((shiftEdge && !cap.isFreeRoam()) || (wrap && cap.getSurfaceMode()==SurfaceMode.STANDING_PAPER)) {
             BlockPos gapPos = wrap ? null : findSqueezableGap(mc);
             if (gapPos != null) {
@@ -375,7 +381,8 @@ public class Flat2dCameraHandler {
                             mc.player.blockPosition(),
                             (float) hFwd.x, 0.0f, (float) hFwd.z,
                             0, 1, mc.player.getYRot()));
-                } else if (!mc.player.getAbilities().flying && v.y < -0.075) {
+                } else if (!mc.player.getAbilities().flying && v.y < -0.075
+                        && com.abovethememe.core.dayun.SurfaceMotion.canFlutter(mc.player)) {
                     double swayX = Math.sin((mc.player.tickCount + mc.player.getId()) * 0.25) * 0.022;
                     double swayZ = Math.cos((mc.player.tickCount + mc.player.getId()) * 0.25) * 0.022;
                     mc.player.setDeltaMovement(v.x * 0.92 + swayX, -0.075, v.z * 0.92 + swayZ);

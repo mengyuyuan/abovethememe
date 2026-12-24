@@ -53,7 +53,7 @@ public final class Flat2dView {
         Direction face=cap.getAttachedFace();
         if (cap.getFold()!=null) return cap.getFold().head(face);
         return face.getAxis().isHorizontal()?SurfaceGrid.normal(Direction.UP)
-                :Vec3.directionFromRotation(0,heading).scale(face==Direction.DOWN?-1:1);
+                :Vec3.directionFromRotation(0,cap.getFacingPlaneYaw());
     }
 
     /** A held key follows the unfolded path. Re-pressing a key uses the new screen axes. */
@@ -224,16 +224,20 @@ public final class Flat2dView {
             // Project just the occupied layer, with a small oblique angle on a single cube.
             // A moving third-person camera would flash the full 3D world at
             // every crease. Keep looking straight at the unfolding surface.
-            float a=around?180:projected?heading:yaw;
-            float b=around?0:projected?face.getStepY()*90f:pitch;
-            double d=around?2.19:cap.inSection()?6.45:projected?5.2:4.3;
+            // Rotate the unfolded mesh into a fixed screen, not the world
+            // camera into each successive wall. Keep its proxy in the same
+            // air cell when the player walks around the inside of a corner.
+            float a=around || projected?180:yaw;
+            float b=around || projected?0:pitch;
+            double d=around?2.19:cap.inSection()?6.45:projected?SurfaceWindow.DISTANCE:4.3;
             Vec3 back=Vec3.directionFromRotation(b,a).scale(-1);
             window=new SurfaceWindow(focus,back,a,b,d,frame==null?cap.getAttachedBlockPos():frame.point().block(),
                     face,around,cap.inSection(),frame);
             showing=true;
             // Keep the real near plane away from block boundaries. SurfaceWindow
             // renders relative to focus, so moving this proxy never moves the slice.
-            return new Shot(around?focus:Vec3.atCenterOf(net.minecraft.core.BlockPos.containing(focus.add(back.scale(d)))),a,b);
+            Vec3 proxy=projected?focus.add(SurfaceGrid.normal(face).scale(.02)):focus.add(back.scale(d));
+            return new Shot(around?focus:Vec3.atCenterOf(net.minecraft.core.BlockPos.containing(proxy)),a,b);
         }
         Vec3 back = Vec3.directionFromRotation(pitch, yaw).scale(-1);
         double distance = clearDistance(player, focus, back, riding ? 4.25 : 4.9);

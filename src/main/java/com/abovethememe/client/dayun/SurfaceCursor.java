@@ -133,34 +133,35 @@ public final class SurfaceCursor {
             faceCursor(p,current.scale(y).add(current.cross(SurfaceGrid.normal(cap.getAttachedFace())).scale(x)));
         }
         var mode=hand.is(Items.BUCKET) ? ClipContext.Fluid.SOURCE_ONLY : ClipContext.Fluid.NONE;
-        BlockHitResult block=p.level().clip(new ClipContext(start,end,ClipContext.Block.OUTLINE,mode,p));
-        if (block.getType()==HitResult.Type.MISS && !side && eye.distanceTo(cursor)<=reach) {
-            block=p.level().clip(new ClipContext(cursor.add(n.scale(.08)),cursor.subtract(n.scale(.99)),
-                    ClipContext.Block.OUTLINE,mode,p));
-        }
-        // Adjacent rolled faces are still the original block and side. The
-        // cursor highlight stays on the unfolded square the player selected.
+        BlockHitResult block;
         BlockPos chart=null;
-        var window=Flat2dView.window();
-        if (!side && window!=null && window.face()==face && window.support().equals(frame.point().block())
-                && !hand.is(Items.BUCKET) && !hand.is(Items.WATER_BUCKET) && !hand.is(Items.LAVA_BUCKET)) {
+        if (side) {
+            block=p.level().clip(new ClipContext(start,end,ClipContext.Block.OUTLINE,mode,p));
+        } else {
+            // Resolve the displayed patch first. A straight 3D ray would
+            // select an unrelated wall when the surface turns a corner.
             var cell=BlockPos.containing(cursor.subtract(n.scale(.01)));
             var top=FoldMap.vertical(face);
             Vec3 offset=cursor.subtract(at);
             double a=offset.dot(top.cross(n)), b=offset.dot(top);
-            for (var piece:SurfaceWindow.detail(p.level(),frame.point())) {
-                if (piece.contains(a,b)) { detail=piece; break; }
-            }
-            var tile=window.turnAt(cell);
-            if (detail!=null) {
-                block=new BlockHitResult(detail.world(a,b,0),detail.face(),detail.block(),false);
+            detail=SurfaceWindow.tileAt(mc,frame.point(),a,b);
+            if (detail==null) {
+                block=BlockHitResult.miss(end,face,cell);
+            } else {
+                var surface=detail.world(a,b,0);
+                block=new BlockHitResult(surface,detail.face(),detail.block(),false);
                 chart=cell;
-            } else if (tile!=null) {
-                Vec3 d=cursor.subtract(Vec3.atCenterOf(window.support()));
-                Vec3 up=FoldMap.vertical(face);
-                Vec3 point=tile.world(d.dot(up.cross(n)),d.dot(up),0);
-                block=new BlockHitResult(point,tile.face(),tile.block(),false);
-                chart=cell;
+                var front=detail.block().relative(detail.face());
+                var state=p.level().getBlockState(front);
+                if (!state.isAir() && state.getCollisionShape(p.level(),front).isEmpty()) {
+                    // A lever or source liquid may occupy the air cell immediately
+                    // outside the chosen patch. Never trace beyond that cell.
+                    var axis=SurfaceGrid.normal(detail.face());
+                    var air=surface.add(axis.scale(Vec3.atCenterOf(front).subtract(surface).dot(axis)+.499));
+                    var mounted=p.level().clip(new ClipContext(air,surface.subtract(axis.scale(.001)),
+                            ClipContext.Block.OUTLINE,mode,p));
+                    if (mounted.getType()!=HitResult.Type.MISS && mounted.getBlockPos().equals(front)) block=mounted;
+                }
             }
         }
         boolean hit=block.getType()!=HitResult.Type.MISS && block.getLocation().distanceTo(eye)<=reach+.001;

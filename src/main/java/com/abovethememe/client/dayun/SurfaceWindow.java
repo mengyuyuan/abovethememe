@@ -6,6 +6,7 @@ import com.abovethememe.core.dayun.SurfaceSpace;
 import com.abovethememe.core.dayun.SurfaceFlow;
 import com.abovethememe.core.dayun.SurfaceMotion;
 import com.abovethememe.core.dayun.SurfaceGrid;
+import com.abovethememe.core.dayun.SurfaceGeometry;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
@@ -27,7 +28,8 @@ import net.minecraft.world.phys.Vec3;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.util.RandomSource;
 import org.joml.Quaternionf;
 
 /** A camera-local cutaway, built from the live level. Render into a small depth
@@ -167,32 +169,22 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
                 || state.getBlock() instanceof net.minecraft.world.level.block.ButtonBlock;
     }
 
-    // Cast along this face normal for the visible terrain. A distant hill
-    // changes the picture but never decides which block the walker steps on.
-    private BlockPos exposed(Minecraft mc,BlockPos cell) {
-        if (!mc.level.isLoaded(cell)) return null;
-        Direction search=mc.level.getBlockState(cell).isAir()?face.getOpposite():face;
-        BlockPos best=null;
-        for (int k=0;k<=16;k++,cell=cell.relative(search)) {
-            if (!mc.level.isLoaded(cell)) break;
-            var state=mc.level.getBlockState(cell);
-            if (state.isAir() || state.getRenderShape()==RenderShape.INVISIBLE || best!=null && handle(state)) {
-                if (best!=null) return best;
-            } else {
-                best=cell;
-                if (search!=face) return cell;
-            }
+    private record Layer(TextureAtlasSprite sprite,int color) {}
+    static final double DISTANCE=8.2;
+    private record Cell(FoldMap.Tile tile,List<Layer> layers,SurfaceFlow flow,int creases) {}
+    private record Frame(WeakReference<Object> world,long tick,int radius,List<FoldMap.Tile> sheet,List<Cell> cells) {
+        boolean carries(SurfaceGrid.Point point) {
+            if (sheet.isEmpty()) return false;
+            var root=sheet.get(0);
+            if (root.face()!=point.face() || !root.block().equals(point.block())) return false;
+            var d=point.world().subtract(root.center());
+            return Math.abs(d.dot(SurfaceGrid.normal(point.face())))<1e-5
+                    && root.contains(d.dot(root.u()),d.dot(root.v()));
         }
-        return best;
     }
-
-    private record Cell(BlockPos block,int light,SurfaceFlow flow,FoldMap.Tile fold,Quaternionf rotation) {}
-    private record Frame(WeakReference<Object> world,BlockPos support,Direction face,long tick,List<Cell> tiles,
-                         Map<BlockPos,FoldMap.Tile> folds) {}
     private static Frame cached;
 
-    /** Only the camera/player move between simulation ticks. Do not cast a
-     * fresh column for every pixel grid cell on each frame of a fast client. */
+    /** Columns are the local horizontal, vertical and normal axes. */
     private static Quaternionf axes(Vec3 u,Vec3 v,Vec3 n) {
         return new Quaternionf().setFromNormalized(new org.joml.Matrix3f(
                 (float)u.x,(float)u.y,(float)u.z,
@@ -200,104 +192,142 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
                 (float)n.x,(float)n.y,(float)n.z));
     }
 
-    FoldMap.Tile turnAt(BlockPos base) {
-        var frame=cached;
-        return frame==null || frame.world.get()!=Minecraft.getInstance().level ||
-                !support.equals(frame.support) || face!=frame.face?null:frame.folds.get(base);
+    private static int shade(int tint,Direction face) {
+        int value=switch (face) {
+            case UP -> 255;
+            case DOWN -> 165;
+            case NORTH,SOUTH -> 224;
+            default -> 205;
+        };
+        return ((tint>>16&255)*value/255<<16)|((tint>>8&255)*value/255<<8)|(tint&255)*value/255;
     }
 
-    private List<Cell> terrain(Minecraft mc,Vec3 u,Vec3 v) {
-        long tick=mc.level.getGameTime();
-        if (cached!=null && cached.world.get()==mc.level && cached.tick==tick &&
-                support.equals(cached.support) && face==cached.face) return cached.tiles;
-        var cells=new ArrayList<Cell>(361);
-        Vec3 bottom=new Vec3(0,-.499,0);
-        SurfaceGrid.Connections links=edge->FoldBridgeRenderer.cut(edge)?null:
-                SurfaceMotion.adjacent(mc.level,edge,false);
-        var folds=FoldMap.neighbours(support,face,links);
-        for (int i=-9;i<=9;i++) for (int j=-9;j<=9;j++) {
-            var base=support.offset((int)(u.x*i+v.x*j),(int)(u.y*i+v.y*j),(int)(u.z*i+v.z*j));
-            var fold=folds.get(base);
-            var block=fold==null?exposed(mc,base):fold.block();
-            if (block==null) continue;
-            var side=fold==null?face:fold.face();
-            int light=fold==null?Math.max(5,15-block.distManhattan(base)*2):13;
-            var foot=side.getAxis().isHorizontal()?bottom:Vec3.ZERO;
-            var flow=SurfaceFlow.sample(mc.level,new SurfaceGrid.Point(block,side,foot),links);
-            Quaternionf turn=fold==null?null:axes(u,v,SurfaceGrid.normal(face))
-                    .mul(axes(fold.u(),fold.v(),SurfaceGrid.normal(side)).conjugate());
-            cells.add(new Cell(block,(light<<20)|(light<<4),flow,fold,turn));
+    // Only the matching side of the block model contributes. A grass block's
+    // particle is dirt even when the real, biome-tinted top is in plain sight.
+    private static List<Layer> layers(Minecraft mc,FoldMap.Tile tile,RandomSource random) {
+        var pos=tile.block();
+        var state=mc.level.getBlockState(pos);
+        if (state.isAir() || state.getRenderShape()==RenderShape.INVISIBLE) return List.of();
+        random.setSeed(pos.asLong());
+        var model=mc.getBlockRenderer().getBlockModel(state);
+        var side=tile.face();
+        var paint=new ArrayList<Layer>(2);
+        for (int pass=0;pass<2;pass++) {
+            var quads=model.getQuads(state,pass==0?side:null,random);
+            for (var quad:quads) {
+                if (quad.getDirection()!=side) continue;
+                int tint=quad.isTinted()?mc.getBlockColors().getColor(state,mc.level,pos,quad.getTintIndex()):-1;
+                var layer=new Layer(quad.getSprite(),shade(tint,side));
+                if (!paint.contains(layer)) paint.add(layer);
+            }
         }
-        cached=new Frame(new WeakReference<>(mc.level),support,face,tick,cells,folds);
-        return cells;
+        if (paint.isEmpty()) paint.add(new Layer(model.getParticleIcon(),shade(-1,side)));
+        return paint;
     }
 
-    private void film(Minecraft mc,PoseStack stack,MultiBufferSource out,Cell cell,Vec3 c,Vec3 u,Vec3 v,Vec3 n) {
+    private static Frame terrain(Minecraft mc,SurfaceGrid.Point point) {
+        var level=mc.level;
+        long tick=level.getGameTime();
+        var last=cached;
+        boolean same=last!=null && last.world.get()==level;
+        if (same && last.tick==tick && last.carries(point)) return last;
+        var geometry=SurfaceGeometry.of(level,null);
+        SurfaceGrid.Connections links=edge->FoldBridgeRenderer.cut(edge)?null:SurfaceMotion.neighbor(level,edge);
+        var win=mc.getWindow();
+        double aspect=win.getWidth()/(double)Math.max(1,win.getHeight());
+        double halfHeight=DISTANCE*Math.tan(Math.toRadians(mc.options.fov().get()*.5));
+        // Include the diagonals when the character walks at an angle.
+        int radius=Math.min(26,Math.max(8,(int)Math.ceil(halfHeight*Math.hypot(1,aspect)+1)));
+        var tiles=geometry.unfold(point,radius,links,same?last.sheet:List.of());
+        var cells=new ArrayList<Cell>(tiles.visible().size());
+        var random=RandomSource.create(42);
+        for (var tile:tiles.visible()) {
+            var foot=tile.face().getAxis().isHorizontal()?new Vec3(0,-.499,0):Vec3.ZERO;
+            var flow=SurfaceFlow.sample(level,new SurfaceGrid.Point(tile.block(),tile.face(),foot),links);
+            cells.add(new Cell(tile,layers(mc,tile,random),flow,geometry.creases(tile)));
+        }
+        return cached=new Frame(new WeakReference<>(level),tick,radius,tiles.layout(),cells);
+    }
+
+    // Return coordinates relative to the moving waist, including partial
+    // treads. A cut or unconnected part of the backdrop has no block to hit.
+    static FoldMap.Tile tileAt(Minecraft mc,SurfaceGrid.Point point,double x,double y) {
+        var ground=terrain(mc,point);
+        var sheet=ground.sheet;
+        if (sheet.isEmpty()) return null;
+        var root=sheet.get(0);
+        Vec3 d=point.world().subtract(root.center());
+        double a=d.dot(root.u()),b=d.dot(root.v());
+        for (var cell:ground.cells) if (cell.tile.contains(x+a,y+b)) return cell.tile.shift(-a,-b);
+        return null;
+    }
+
+    private static void ground(PoseStack stack,MultiBufferSource out,Frame ground) {
+        var brush=out.getBuffer(RenderType.entityCutoutNoCull(TextureAtlas.LOCATION_BLOCKS));
+        for (var cell:ground.cells) {
+            var tile=cell.tile;
+            Vec3 v=FoldMap.vertical(tile.face()),u=v.cross(SurfaceGrid.normal(tile.face()));
+            Vec3 local=tile.center().subtract(Vec3.atCenterOf(tile.block()));
+            float z=-.006f;
+            for (var layer:cell.layers) {
+                var sprite=layer.sprite;
+                for (int i=0;i<4;i++) {
+                    double dx=tile.halfX()*(i==1||i==2?1:-1),dy=tile.halfY()*(i<2?-1:1);
+                    float tx=(float)(.5+local.dot(u)+dx*tile.u().dot(u)+dy*tile.v().dot(u));
+                    float ty=(float)(.5-local.dot(v)-dx*tile.u().dot(v)-dy*tile.v().dot(v));
+                    DayunFlatRenderer.point(brush,stack.last(),(float)(tile.x()+dx),(float)(tile.y()+dy),z,
+                            sprite.getU0()+(sprite.getU1()-sprite.getU0())*tx,
+                            sprite.getV0()+(sprite.getV1()-sprite.getV0())*ty,layer.color,255);
+                }
+                z+=.0001f;
+            }
+        }
+        // Shade the foot of a wall and catch light on a lip. No grid on
+        // flat ground and no HUD labels are needed to read the relief.
+        var shade=out.getBuffer(RenderType.entityTranslucent(WHITE));
+        for (var cell:ground.cells) {
+            if (cell.creases==0) continue;
+            var t=cell.tile;
+            for (int i=0;i<4;i++) {
+                if ((cell.creases&(17<<i))==0) continue;
+                boolean inner=(cell.creases&(1<<i))!=0;
+                int dx=i==0?1:i==1?-1:0,dy=i==2?1:i==3?-1:0;
+                double x=t.x()+dx*t.halfX(),y=t.y()+dy*t.halfY();
+                double width=Math.min(inner?.14:.065,dx==0?t.halfY():t.halfX());
+                for (int k=0;k<4;k++) {
+                    int side=k==1||k==2?1:-1;
+                    double inset=k<2?0:width;
+                    DayunFlatRenderer.point(shade,stack.last(),(float)(x-side*dy*t.halfX()-dx*inset),
+                            (float)(y+side*dx*t.halfY()-dy*inset),
+                            .001f,.5f,.5f,inner?0x100f17:0xfff8dd,k<2?(inner?85:50):0);
+                }
+            }
+        }
+    }
+
+    private void film(Minecraft mc,PoseStack stack,MultiBufferSource out,Cell cell) {
         var flow=cell.flow;
-        Direction side=cell.fold==null?face:cell.fold.face();
+        var tile=cell.tile;
         var atlas=mc.getTextureAtlas(TextureAtlas.LOCATION_BLOCKS);
         String fluid=flow.lava()?"lava":"water";
         Vec3 velocity=flow.velocity().normalize();
         boolean moving=velocity.lengthSqr()>.001;
         var sprite=atlas.apply(ResourceLocation.fromNamespaceAndPath("minecraft","block/"+fluid+(moving?"_flow":"_still")));
-        int color=flow.lava()?0xffffff:BiomeColors.getAverageWaterColor(mc.level,cell.block.relative(side));
-        double across=velocity.dot(u), up=velocity.dot(v);
+        int color=flow.lava()?0xffffff:BiomeColors.getAverageWaterColor(mc.level,tile.block().relative(tile.face()));
+        double across=velocity.dot(tile.u()),up=velocity.dot(tile.v());
         var brush=out.getBuffer(RenderType.entityTranslucent(TextureAtlas.LOCATION_BLOCKS));
         for (int i=0;i<4;i++) {
-            boolean right=i==1 || i==2;
-            double h=i<2?0:side.getAxis().isHorizontal()?flow.height():1;
-            Vec3 w=c.add(n.scale(.008)).add(u.scale(right?.5:-.5)).add(v.scale(h-.5));
-            double x=right?.5:-.5,y=h-.5;
+            double x=tile.halfX()*(i==1||i==2?1:-1),y=tile.halfY()*(i<2?-1:1);
+            if (tile.face().getAxis().isHorizontal()) {
+                double limit=tile.block().getY()+flow.height()-tile.center().y;
+                if (tile.u().y!=0) x=tile.u().y*Math.max(-tile.halfX(),Math.min(x*tile.u().y,limit));
+                if (tile.v().y!=0) y=tile.v().y*Math.max(-tile.halfY(),Math.min(y*tile.v().y,limit));
+            }
             float texX=(float)(.5+(moving?(-up*x+across*y)*.5:x));
             float texY=(float)(.5+(moving?(across*x+up*y)*.5:-y));
-            DayunFlatRenderer.point(brush,stack.last(),(float)w.x,(float)w.y,(float)w.z,
+            DayunFlatRenderer.point(brush,stack.last(),(float)(tile.x()+x),(float)(tile.y()+y),.008f,
                     sprite.getU0()+(sprite.getU1()-sprite.getU0())*texX,
                     sprite.getV0()+(sprite.getV1()-sprite.getV0())*texY,color,flow.lava()?238:168);
-        }
-    }
-
-    // The thin terrain directly under the player is unfolded at its actual
-    // scale. Map the same rectangles back to block hits in SurfaceCursor.
-    private record Detail(WeakReference<net.minecraft.world.level.Level> level,long tick,
-                          SurfaceGrid.Point point,List<FoldMap.Tile> tiles) {}
-    private static Detail lastDetail;
-
-    static List<FoldMap.Tile> detail(net.minecraft.world.level.Level level,SurfaceGrid.Point point) {
-        long now=level.getGameTime();
-        if (lastDetail!=null && lastDetail.tick==now && lastDetail.point.equals(point)
-                && lastDetail.level.get()==level) return lastDetail.tiles;
-        var geometry=com.abovethememe.core.dayun.SurfaceGeometry.of(level,null);
-        boolean shaped=geometry.detailed(point.block());
-        if (!shaped) for (var direction:Direction.values()) {
-            if (geometry.detailed(point.block().relative(direction))) { shaped=true; break; }
-        }
-        List<FoldMap.Tile> tiles=shaped ? geometry.tiles(point,1.45,
-                e->FoldBridgeRenderer.cut(e)?null:SurfaceMotion.adjacent(level,e,false)):List.of();
-        lastDetail=new Detail(new WeakReference<>(level),now,point,tiles);
-        return tiles;
-    }
-
-    private void drawDetail(Minecraft mc,PoseStack stack,MultiBufferSource out,Vec3 u,Vec3 v,Vec3 n) {
-        if (frame==null) return;
-        var tiles=detail(mc.level,frame.point());
-        if (tiles.isEmpty()) return;
-        var brush=out.getBuffer(RenderType.entityCutoutNoCull(TextureAtlas.LOCATION_BLOCKS));
-        for (int k=tiles.size()-1;k>=0;k--) {
-            var tile=tiles.get(k);
-            var state=mc.level.getBlockState(tile.block());
-            if (state.isAir() || state.getRenderShape()==RenderShape.INVISIBLE) continue;
-            var sprite=mc.getBlockRenderer().getBlockModel(state).getParticleIcon();
-            int light=tile.face()==face?0xffffff:tile.face()==face.getOpposite()?0x999fa7:0xc8cbd1;
-            for (int i=0;i<4;i++) {
-                double a=tile.x()+tile.halfX()*(i==1||i==2?1:-1);
-                double b=tile.y()+tile.halfY()*(i<2?-1:1);
-                var at=u.scale(a).add(v.scale(b)).add(n.scale(.016-k*.00003));
-                var local=tile.world(a,b,0).subtract(Vec3.atCenterOf(tile.block()));
-                float tx=(float)(.5+local.dot(tile.u())),ty=(float)(.5-local.dot(tile.v()));
-                DayunFlatRenderer.point(brush,stack.last(),(float)at.x,(float)at.y,(float)at.z,
-                        sprite.getU0()+(sprite.getU1()-sprite.getU0())*tx,
-                        sprite.getV0()+(sprite.getV1()-sprite.getV0())*ty,light,255);
-            }
         }
     }
 
@@ -306,11 +336,13 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
      * switch under the paper. Its indicator sits just beyond the shoulder. */
     private void controls(Minecraft mc,PoseStack stack,MultiBufferSource out,Vec3 u,Vec3 v,Vec3 n) {
         if (frame==null) return;
-        var tiles=detail(mc.level,frame.point());
-        if (tiles.isEmpty()) tiles=FoldMap.tiles(frame.point(),1.06,
-                e->FoldBridgeRenderer.cut(e)?null:SurfaceMotion.adjacent(mc.level,e,false));
+        var ground=terrain(mc,frame.point());
+        if (ground.sheet.isEmpty()) return;
+        var scroll=ground.sheet.get(0).center().subtract(focus);
         java.util.HashSet<BlockPos> used=null;
-        for (var tile:tiles) {
+        for (var cell:ground.cells) {
+            var tile=cell.tile;
+            if (Math.abs(tile.x())>2.5 || Math.abs(tile.y())>2.5) continue;
             var pos=tile.block().relative(tile.face());
             if (!mc.level.isLoaded(pos)) continue;
             var state=mc.level.getBlockState(pos);
@@ -322,10 +354,11 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
                 case WALL -> state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING);
             };
             if (side!=tile.face()) continue;
+            var delta=Vec3.atCenterOf(tile.block()).subtract(tile.center());
+            if (!tile.contains(tile.x()+delta.dot(tile.u()),tile.y()+delta.dot(tile.v()))) continue;
             if (used==null) used=new java.util.HashSet<>();
             if (!used.add(pos)) continue;
-            var delta=Vec3.atCenterOf(tile.block()).subtract(tile.center());
-            var center=u.scale(tile.x()+delta.dot(tile.u())).add(v.scale(tile.y()+delta.dot(tile.v())));
+            var center=scroll.add(u.scale(tile.x()+delta.dot(tile.u()))).add(v.scale(tile.y()+delta.dot(tile.v())));
             var axis=SurfaceGrid.normal(side);
             var rot=axes(u,v,n).mul(axes(tile.u(),tile.v(),axis).conjugate());
             stack.pushPose();
@@ -345,36 +378,29 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
     private void projection(Minecraft mc,PoseStack stack,MultiBufferSource out,float partial,
                             Vec3 u,Vec3 v,Vec3 n,SurfaceSpace space) {
         var cap=Flat2dCapabilityProvider.existing(mc.player);
-        Vec3 top=frame==null?Flat2dView.surfaceUp(cap):frame.head(), cameraUp=Vec3.directionFromRotation(pitch-90,yaw);
-        double roll=Math.atan2(top.cross(cameraUp).dot(n),top.dot(cameraUp));
-        stack.mulPose(new Quaternionf().rotationAxis((float)roll,(float)n.x,(float)n.y,(float)n.z));
+        Vec3 top=frame==null?Flat2dView.surfaceUp(cap):frame.head();
+        // The player's transported axes always span screen right and up.
+        // Blocks, entities, player and cursor all pass through this one transform.
+        stack.mulPose(axes(top.cross(n),top,n).conjugate());
         // All billboards, the pointer and the live blocks use the same plane.
         // Only a small depth bias orders opaque surfaces, liquids and actors.
-        for (var cell:terrain(mc,u,v)) {
-            Vec3 c=Vec3.atCenterOf(cell.block);
-            if (cell.fold!=null) {
-                var tile=cell.fold;
-                Vec3 b=Vec3.atCenterOf(support).subtract(focus);
-                Vec3 at=b.subtract(n.scale(b.dot(n))).add(u.scale(tile.x())).add(v.scale(tile.y()));
-                Vec3 axis=SurfaceGrid.normal(tile.face()),up=FoldMap.vertical(tile.face());
-                stack.pushPose();
-                try {
-                    stack.translate(at.x,at.y,at.z);
-                    stack.mulPose(cell.rotation);
-                    block(mc,stack,out,cell.block,focus.subtract(c).subtract(axis.scale(.045)),cell.light,
-                            true,1,tile.face());
-                    if (cell.flow.wet()) film(mc,stack,out,cell,Vec3.ZERO,up.cross(axis),up,axis);
-                } finally {
-                    stack.popPose();
-                }
-                continue;
+        var point=frame==null?SurfaceMotion.pose(mc.player,cap).point(support,face):frame.point();
+        var ground=terrain(mc,point);
+        if (!ground.sheet.isEmpty()) {
+            var scroll=ground.sheet.get(0).center().subtract(focus);
+            stack.pushPose();
+            try {
+                stack.mulPose(axes(u,v,n));
+                stack.translate(scroll.dot(u),scroll.dot(v),0);
+                // Lighting belongs to each real face. Walking diagonally
+                // must not rotate the sun over the entire unfolded map.
+                stack.last().normal().identity();
+                ground(stack,out,ground);
+                for (var cell:ground.cells) if (cell.flow.wet()) film(mc,stack,out,cell);
+            } finally {
+                stack.popPose();
             }
-            Vec3 shift=n.scale(focus.subtract(c).dot(n)-.045);
-            block(mc,stack,out,cell.block,shift,cell.light,true);
-            if (cell.flow.wet())
-                film(mc,stack,out,cell,c.add(shift).subtract(focus).add(n.scale(.045)),u,v,n);
         }
-        drawDetail(mc,stack,out,u,v,n);
         // Reuse the real severed and stitched banks. Only include edges of
         // the current surface, never a severed floor behind the rendered one.
         var edges=FoldBridgeRenderer.banks();
@@ -389,7 +415,7 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
                         mc.level.getGameTime()%48+partial);
             }
         }
-        for (var e:mc.level.getEntities(mc.player,space.column(9))) {
+        for (var e:mc.level.getEntities(mc.player,space.column(ground.radius))) {
             if (!space.visible(mc.player,e)) continue;
             Vec3 d=e.getPosition(partial).subtract(focus);
             Vec3 off=n.scale(.075-d.dot(n));
