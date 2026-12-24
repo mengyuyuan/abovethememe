@@ -19,7 +19,10 @@ public class Flat2dInputPacket {
         RODEO_STEADY_PULSE,
         PAPER_GLIDE_TICK,
         SQUEEZE_GAP,
-        PAPER_DIVE_TICK;
+        PAPER_DIVE_TICK,
+        WRAP_BLOCK,
+        TOGGLE_SECTION,
+        SECTION_MOVE;
 
         public static Action fromOrdinal(int ord) {
             Action[] vals = values();

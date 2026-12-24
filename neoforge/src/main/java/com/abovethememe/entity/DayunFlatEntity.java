@@ -9,6 +9,8 @@ import com.abovethememe.core.authorbrush.RealityLogLedger;
 import com.abovethememe.core.dayun.DayunAmbush;
 import com.abovethememe.core.dayun.Flat2dPhysicsHandler;
 import com.abovethememe.core.dayun.SurfaceSeams;
+import com.abovethememe.core.dayun.SurfaceMotion;
+import com.abovethememe.core.dayun.PlaneBody;
 import com.abovethememe.core.dayun.Flat2dSurfaceMatrix;
 import com.abovethememe.core.dayun.Flat2dSurfaceMatrix.SurfaceCategory;
 import com.abovethememe.item.ContainmentBoxItem;
@@ -183,6 +185,7 @@ public class DayunFlatEntity extends Entity {
             return InteractionResult.PASS;
         }
         if (this.getPassengers().isEmpty()) {
+            if (!SurfaceMotion.canMount(sp,this)) return InteractionResult.FAIL;
             Flat2dCapabilityProvider.get(sp).ifPresent(cap -> {
                 if (cap.is2d() && cap.getSurfaceMode() != IFlat2dCapability.SurfaceMode.STANDING_PAPER) {
                     cap.setSurfaceMode(IFlat2dCapability.SurfaceMode.STANDING_PAPER);
@@ -411,6 +414,7 @@ public class DayunFlatEntity extends Entity {
             for (Entity raw : sl.getEntities(this, this.getBoundingBox().inflate(1.35), Entity::isAlive)) {
                 LivingEntity bumped = com.abovethememe.util.EntityUtils.unwrapLiving(raw);
                 if (bumped != null && bumped.isAlive() && bumped != rider && !bumped.isSpectator()
+                        && PlaneBody.touches(this,bumped)
                         && !(bumped instanceof OwnableEntity oe && rider.getUUID().equals(oe.getOwnerUUID()))
                         && !Flat2dCapabilityProvider.get(bumped).map(IFlat2dCapability::is2d).orElse(false)) {
                     BlockPos wallCheck = bumped.blockPosition().relative(getAttachedFace().getOpposite());
@@ -477,42 +481,18 @@ public class DayunFlatEntity extends Entity {
         }
         tangent = tangent.normalize().scale(speed);
 
-        Vec3 next = this.position().add(tangent);
-        if (SurfaceSeams.crossTruck(sl,this,tangent,next)) return;
-        BlockPos probeCenter = BlockPos.containing(next.x, next.y + 0.1, next.z);
-        BlockPos nextSupport = probeCenter.relative(face.getOpposite());
-        Direction moveDir = Direction.getNearest(tangent.x, tangent.y, tangent.z);
-        if (!probeCenter.equals(support) && Flat2dSurfaceMatrix.isAttachableSurface(sl, probeCenter)) {
-            face = moveDir.getOpposite();
-            support = probeCenter;
-        } else if (!Flat2dSurfaceMatrix.isAttachableSurface(sl, nextSupport)) {
-            BlockPos climbWall = probeCenter.relative(moveDir);
-            if (Flat2dSurfaceMatrix.isAttachableSurface(sl, climbWall)) {
-                face = moveDir.getOpposite();
-                support = climbWall;
-            } else {
-                this.swimHeading = (this.swimHeading + 90.0f) % 360.0f;
-                return;
-            }
-        } else {
-            support = nextSupport;
-        }
-
-        double surfaceX = next.x;
-        double surfaceY = next.y;
-        double surfaceZ = next.z;
-        if (face == Direction.UP) {
-            surfaceY = support.getY() + 1.02;
-        } else if (face == Direction.DOWN) {
-            surfaceY = support.getY() - 0.12;
-        } else if (face.getAxis() == Direction.Axis.X) {
-            surfaceX = support.getX() + 0.5 + face.getStepX() * (isVehicle() ? .74 : .55);
-        } else if (face.getAxis() == Direction.Axis.Z) {
-            surfaceZ = support.getZ() + 0.5 + face.getStepZ() * (isVehicle() ? .74 : .55);
-        }
-        this.entityData.set(DATA_SUPPORT_POS, support.immutable());
-        this.entityData.set(DATA_FACE_3D, face.get3DDataValue());
-        this.setPos(surfaceX, surfaceY, surfaceZ);
+        var result=SurfaceMotion.trace(sl,this,support,face,tangent);
+        if (result.portal()!=null && SurfaceSeams.crossTruck(sl,this,result.portal())) return;
+        var contact=result.point();
+        var destination=SurfaceMotion.feet(sl,this,contact);
+        if (getFirstPassenger() instanceof ServerPlayer rider
+                && com.abovethememe.core.authorbrush.VoidPrisonManager.shouldBlockDirectTeleport(
+                rider,destination.x,destination.y,destination.z,sl.dimension())) return;
+        face=contact.face();
+        this.entityData.set(DATA_SUPPORT_POS,contact.block().immutable());
+        this.entityData.set(DATA_FACE_3D,face.get3DDataValue());
+        SurfaceMotion.place(this,contact,destination);
+        if (result.blocked() && !this.isVehicle()) this.swimHeading=(this.swimHeading+90.0f)%360;
         this.setYRot(this.swimHeading);
 
         if (this.tickCount % 3 == 0) {

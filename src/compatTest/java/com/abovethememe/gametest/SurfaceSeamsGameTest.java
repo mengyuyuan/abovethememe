@@ -6,6 +6,7 @@ import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.core.conceptknife.ConceptRules;
 import com.abovethememe.core.dayun.Flat2dPhysicsHandler;
 import com.abovethememe.core.dayun.SurfaceSeams;
+import com.abovethememe.core.dayun.SurfaceMotion;
 import com.abovethememe.network.Flat2dInputPacket;
 import com.abovethememe.registry.ModEntities;
 import com.abovethememe.registry.ModItems;
@@ -92,6 +93,40 @@ public final class SurfaceSeamsGameTest {
             level.removeBlock(b,false);
             cap.resetTo3d();
         }
+    }
+
+    @GameTest(template="arena",batch=BATCH,timeoutTicks=80)
+    public static void openEdgesBlockBothBanksAndTrucksNeedTwoLanes(GameTestHelper h) {
+        CarrierArena.whenTracking(h,()->{
+            Scene s=new Scene(h);
+            s.level.setBlockAndUpdate(s.a.east(),Blocks.STONE.defaultBlockState());
+            var ticket=s.cut();
+            var truck=ModEntities.DAYUN_FLAT.get().create(s.level);
+            Vec3 step=new Vec3(.74,0,0);
+            try {
+                s.cling();
+                truck.attachToSurface(s.a.east(),UP,90,100,true);
+                truck.setPos(Vec3.atCenterOf(s.a.east()).add(0,.52,0));
+                h.assertTrue(SurfaceMotion.trace(s.level,s.player,s.a,UP,step).blocked(),"A dash crossed a loose edge");
+                h.assertTrue(SurfaceMotion.trace(s.level,truck,s.a.east(),UP,step.scale(-1)).blocked(),"The other bank remained open");
+                h.assertFalse(SurfaceMotion.canMount(s.player,truck),"A rider could mount across the cut");
+                s.aim(s.a,UP);
+                h.assertTrue(ConceptRules.apply(ConceptRules.block(s.player,s.a),ticket) && ticket.isEmpty(),"Could not mend the cut");
+                s.cling();
+                h.assertFalse(SurfaceMotion.trace(s.level,s.player,s.a,UP,step).blocked(),"One lane blocked a player");
+                h.assertTrue(SurfaceMotion.trace(s.level,truck,s.a.east(),UP,step.scale(-1)).blocked(),"One lane fit a truck");
+                s.level.setBlockAndUpdate(s.a.south(),Blocks.STONE.defaultBlockState());
+                s.level.setBlockAndUpdate(s.a.east().south(),Blocks.STONE.defaultBlockState());
+                h.assertFalse(SurfaceMotion.trace(s.level,truck,s.a.east(),UP,step.scale(-1)).blocked(),"Two lanes blocked a truck");
+            } finally {
+                truck.discard();
+                s.level.removeBlock(s.a.east(),false);
+                s.level.removeBlock(s.a.south(),false);
+                s.level.removeBlock(s.a.east().south(),false);
+                s.clean();
+            }
+            h.succeed();
+        });
     }
 
     @GameTest(template="arena",batch=BATCH,timeoutTicks=90)

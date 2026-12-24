@@ -1,0 +1,28 @@
+--- a/com/abovethememe/mixin/PlainShotMixin.java
++++ b/com/abovethememe/mixin/PlainShotMixin.java
+@@ -34,7 +34,10 @@
+             + "Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;"
+             + "Ljava/util/function/Predicate;F)Lnet/minecraft/world/phys/EntityHitResult;";
++    private static final String ABOVE_MANY="getManyEntityHitResult(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/Entity;"
++            + "Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;"
++            + "Ljava/util/function/Predicate;FLnet/minecraft/world/level/ClipContext$Block;ZZ)Ljava/util/Collection;";
+     // The loop contains a source, a previous closest hit and a candidate. Bind the actual
+     // box owner so an earlier miss never masks the next hit, even if locals are reordered.
+-    @WrapOperation(method={ABOVE_PICK,ABOVE_SHOT}, require=2, at=@At(value="INVOKE",
++    @WrapOperation(method={ABOVE_PICK,ABOVE_SHOT,ABOVE_MANY}, require=3, at=@At(value="INVOKE",
+             target="Lnet/minecraft/world/entity/Entity;getBoundingBox()Lnet/minecraft/world/phys/AABB;"))
+     private static AABB above$selectPlane(Entity candidate,Operation<AABB> vanilla,
+@@ -44,5 +47,5 @@
+     }
+ 
+-    @WrapOperation(method={ABOVE_PICK,ABOVE_SHOT}, require=2, at=@At(value="INVOKE",
++    @WrapOperation(method={ABOVE_PICK,ABOVE_SHOT,ABOVE_MANY}, require=3, at=@At(value="INVOKE",
+             target="Lnet/minecraft/world/phys/AABB;clip(Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;)Ljava/util/Optional;"))
+     private static Optional<Vec3> above$hitPlane(AABB bounds, Vec3 start, Vec3 end,
+@@ -52,5 +55,5 @@
+     }
+ 
+-    @WrapOperation(method=ABOVE_PICK, at=@At(value="INVOKE",
++    @WrapOperation(method={ABOVE_PICK,ABOVE_MANY}, at=@At(value="INVOKE",
+             target="Lnet/minecraft/world/phys/AABB;contains(Lnet/minecraft/world/phys/Vec3;)Z"))
+     private static boolean above$inPlane(AABB bounds, Vec3 start, Operation<Boolean> vanilla,

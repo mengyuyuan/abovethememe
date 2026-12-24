@@ -339,10 +339,10 @@ public class ConceptKnifeHudOverlay {
                 var flatCap = com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.get(player).orElse(null);
                 if (flatCap != null && flatCap.is2d()) {
                     String fText = flatCap.getSurfaceMode() == com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode.SURFACE_CLING
-                            ? ("📐 MEME-006 二维纸片 · 贴壁 (" + flatCap.getAttachedFace().getName() + ")")
+                            ? ("◇ MEME-006 二维 · 贴面 (" + flatCap.getAttachedFace().getName() + ")")
                             : (flatCap.getSurfaceMode() == com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode.WALL_SPLAT
-                            ? "📐 MEME-006 二维纸片 · 撞扁贴墙"
-                            : "📐 MEME-006 二维纸片态 (Shift贴壁寻本体)");
+                            ? "◇ MEME-006 二维 · 撞扁贴墙"
+                            : "◇ MEME-006 二维态");
                     int fw2 = mc.font.width(fText) + 14;
                     int fx2 = sw - fw2 - 10;
                     g.fill(fx2, nextRightY, fx2 + fw2, nextRightY + 15, 0x77201014);

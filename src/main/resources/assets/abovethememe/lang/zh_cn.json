@@ -5,6 +5,8 @@
   "block.abovethememe.film_block": "显影方块",
   "key.abovethememe.photo_view": "留影相机 · 机背与照片时间轴",
   "key.abovethememe.flat_view": "二维化 · 切换平面视角",
+  "key.abovethememe.wrap_block": "二维化 · 绕当前方块（按住，含遮挡面）",
+  "key.abovethememe.section_play": "二维化 · 横版截面 / 贴面行走",
   "hint.abovethememe.flat_view": "平面视角",
   "hint.abovethememe.normal_view": "原视角",
   "item.abovethememe.memory_camera": "留影相机",

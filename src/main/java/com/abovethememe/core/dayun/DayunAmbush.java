@@ -129,7 +129,7 @@ public final class DayunAmbush {
         }
         if (!here.equals(exit)) {
             Tile next = path.get(index+1);
-            if (!next.valid(level)) {
+            if (!next.valid(level) || !DayunSurfacePath.connected(level,here,next)) {
                 if (++repairs>2) return false;
                 path = DayunSurfacePath.route(level,here,exit,target.blockPosition());
                 if (path.isEmpty()) return false;

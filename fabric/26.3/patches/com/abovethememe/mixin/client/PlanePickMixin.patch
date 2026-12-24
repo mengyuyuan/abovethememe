@@ -1,0 +1,16 @@
+--- a/com/abovethememe/mixin/client/PlanePickMixin.java
++++ b/com/abovethememe/mixin/client/PlanePickMixin.java
+@@ -2,5 +2,5 @@
+ 
+ import com.abovethememe.client.dayun.SurfaceCursor;
+-import net.minecraft.client.renderer.GameRenderer;
++import net.minecraft.client.Minecraft;
+ import org.spongepowered.asm.mixin.Mixin;
+ import org.spongepowered.asm.mixin.injection.At;
+@@ -9,5 +9,5 @@
+ 
+ /** Let the regular client game mode handle breaking, using, placing and attacking. */
+-@Mixin(GameRenderer.class)
++@Mixin(Minecraft.class)
+ public abstract class PlanePickMixin {
+     @Inject(method="pick(F)V",at=@At("TAIL"))

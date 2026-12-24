@@ -1,5 +1,6 @@
 package com.abovethememe.capability.flat2d;
 
+import com.abovethememe.core.dayun.FoldMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -7,6 +8,10 @@ import net.minecraft.nbt.CompoundTag;
 import javax.annotation.Nullable;
 
 public class Flat2dCapabilityImpl implements IFlat2dCapability {
+    private FoldMap.Pose fold;
+    @Override public FoldMap.Pose getFold() { return fold; }
+    @Override public void setFold(FoldMap.Pose pose) { fold=pose; }
+
     private boolean is2d = false;
     private SurfaceMode surfaceMode = SurfaceMode.STANDING_PAPER;
     private Direction attachedFace = Direction.UP;
@@ -37,6 +42,7 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
 
     @Override
     public void setSurfaceMode(SurfaceMode mode) {
+        if (mode!=SurfaceMode.SURFACE_CLING) fold=null;
         this.surfaceMode = mode != null ? mode : SurfaceMode.STANDING_PAPER;
     }
 
@@ -112,6 +118,7 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
 
     @Override
     public void resetTo3d() {
+        this.fold = null;
         this.is2d = false;
         this.surfaceMode = SurfaceMode.STANDING_PAPER;
         this.attachedFace = Direction.UP;
@@ -142,6 +149,13 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
         tag.putInt("charTicks", charTicks);
         tag.putFloat("facingPlaneYaw", facingPlaneYaw);
         tag.putBoolean("flattenedByMech", flattenedByMech);
+        if (fold!=null && surfaceMode==SurfaceMode.SURFACE_CLING) {
+            tag.putFloat("foldX",fold.x());
+            tag.putFloat("foldY",fold.y());
+            tag.putFloat("foldAngle",fold.angle());
+            tag.putBoolean("section",fold.section());
+            tag.putBoolean("around",fold.around());
+        }
         return tag;
     }
 
@@ -155,6 +169,9 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
         this.surfaceMode = SurfaceMode.fromOrdinal(tag.getInt("surfaceMode"));
         this.attachedFace = Direction.from3DDataValue(tag.getInt("attachedFace"));
         this.attachedBlockPos = BlockPos.of(tag.getLong("attachedBlockPos"));
+        fold=surfaceMode==SurfaceMode.SURFACE_CLING && tag.contains("foldAngle") ?
+                new FoldMap.Pose(tag.getFloat("foldX"),tag.getFloat("foldY"),tag.getFloat("foldAngle"),
+                        tag.getBoolean("section"),tag.getBoolean("around")) : null;
         setWetTicks(tag.getInt("wetTicks"));
         setSplatTicks(tag.getInt("splatTicks"));
         setCharTicks(tag.getInt("charTicks"));

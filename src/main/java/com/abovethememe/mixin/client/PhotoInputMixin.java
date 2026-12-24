@@ -12,7 +12,8 @@ import net.minecraft.client.player.LocalPlayer;
 abstract class PhotoInputMixin {
     @WrapOperation(method="turnPlayer",at=@At(value="INVOKE",target="Lnet/minecraft/client/player/LocalPlayer;turn(DD)V"))
     private void above$orbit(LocalPlayer player,double dx,double dy,Operation<Void> original) {
-        if (!PhotoView.turn(dx,dy)) original.call(player,dx,dy);
+        if (!PhotoView.turn(dx,dy) && !com.abovethememe.client.dayun.SurfaceCursor.turn(player,dx,dy))
+            original.call(player,dx,dy);
     }
     @Inject(method="onScroll",at=@At("HEAD"),cancellable=true)
     private void above$zoom(long window,double x,double y,CallbackInfo ci) {

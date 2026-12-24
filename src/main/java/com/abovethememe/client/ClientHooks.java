@@ -275,6 +275,7 @@ public final class ClientHooks {
         Entity entity = mc.level.getEntity(pkt.entityId());
         if (entity instanceof LivingEntity living) {
             Flat2dCapabilityProvider.get(living).ifPresent(cap -> {
+                com.abovethememe.client.dayun.FoldFrame.receive(living,cap,pkt);
                 boolean was2d = cap.is2d();
                 IFlat2dCapability.SurfaceMode prevMode = cap.getSurfaceMode();
                 net.minecraft.core.Direction prevFace = cap.getAttachedFace();
@@ -288,7 +289,13 @@ public final class ClientHooks {
                 cap.setSplatTicks(pkt.splatTicks());
                 cap.setCharTicks(pkt.charTicks());
                 cap.setFacingPlaneYaw(pkt.facingPlaneYaw());
+                cap.setFold(pkt.fold());
                 cap.setFlattenedByMech(pkt.flattenedByMech());
+                if (living == mc.player && pkt.feet() != null && !living.isPassenger()) {
+                    living.setPos(pkt.feet());
+                    living.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+                    living.fallDistance = 0;
+                }
                 if (was2d != cap.is2d() || prevMode != cap.getSurfaceMode() || prevFace != cap.getAttachedFace()) {
                     living.refreshDimensions();
                 }

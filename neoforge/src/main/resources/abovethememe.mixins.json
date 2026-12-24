@@ -209,6 +209,8 @@
     "client.PhotoSkyMixin",
     "client.PhotoSunMixin",
     "client.PhotoCameraMixin",
+    "client.PlanePickMixin",
+    "client.PlaneOverlayMixin",
     "client.PhotoInputMixin",
     "client.PhotoViewAreaMixin",
     "client.PhotoSparkAccess",

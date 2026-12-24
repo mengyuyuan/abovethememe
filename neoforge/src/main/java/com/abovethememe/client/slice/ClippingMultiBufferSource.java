@@ -3,6 +3,7 @@ package com.abovethememe.client.slice;
 import com.abovethememe.port.Meshes;
 
 import com.abovethememe.util.SutherlandHodgmanClipper;
+import com.abovethememe.client.dayun.SurfaceMesh;
 import com.abovethememe.util.SutherlandHodgmanClipper.ClipVertex;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -45,7 +46,17 @@ public class ClippingMultiBufferSource implements MultiBufferSource {
         return new ClippingVertexConsumer(inner, nx, ny, nz, planeD, keepSign, cutSegments);
     }
 
+    public static VertexConsumer fold(VertexConsumer original,RenderType renderType,SurfaceMesh mesh) {
+        if (renderType.mode()!=VertexFormat.Mode.QUADS
+                || !com.abovethememe.client.shader.ShaderCompatBridge.isEntityVertexFormat(renderType.format()))
+            return original;
+        var consumer=new ClippingVertexConsumer(original,0,0,0,0,1,List.of());
+        consumer.mesh=mesh;
+        return consumer;
+    }
+
     private static class ClippingVertexConsumer implements VertexConsumer {
+        private SurfaceMesh mesh;
         private final VertexConsumer delegate;
         private final float nx, ny, nz, planeD;
         private final int keepSign;
@@ -146,7 +157,7 @@ public class ClippingMultiBufferSource implements MultiBufferSource {
             quad[count++] = new ClipVertex(vx, vy, vz, vu, vv, cr, cg, cb, ca, vlight, vnx, vny, vnz, false);
             if (count == 4) {
                 count = 0;
-                List<ClipVertex[]> clipped = SutherlandHodgmanClipper.clipQuad(quad, nx, ny, nz, planeD, keepSign);
+                List<ClipVertex[]> clipped = mesh!=null?mesh.map(quad):SutherlandHodgmanClipper.clipQuad(quad, nx, ny, nz, planeD, keepSign);
                 for (ClipVertex[] out : clipped) {
                     ClipVertex cutA = null;
                     ClipVertex cutB = null;

@@ -15,6 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
+import com.abovethememe.network.SurfaceEdges;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.Items;
@@ -67,7 +68,20 @@ public final class FoldBridgeRenderer {
         if (SIGHTS.size()>64) SIGHTS.remove(SIGHTS.keySet().iterator().next());
     }
 
+    private static SurfaceEdges cuts = SurfaceEdges.EMPTY;
+    private static final int[] DYES = {0xffffb15d,0xff89edf2,0xffaca7ff,0xff80ffbf,0xffebaafe,
+            0xff7ac7ff,0xffff86aa,0xff9bf3dc,0xffd5e37c};
+
+    static boolean cut(com.abovethememe.core.dayun.SurfaceGrid.Edge e) {
+        for (var stroke:cuts.edges()) if (stroke.block().equals(e.block()) && stroke.face()==e.face()
+                && stroke.out()==e.out()) return true;
+        return false;
+    }
+
+    public static void cuts(SurfaceEdges snapshot) { cuts = snapshot; }
+
     private static void reset() {
+        cuts = SurfaceEdges.EMPTY;
         SIGHTS.clear();
         attackDown = false;
     }
@@ -113,14 +127,35 @@ public final class FoldBridgeRenderer {
     // Use the regular depth-tested line buffer so occluding walls still hide the route.
     @SubscribeEvent
     public static void world(RenderLevelStageEvent event) {
-        if (event.getStage()!=RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || SIGHTS.isEmpty()) return;
+        if (event.getStage()!=RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
+        if (Flat2dView.window()!=null) {
+            var output=Minecraft.getInstance().renderBuffers().bufferSource();
+            Flat2dView.window().draw(event.getPoseStack(),output,event.getPartialTick().getGameTimeDeltaPartialTick(false));
+            output.endBatch();
+            return;
+        }
+        if (Flat2dView.rendering()) {
+            var layer=Minecraft.getInstance().renderBuffers().bufferSource();
+            SurfaceCursor.draw(event.getPoseStack(),layer,event.getCamera().getPosition(),false);
+            layer.endBatch();
+        }
+        if (SIGHTS.isEmpty() && cuts.edges().isEmpty()) return;
         var mc = Minecraft.getInstance();
-        if (!visible(mc)) return;
+        if (mc.level==null || mc.player==null || mc.getCameraEntity()!=mc.player) return;
         var buffer = mc.renderBuffers().bufferSource();
         var pose = event.getPoseStack().last();
         Vec3 cam = event.getCamera().getPosition();
         VertexConsumer lines = null;
-        for (Sight sight : SIGHTS.values()) {
+        for (var edge : cuts.edges()) {
+            if (!mc.level.hasChunkAt(edge.block())) continue;
+            Vec3 n=Vec3.atLowerCornerOf(edge.face().getNormal());
+            Vec3 out=Vec3.atLowerCornerOf(edge.out().getNormal());
+            Vec3 at=Vec3.atCenterOf(edge.block()).subtract(cam).add(n.scale(.517)).add(out.scale(.494));
+            if (at.dot(n)>.04) continue;
+            if (lines==null) lines=buffer.getBuffer(RenderType.lines());
+            incision(pose,lines,at,n.cross(out),out,edge.dye(),mc.level.getGameTime()%48+event.getPartialTick().getGameTimeDeltaPartialTick(false));
+        }
+        if (visible(mc)) for (Sight sight : SIGHTS.values()) {
             var p = sight.packet;
             if ((!sight.locked() && !equipped(mc)) || sight.distance(cam)>96*96
                     || !mc.level.hasChunkAt(p.a()) || !mc.level.hasChunkAt(p.b())) continue;
@@ -142,6 +177,28 @@ public final class FoldBridgeRenderer {
             }
         }
         if (lines!=null) buffer.endBatch(RenderType.lines());
+    }
+
+    // One world-space line per grid edge. Both banks meet at corners, without floating dust.
+    private static void incision(PoseStack.Pose pose,VertexConsumer lines,Vec3 at,Vec3 along,Vec3 out,int dye,float time) {
+        int tint=DYES[Math.min(dye,DYES.length-1)];
+        Vec3 a=at.subtract(along.scale(.5)),b=at.add(along.scale(.5));
+        Vec3 lip=out.scale(.022);
+        line(pose,lines,a,b,0xff180e1c,245);
+        line(pose,lines,a.subtract(lip),b.subtract(lip),tint,230);
+        line(pose,lines,a.add(lip),b.add(lip),tint,144);
+        double phase=(time%48)/48.0;
+        Vec3 glint=at.add(along.scale(.81*phase-.405)).subtract(lip);
+        line(pose,lines,glint.subtract(along.scale(.083)),glint.add(along.scale(.083)),IVORY,245);
+        for (int i=-1;i<=1;i+=2) {
+            Vec3 v=at.add(along.scale(i*.42));
+            line(pose,lines,v.subtract(lip),v.subtract(out.scale(.075)).add(along.scale(i*.055)),tint,204);
+        }
+        if (dye!=0) {
+            Vec3 tip=at.subtract(out.scale(.16));
+            for (int i=-1;i<=1;i+=2)
+                line(pose,lines,at.add(along.scale(.11*i)).subtract(lip),tip,tint,238);
+        }
     }
 
     private static void mark(PoseStack.Pose pose, VertexConsumer out, Vec3 at, Vec3 axis, int color, int alpha) {

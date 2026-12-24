@@ -86,6 +86,12 @@ final class DayunSurfacePath {
         return List.of();
     }
 
+    static boolean connected(ServerLevel level, Tile a, Tile b) {
+        Direction out = a.face!=b.face ? b.face.getOpposite()
+                : Direction.getNearest(b.air.getX()-a.air.getX(),b.air.getY()-a.air.getY(),b.air.getZ()-a.air.getZ());
+        return SurfaceMotion.road(level,a.support(),a.face,out,b.support(),b.face);
+    }
+
     private record Node(Tile tile, int distance, int estimate, Node previous) {}
 
     /** Bounded A* on the loaded faces only. Cheaper wall travel keeps the stripe
@@ -121,7 +127,7 @@ final class DayunSurfacePath {
             for (Tile to : next) {
                 int distance = here.distance + (tile.face!=to.face ? 6 : to.floor() ? 4 : 3);
                 if (distance>=best.getOrDefault(to,Integer.MAX_VALUE) || to.air.distSqr(target)<4
-                        || !to.valid(level)) continue;
+                        || !to.valid(level) || !connected(level,tile,to)) continue;
                 best.put(to,distance);
                 open.add(new Node(to,distance,distance+3*to.air.distManhattan(end.air),here));
             }

@@ -138,6 +138,7 @@ public final class ShadowRide {
         if (from.distanceToSqr(to)>10 || Math.abs(from.y-to.y)>.08 || Math.abs(to.y-Math.rint(to.y))>.04) return false;
         var level = rider.serverLevel();
         int y = (int)Math.rint(to.y);
+        if (!SurfaceMotion.intact(level,BlockPos.containing(from.x,y-1,from.z),Direction.UP,from,to.subtract(from))) return false;
         var bounds = new AABB(Math.min(from.x,to.x)-.275,y+.001,Math.min(from.z,to.z)-.275,
                 Math.max(from.x,to.x)+.275,y+.36,Math.max(from.z,to.z)+.275);
         var first = BlockPos.containing(bounds.minX,y-1,bounds.minZ);

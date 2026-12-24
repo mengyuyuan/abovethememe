@@ -182,7 +182,7 @@ def generate():
                 cfg["client"].extend(["client.PhotoFeatureDrawMixin","client.PhotoVertexDrawMixin"])
             if p.name == "abovethememe.fabric.mixins.json":
                 cfg["mixins"].extend(["TagTypesMixin","ConsumableMixin","SplashImpactMixin","LightViewMixin","SkyEntryMixin","RecipeMapMixin","RecipeRemaindersMixin","SmithingInputMixin"])
-                cfg["client"].extend(["client.ActorStateMixin","client.GuiPassMixin","client.FinalFrameMixin","client.LoadingMixin","client.StudioWeatherMixin","client.StudioRainMixin","client.FaceViewMixin","client.SectionViewMixin","client.ScreenChangeMixin","client.CameraFovMixin","client.PhotoScrollMixin","client.PhotoStripMixin","client.PhotoFrameMixin","client.ShadowViewMixin"])
+                cfg["client"].extend(["client.ActorStateMixin","client.FoldFeatureMixin","client.GuiPassMixin","client.FinalFrameMixin","client.LoadingMixin","client.StudioWeatherMixin","client.StudioRainMixin","client.FaceViewMixin","client.SectionViewMixin","client.ScreenChangeMixin","client.CameraFovMixin","client.PhotoScrollMixin","client.PhotoStripMixin","client.PhotoFrameMixin","client.ShadowViewMixin"])
             s = json.dumps(cfg,indent=2)+"\n"
         write(OUT/"resources"/p.name,s)
     if os.environ.get("FABRIC_ABOVE_FEATURES") == "1":

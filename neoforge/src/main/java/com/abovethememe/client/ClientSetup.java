@@ -54,6 +54,10 @@ public class ClientSetup {
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Y, "key.categories.abovethememe");
     public static final KeyMapping FLAT_VIEW = new KeyMapping("key.abovethememe.flat_view",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F6, "key.categories.abovethememe");
+    public static final KeyMapping WRAP_BLOCK = new KeyMapping("key.abovethememe.wrap_block",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_LEFT_ALT, "key.categories.abovethememe");
+    public static final KeyMapping SECTION_PLAY = new KeyMapping("key.abovethememe.section_play",
+            InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F7, "key.categories.abovethememe");
     public static final KeyMapping PHOTO_VIEW = new KeyMapping("key.abovethememe.photo_view",
             InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_H, "key.categories.abovethememe");
     public static final KeyMapping EGG_VIEW = new KeyMapping("key.abovethememe.egg_view",
@@ -121,6 +125,8 @@ public class ClientSetup {
         event.register(KEY_CONCEPT_UTILITY);
         event.register(PHOTO_VIEW);
         event.register(FLAT_VIEW);
+        event.register(WRAP_BLOCK);
+        event.register(SECTION_PLAY);
         event.register(DRAGON_RUSH);
         event.register(DRAGON_NINE);
         event.register(XIAOSHI);

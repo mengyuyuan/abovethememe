@@ -161,6 +161,16 @@ public final class Flat2dPhysicsHandler {
         clearDiveState(living);
     }
 
+    // Forge restores firstGood after the player's living tick. Resolve the 2D step after that restore.
+    @SubscribeEvent
+    public static void stepPlanes(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
+        for (var p:event.getServer().getPlayerList().getPlayers()) {
+            var cap=Flat2dCapabilityProvider.existing(p);
+            if (cap!=null && cap.inSection()) SectionPlay.tick(p,cap);
+            else SurfaceMotion.stepGrip(p,cap);
+        }
+    }
+
     public static void handleClientInput(ServerPlayer sp, Flat2dInputPacket pkt) {
         if (sp == null || pkt == null || !sp.isAlive() || sp.isSpectator()) {
             return;
@@ -182,20 +192,14 @@ public final class Flat2dPhysicsHandler {
             if (pkt.action() == Flat2dInputPacket.Action.DETACH_JUMP) ShadowRide.leave(sp);
             return;
         }
+        if (sp.isPassenger()) return;
+        if (SectionPlay.input(sp,cap,pkt)) return;
         if (pkt.action() == Flat2dInputPacket.Action.DETACH_JUMP) {
-            if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
-                Direction face = cap.getAttachedFace();
-                Vec3 n = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
-                Vec3 launch = new Vec3(n.x * 0.36, Math.max(0.36, n.y * 0.36 + 0.28), n.z * 0.36);
-                cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
-                setManagedNoGravity(sp, false);
-                sp.getPersistentData().putInt(TAG_DETACH_GRACE, 12);
-                sp.getPersistentData().putInt(TAG_PAPER_EDGE_TICKS, 14);
-                sp.setDeltaMovement(launch);
-                sp.hurtMarked = true;
-                sp.refreshDimensions();
-                sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.7f, 1.45f);
-                Flat2dCapabilityEvents.syncToClient(sp);
+            // The old jump impulse now runs along the surface. It cannot clear a closed contour.
+            if (cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING
+                    && sp.getPersistentData().getInt(TAG_PAPER_EDGE_TICKS)<=0) {
+                sp.getPersistentData().putInt(TAG_PAPER_EDGE_TICKS, 6);
+                sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, .55f, 1.45f);
             }
             return;
         }
@@ -256,65 +260,54 @@ public final class Flat2dPhysicsHandler {
         }
 
         BlockPos supportPos = pkt.supportPos();
-        if (supportPos.distToCenterSqr(sp.getX(), sp.getY() + sp.getBbHeight() * 0.5, sp.getZ()) > 16.0) {
-            return;
-        }
-        if (!Flat2dSurfaceMatrix.isAttachableSurface(sl, supportPos)) {
-            if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
-                cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
-                setManagedNoGravity(sp, false);
-                sp.refreshDimensions();
-                Flat2dCapabilityEvents.syncToClient(sp);
-            }
-            return;
-        }
-
         Direction face = pkt.face();
         if (pkt.action() == Flat2dInputPacket.Action.TOGGLE_CLING) {
-            boolean alreadyClingingSame = cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING
-                    && face == cap.getAttachedFace()
-                    && (face == Direction.UP || supportPos.equals(cap.getAttachedBlockPos()));
-            if (alreadyClingingSame) {
-                cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
-                setManagedNoGravity(sp, false);
-                sp.getPersistentData().putInt(TAG_DETACH_GRACE, 12);
-                sp.refreshDimensions();
-                Flat2dCapabilityEvents.syncToClient(sp);
-            } else {
-                if (sp.isPassenger() || sp.getPersistentData().getInt(TAG_DETACH_GRACE) > 0) {
-                    return;
-                }
-                if (!hasClearClingSpace(sl, supportPos, face)) {
-                    return;
-                }
-                Vec3 toPlayer = new Vec3(
-                        sp.getX() - (supportPos.getX() + 0.5),
-                        (sp.getY() + sp.getBbHeight() * 0.5) - (supportPos.getY() + 0.5),
-                        sp.getZ() - (supportPos.getZ() + 0.5));
-                double sideDot = toPlayer.x * face.getStepX() + toPlayer.y * face.getStepY() + toPlayer.z * face.getStepZ();
-                if (sideDot < -0.15) {
-                    return;
-                }
-                if (face == Direction.DOWN) {
-                    SurfaceCategory cat = Flat2dSurfaceMatrix.classify(sl, supportPos, sl.getBlockState(supportPos), face);
-                    if (!Flat2dSurfaceMatrix.allowsCeilingHang(cat, cap.getWetTicks() > 0)) {
-                        return;
-                    }
-                }
-                cap.setFacingPlaneYaw(pkt.planeYaw());
-                enterSurfaceCling(sp, cap, supportPos, face, true);
+            if (cap.getSurfaceMode()!=SurfaceMode.STANDING_PAPER
+                    || sp.getPersistentData().getInt(TAG_DETACH_GRACE)>0
+                    || supportPos.distToCenterSqr(sp.getX(),sp.getY()+sp.getBbHeight()*.5,sp.getZ())>4
+                    || !Flat2dSurfaceMatrix.isAttachableSurface(sl,supportPos)
+                    || !hasClearClingSpace(sl,supportPos,face)) return;
+            Vec3 toPlayer = new Vec3(
+                    sp.getX() - (supportPos.getX() + 0.5),
+                    (sp.getY() + sp.getBbHeight() * 0.5) - (supportPos.getY() + 0.5),
+                    sp.getZ() - (supportPos.getZ() + 0.5));
+            double sideDot = toPlayer.x * face.getStepX() + toPlayer.y * face.getStepY() + toPlayer.z * face.getStepZ();
+            if (sideDot < -0.15) {
+                return;
             }
+            if (face == Direction.DOWN) {
+                SurfaceCategory cat = Flat2dSurfaceMatrix.classify(sl, supportPos, sl.getBlockState(supportPos), face);
+                if (!Flat2dSurfaceMatrix.allowsCeilingHang(cat, cap.getWetTicks() > 0)) {
+                    return;
+                }
+            }
+            cap.setFacingPlaneYaw(pkt.planeYaw());
+            enterSurfaceCling(sp, cap, supportPos, face, true);
             return;
         }
 
-        if (pkt.action() == Flat2dInputPacket.Action.SURFACE_MOVE && cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
+        boolean wrap=pkt.action()==Flat2dInputPacket.Action.WRAP_BLOCK;
+        if ((wrap || pkt.action()==Flat2dInputPacket.Action.SURFACE_MOVE) && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING) {
             long nowTick = sl.getGameTime();
-            long lastMove = sp.getPersistentData().getLong("abovethememe:f2d_last_move_tick");
-            if (lastMove == nowTick) {
+            if ((!wrap && face!=cap.getAttachedFace())
+                    || !Flat2dSurfaceMatrix.isAttachableSurface(sl,cap.getAttachedBlockPos())) return;
+            if (!wrap) {
+                SurfaceMotion.grip(sp,cap,0,0);
+                // Released on a covered face. Keep both the position and the cutaway
+                // until the player actually starts walking down the layer.
+                if (pkt.forward()==0 && pkt.strafe()==0 && SurfaceMotion.buried(sp,cap)) return;
+            }
+            cap.setFacingPlaneYaw(pkt.planeYaw());
+            if (SurfaceMotion.wrapping(cap)!=wrap) {
+                cap.setFold(SurfaceMotion.pose(sp,cap).around(wrap));
+                Flat2dCapabilityEvents.syncToClient(sp);
+            }
+            if (wrap) {
+                SurfaceMotion.grip(sp,cap,pkt.forward(),pkt.strafe());
                 return;
             }
-            sp.getPersistentData().putLong("abovethememe:f2d_last_move_tick", nowTick);
-            cap.setFacingPlaneYaw(pkt.planeYaw());
+            if (sp.getPersistentData().getLong("abovethememe:f2d_last_move_tick")==nowTick) return;
+            sp.getPersistentData().putLong("abovethememe:f2d_last_move_tick",nowTick);
             BlockPos previousSupport=cap.getAttachedBlockPos();
             Direction previousFace=cap.getAttachedFace();
             applyTangentSurfaceStep(sl, sp, cap, pkt.forwardX(), pkt.forwardY(), pkt.forwardZ(), pkt.forward(), pkt.strafe());
@@ -364,6 +357,7 @@ public final class Flat2dPhysicsHandler {
         if (at==null) return false;
         double x=at.x,y=at.y,z=at.z;
         clearDiveState(sp);
+        cap.setFold(null);
         cap.setAttachedFace(face);
         cap.setAttachedBlockPos(support);
         setManagedNoGravity(sp,face!=Direction.UP);
@@ -385,6 +379,7 @@ public final class Flat2dPhysicsHandler {
             sp.onUpdateAbilities();
         }
         cap.setSurfaceMode(SurfaceMode.SURFACE_CLING);
+        cap.setFold(null);
         cap.setAttachedFace(face);
         cap.setAttachedBlockPos(supportPos);
         // Sync shrunk dimensions to client BEFORE teleporting so client collision doesn't eject from ceiling/wall
@@ -420,14 +415,15 @@ public final class Flat2dPhysicsHandler {
         }
     }
 
-    private static void applyTangentSurfaceStep(ServerLevel sl, ServerPlayer sp, IFlat2dCapability cap,
+    static void applyTangentSurfaceStep(ServerLevel sl, ServerPlayer sp, IFlat2dCapability cap,
                                                 float fx, float fy, float fz, float forwardInput, float strafeInput) {
         BlockPos support = cap.getAttachedBlockPos();
         Direction face = cap.getAttachedFace();
         BlockState supState = sl.getBlockState(support);
         SurfaceCategory cat = Flat2dSurfaceMatrix.classify(sl, support, supState, face);
 
-        if (cat == SurfaceCategory.SLIME) {
+        boolean freeFace=SurfaceMotion.wrapping(cap) || SurfaceMotion.buried(sp,cap);
+        if (!freeFace && cat == SurfaceCategory.SLIME) {
             Vec3 n = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
             cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
             setManagedNoGravity(sp, false);
@@ -440,7 +436,7 @@ public final class Flat2dPhysicsHandler {
             return;
         }
 
-        if (cat == SurfaceCategory.HOT_HAZARD) {
+        if (!freeFace && cat == SurfaceCategory.HOT_HAZARD) {
             Vec3 n = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
             cap.setCharTicks(30);
             cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
@@ -455,7 +451,7 @@ public final class Flat2dPhysicsHandler {
             return;
         }
 
-        if (face == Direction.DOWN && !Flat2dSurfaceMatrix.allowsCeilingHang(cat, cap.getWetTicks() > 0)) {
+        if (!freeFace && face == Direction.DOWN && !Flat2dSurfaceMatrix.allowsCeilingHang(cat, cap.getWetTicks() > 0)) {
             cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
             setManagedNoGravity(sp, false);
             sp.getPersistentData().putInt(TAG_DETACH_GRACE, 8);
@@ -469,7 +465,10 @@ public final class Flat2dPhysicsHandler {
         Vec3 n = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
         Vec3 fVec;
         Vec3 rVec;
-        if (face.getAxis() == Direction.Axis.Y) {
+        if (SurfaceMotion.wrapping(cap)) {
+            fVec=cap.getFold().head(face);
+            rVec=fVec.cross(n);
+        } else if (face.getAxis() == Direction.Axis.Y) {
             fVec = new Vec3(fx, 0.0, fz);
             if (fVec.lengthSqr() < 1e-4) {
                 fVec = new Vec3(0.0, 0.0, 1.0);
@@ -484,111 +483,40 @@ public final class Flat2dPhysicsHandler {
 
         Vec3 desiredDir = fVec.scale(forwardInput).add(rVec.scale(strafeInput));
         float mult = Flat2dSurfaceMatrix.getSpeedMultiplier(cat, cap.getWetTicks() > 0);
-        double stepSpeed = 0.24 * mult;
-        double slip = Flat2dSurfaceMatrix.getWallWetSlipSpeed(cat, cap.getWetTicks() > 0, face);
+        // Eight ticks to traverse one face, independent of material while holding the key.
+        double stepSpeed = SurfaceMotion.wrapping(cap) ? .125 : .24 * mult;
+        double slip = freeFace ? 0 : Flat2dSurfaceMatrix.getWallWetSlipSpeed(cat, cap.getWetTicks() > 0, face);
         if (desiredDir.lengthSqr() > 1e-4) {
             desiredDir = desiredDir.normalize().scale(stepSpeed);
         }
 
         Vec3 step = new Vec3(desiredDir.x, desiredDir.y - slip, desiredDir.z);
-        Vec3 next = sp.position().add(step);
-        double probeY = face.getAxis() == Direction.Axis.Y ? next.y + 0.15 : next.y + sp.getBbHeight() * 0.4;
-        boolean canWrap = sp.getPersistentData().getInt(TAG_WRAP_COOLDOWN) <= 0 && step.lengthSqr() > 0.001;
-
-        if (desiredDir.lengthSqr() > 0.001 && canWrap && !sp.isPassenger()
-                && (SurfaceSeams.cross(sp,cap,support,face,step,next)
-                    || FoldBridge.cross(sp,cap,support,face,step,next))) return;
-
-        // 1. Check Wall -> Floor downward wrap when crawling down a wall into solid ground
-        if (canWrap && face.getAxis().isHorizontal() && step.y < -0.02) {
-            BlockPos floorBelow = BlockPos.containing(next.x, next.y - 0.25, next.z);
-            if (!floorBelow.equals(support) && Flat2dSurfaceMatrix.isAttachableSurface(sl, floorBelow)
-                    && hasClearClingSpace(sl, floorBelow, Direction.UP)) {
-                enterSurfaceCling(sp, cap, floorBelow, Direction.UP, true);
-                sp.getPersistentData().putInt(TAG_WRAP_COOLDOWN, 6);
-                sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.35f, 1.48f);
-                return;
-            }
-        }
-
-        // 2. Check concave inside-corner (for ceilings only probe below ceiling so we never embed into roof blocks)
-        if (canWrap) {
-            Direction primaryDir = Direction.getNearest(step.x, step.y, step.z);
-            Direction[] tryDirs = primaryDir.getAxis() == Direction.Axis.Y
-                    ? new Direction[]{primaryDir}
-                    : new Direction[]{primaryDir, Math.abs(step.x) >= Math.abs(step.z) ? (step.x >= 0 ? Direction.EAST : Direction.WEST) : (step.z >= 0 ? Direction.SOUTH : Direction.NORTH)};
-            double[] hOffsets = (face == Direction.DOWN) ? new double[]{0.10} : new double[]{0.15, 0.65};
-            for (Direction moveDir : tryDirs) {
-                for (double hOff : hOffsets) {
-                    BlockPos aheadPos = BlockPos.containing(
-                            next.x + moveDir.getStepX() * 0.58,
-                            next.y + hOff + moveDir.getStepY() * 0.58,
-                            next.z + moveDir.getStepZ() * 0.58
-                    );
-                    Direction newFace = moveDir.getOpposite();
-                    if (!aheadPos.equals(support) && Flat2dSurfaceMatrix.isAttachableSurface(sl, aheadPos)
-                            && hasClearClingSpace(sl, aheadPos, newFace)) {
-                        enterSurfaceCling(sp, cap, aheadPos, newFace, true);
-                        sp.getPersistentData().putInt(TAG_WRAP_COOLDOWN, 6);
-                        sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.35f, 1.48f);
-                        return;
-                    }
-                }
-            }
-        }
-
-        // 3. Check surface continuity along current normal
-        BlockPos probeCenter = BlockPos.containing(next.x, probeY, next.z);
-        BlockPos nextSupport = face == Direction.UP
-                ? BlockPos.containing(next.x, next.y - 0.5, next.z)
-                : (face == Direction.DOWN
-                ? BlockPos.containing(next.x, next.y + 0.55, next.z)
-                : probeCenter.relative(face.getOpposite()));
-        if (!Flat2dSurfaceMatrix.isAttachableSurface(sl, nextSupport)) {
-            // Convex wrap over block edge onto perpendicular side of current support
-            if (canWrap && Flat2dSurfaceMatrix.isAttachableSurface(sl, support)) {
-                Direction moveDir = Direction.getNearest(step.x, step.y, step.z);
-                if (hasClearClingSpace(sl, support, moveDir)) {
-                    enterSurfaceCling(sp, cap, support, moveDir, true);
-                    sp.getPersistentData().putInt(TAG_WRAP_COOLDOWN, 6);
-                    sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.35f, 1.48f);
-                    return;
-                }
-            }
-            cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
-            setManagedNoGravity(sp, false);
-            sp.getPersistentData().putInt(TAG_DETACH_GRACE, 8);
-            sp.refreshDimensions();
-            Flat2dCapabilityEvents.syncToClient(sp);
-            return;
-        }
-
-        if (!nextSupport.equals(support)) {
-            cap.setAttachedBlockPos(nextSupport);
-            Flat2dCapabilityEvents.syncToClient(sp);
-        }
-        double clampedX = next.x;
-        double clampedY = next.y;
-        double clampedZ = next.z;
-        if (face == Direction.UP) {
-            clampedY = nextSupport.getY() + 1.01;
-        } else if (face == Direction.DOWN) {
-            clampedY = nextSupport.getY() - 0.38;
-        } else if (face.getAxis() == Direction.Axis.X) {
-            clampedX = nextSupport.getX() + 0.5 + face.getStepX() * 0.66;
-        } else if (face.getAxis() == Direction.Axis.Z) {
-            clampedZ = nextSupport.getZ() + 0.5 + face.getStepZ() * 0.66;
-        }
-        BlockPos destPos = BlockPos.containing(clampedX, clampedY + 0.1, clampedZ);
-        if (!sl.isLoaded(destPos) || !sl.getBlockState(destPos).getCollisionShape(sl, destPos).isEmpty()) {
-            return;
-        }
-        sp.fallDistance = 0.0f;
-        sp.setDeltaMovement(Vec3.ZERO);
-        sp.setPos(clampedX, clampedY, clampedZ);
+        boolean dash=sp.getPersistentData().getInt(TAG_PAPER_EDGE_TICKS)>0;
+        Vec3 before=sp.position();
+        SurfaceMotion.advance(sl,sp,cap,dash ? step.scale(2.25) : step);
+        if (dash && before.distanceToSqr(sp.position())>1e-6) dashHit(sl,sp);
         if (cat == SurfaceCategory.SHARP_CUTTER && step.lengthSqr() > 0.001
                 && (sp.tickCount + sp.getId()) % 10 == 0) {
             triggerSharpCutterDamage(sl, sp);
+        }
+    }
+
+    private static void dashHit(ServerLevel sl, ServerPlayer living) {
+        var body=PlaneBody.of(living);
+        if (body==null) return;
+        DamageSource edgeSrc = buildPaperAttackSource(sl, living);
+        for (LivingEntity target : sl.getEntitiesOfClass(LivingEntity.class, living.getBoundingBox().inflate(1.5),
+                e -> canPaperAttack(living, e) && body.touches(e))) {
+            long cdUntil = target.getPersistentData().getLong(TAG_PAPER_CUT_CD);
+            if (cdUntil <= sl.getGameTime() && target.hurt(edgeSrc, 4.0f)) {
+                target.getPersistentData().putLong(TAG_PAPER_CUT_CD, sl.getGameTime() + 15L);
+                target.setDeltaMovement(target.getDeltaMovement().scale(0.15));
+                target.hurtMarked = true;
+                sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.REDSTONE_BLOCK.defaultBlockState()),
+                        target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(),
+                        6, 0.2, 0.2, 0.2, 0.04);
+                sl.playSound(null, target.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 0.7f, 1.85f);
+            }
         }
     }
 
@@ -630,7 +558,8 @@ public final class Flat2dPhysicsHandler {
             return;
         }
         EntityDimensions cur = event.getNewSize();
-        if (cap.getSurfaceMode() == SurfaceMode.WALL_SPLAT && cap.getAttachedFace() == Direction.UP) {
+        if ((cap.getSurfaceMode() == SurfaceMode.WALL_SPLAT || cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING)
+                && cap.getAttachedFace().getAxis()==Direction.Axis.Y) {
             event.setNewSize(EntityDimensions.scalable(cur.width(), Math.max(0.25f, cur.height() * 0.25f)));
             return;
         }
@@ -660,6 +589,7 @@ public final class Flat2dPhysicsHandler {
             return;
         }
 
+        if (living instanceof ServerPlayer && cap.inSection()) return;
         int detachGrace = living.getPersistentData().getInt(TAG_DETACH_GRACE);
         if (detachGrace > 0) {
             living.getPersistentData().putInt(TAG_DETACH_GRACE, detachGrace - 1);
@@ -672,26 +602,6 @@ public final class Flat2dPhysicsHandler {
         int edgeTicks = living.getPersistentData().getInt(TAG_PAPER_EDGE_TICKS);
         if (edgeTicks > 0) {
             living.getPersistentData().putInt(TAG_PAPER_EDGE_TICKS, edgeTicks - 1);
-            double moveSqr = living.getDeltaMovement().lengthSqr();
-            double stepMoveSqr = (living.getX() - living.xo) * (living.getX() - living.xo)
-                    + (living.getY() - living.yo) * (living.getY() - living.yo)
-                    + (living.getZ() - living.zo) * (living.getZ() - living.zo);
-            if (moveSqr > 0.04 || stepMoveSqr > 0.04) {
-                DamageSource edgeSrc = buildPaperAttackSource(sl, living);
-                for (LivingEntity target : sl.getEntitiesOfClass(LivingEntity.class, living.getBoundingBox().inflate(1.5),
-                        e -> canPaperAttack(living, e))) {
-                    long cdUntil = target.getPersistentData().getLong(TAG_PAPER_CUT_CD);
-                    if (cdUntil <= sl.getGameTime() && target.hurt(edgeSrc, 4.0f)) {
-                        target.getPersistentData().putLong(TAG_PAPER_CUT_CD, sl.getGameTime() + 15L);
-                        target.setDeltaMovement(target.getDeltaMovement().scale(0.15));
-                        target.hurtMarked = true;
-                        sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.REDSTONE_BLOCK.defaultBlockState()),
-                                target.getX(), target.getY() + target.getBbHeight() * 0.6, target.getZ(),
-                                6, 0.2, 0.2, 0.2, 0.04);
-                        sl.playSound(null, target.blockPosition(), SoundEvents.SHEEP_SHEAR, SoundSource.PLAYERS, 0.7f, 1.85f);
-                    }
-                }
-            }
         }
 
         // 1. Wall splat countdown -> seamlessly transitions into cling on that wall or flutter down
@@ -709,13 +619,15 @@ public final class Flat2dPhysicsHandler {
                 living.hurtMarked = true;
             }
             if (st <= 1) {
-                boolean canClingWall = living instanceof ServerPlayer spWall && !spWall.getAbilities().flying
+                boolean canClingWall = !living.isPassenger()
                         && Flat2dSurfaceMatrix.isAttachableSurface(sl, cap.getAttachedBlockPos())
                         && hasClearClingSpace(sl, cap.getAttachedBlockPos(), cap.getAttachedFace());
                 cap.setSurfaceMode(canClingWall ? SurfaceMode.SURFACE_CLING : SurfaceMode.STANDING_PAPER);
-                if (!canClingWall) {
-                    setManagedNoGravity(living, false);
+                if (canClingWall && living instanceof ServerPlayer sp) {
+                    enterSurfaceCling(sp,cap,cap.getAttachedBlockPos(),cap.getAttachedFace(),true);
+                    return;
                 }
+                if (!canClingWall) setManagedNoGravity(living, false);
                 living.refreshDimensions();
                 Flat2dCapabilityEvents.syncToClient(living);
             }
@@ -764,10 +676,15 @@ public final class Flat2dPhysicsHandler {
         // 3. Validate cling before chunk-safe surface queries (never force-load unloaded chunks or hang in mid-air)
         if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
             BlockPos attached = cap.getAttachedBlockPos();
-            boolean invalidCling = afloat || !sl.isLoaded(attached)
+            boolean invalidCling = (afloat && !SurfaceMotion.wrapping(cap) && !SurfaceMotion.buried(living,cap))
+                    || !sl.isLoaded(attached)
                     || attached.distToCenterSqr(living.getX(), living.getY() + living.getBbHeight() * 0.5, living.getZ()) > 9.0
                     || !Flat2dSurfaceMatrix.isAttachableSurface(sl, attached)
-                    || (living instanceof ServerPlayer spFly && spFly.getAbilities().flying);
+                    || living.isPassenger();
+            if (living instanceof ServerPlayer spFly && spFly.getAbilities().flying && !spFly.isSpectator()) {
+                spFly.getAbilities().flying=false;
+                spFly.onUpdateAbilities();
+            }
             if (invalidCling) {
                 cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
                 setManagedNoGravity(living, false);
@@ -788,7 +705,7 @@ public final class Flat2dPhysicsHandler {
         if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
             setManagedNoGravity(living, cap.getAttachedFace() != Direction.UP);
             living.fallDistance = 0.0f;
-            if (living instanceof ServerPlayer sp) {
+            if (living instanceof ServerPlayer sp && !SurfaceMotion.wrapping(cap) && !SurfaceMotion.buried(sp,cap)) {
                 if (cat == SurfaceCategory.SLIME) {
                     Vec3 n = new Vec3(matFace.getStepX(), matFace.getStepY(), matFace.getStepZ());
                     cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
@@ -823,24 +740,7 @@ public final class Flat2dPhysicsHandler {
                         && sp.getPersistentData().getLong("abovethememe:f2d_last_move_tick") < sl.getGameTime() - 1) {
                     double idleSlip = Flat2dSurfaceMatrix.getWallWetSlipSpeed(cat, cap.getWetTicks() > 0, matFace);
                     if (idleSlip > 0.0) {
-                        double ny = sp.getY() - idleSlip;
-                        BlockPos nextWall = BlockPos.containing(sp.getX(), ny + sp.getBbHeight() * 0.4, sp.getZ())
-                                .relative(matFace.getOpposite());
-                        BlockPos floorHit = BlockPos.containing(sp.getX(), ny - 0.1, sp.getZ());
-                        if (Flat2dSurfaceMatrix.isAttachableSurface(sl, floorHit) && hasClearClingSpace(sl, floorHit, Direction.UP)) {
-                            enterSurfaceCling(sp, cap, floorHit, Direction.UP, true);
-                        } else if (Flat2dSurfaceMatrix.isAttachableSurface(sl, nextWall) && hasClearClingSpace(sl, nextWall, matFace)) {
-                            if (!nextWall.equals(matPos)) {
-                                cap.setAttachedBlockPos(nextWall);
-                                Flat2dCapabilityEvents.syncToClient(sp);
-                            }
-                            sp.setPos(sp.getX(), ny, sp.getZ());
-                        } else {
-                            cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
-                            setManagedNoGravity(sp, false);
-                            sp.refreshDimensions();
-                            Flat2dCapabilityEvents.syncToClient(sp);
-                        }
+                        SurfaceMotion.advance(sl,sp,cap,new Vec3(0,-idleSlip,0));
                     }
                 }
             }
@@ -911,7 +811,7 @@ public final class Flat2dPhysicsHandler {
                     }
                 }
             }
-            if (!afloat && living instanceof ServerPlayer sp && detachGrace <= 0 && !sp.isPassenger() && !sp.getAbilities().flying) {
+            if (!afloat && living instanceof ServerPlayer sp && detachGrace <= 0 && !sp.isPassenger() && !sp.isSpectator()) {
                 WallContact wallHit = !sp.onGround() ? findWallInContact(sl, sp, 0.48) : null;
                 BlockPos ceilingHit = (wallHit == null && !sp.onGround() && sp.getDeltaMovement().y > -0.02)
                         ? findCeilingInContact(sl, sp, cap, 0.35)
@@ -924,7 +824,7 @@ public final class Flat2dPhysicsHandler {
                     sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.45f, 1.25f);
                 } else if (sp.onGround() && Flat2dSurfaceMatrix.isAttachableSurface(sl, sp.blockPosition().below())) {
                     BlockPos floorPos = sp.blockPosition().below();
-                    enterSurfaceCling(sp, cap, floorPos, Direction.UP, false);
+                    enterSurfaceCling(sp, cap, floorPos, Direction.UP, true);
                     sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.45f, 1.4f);
                 }
             }
@@ -960,8 +860,15 @@ public final class Flat2dPhysicsHandler {
             clearPaintingCamoInvis(sp);
         }
 
-        if (living instanceof Mob mob && (!ServerConfig.SPEC.isLoaded() || ServerConfig.ENABLE_MONSTER_WALL_CLIMB.get())) {
-            tick2dMonsterClimb(sl, mob, cap);
+        if (living instanceof Mob mob && cap.getSurfaceMode()==SurfaceMode.STANDING_PAPER
+                && mob.onGround() && !afloat && !mob.isPassenger() && detachGrace<=0) {
+            var floor=BlockPos.containing(mob.getX(),mob.getY()-.01,mob.getZ());
+            if (Flat2dSurfaceMatrix.isAttachableSurface(sl,floor)) {
+                cap.setAttachedBlockPos(floor);
+                cap.setAttachedFace(Direction.UP);
+                cap.setSurfaceMode(SurfaceMode.SURFACE_CLING);
+                Flat2dCapabilityEvents.syncToClient(mob);
+            }
         }
     }
 
@@ -1049,102 +956,6 @@ public final class Flat2dPhysicsHandler {
         }
     }
 
-    private static void tick2dMonsterClimb(ServerLevel sl, Mob mob, IFlat2dCapability cap) {
-        if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING
-                && mob.getTarget() != null && mob.getTarget().isAlive()
-                && mob.getY() >= mob.getTarget().getY() + 1.2
-                && mob.distanceToSqr(mob.getTarget()) <= 36.0) {
-            Vec3 pounce = mob.getTarget().position().subtract(mob.position()).normalize();
-            cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
-            setManagedNoGravity(mob, false);
-            mob.setDeltaMovement(pounce.x * 0.58, -0.25, pounce.z * 0.58);
-            mob.hurtMarked = true;
-            mob.refreshDimensions();
-            sl.playSound(null, mob.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.HOSTILE, 0.8f, 1.3f);
-            Flat2dCapabilityEvents.syncToClient(mob);
-            return;
-        }
-        boolean alreadyClinging = cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING;
-        boolean wantsClimb = mob.getBbWidth() <= 3.5f
-                && mob.getTarget() != null && mob.getTarget().isAlive()
-                && (alreadyClinging ? mob.getY() < mob.getTarget().getY() + 1.35 : mob.getTarget().getY() > mob.getY() + 1.5)
-                && (alreadyClinging || ((mob.tickCount + mob.getId()) % 140 < 60 && mob.horizontalCollision));
-        if (wantsClimb) {
-            Vec3 delta = mob.getTarget().position().subtract(mob.position());
-            Vec3 horiz = new Vec3(delta.x, 0.0, delta.z);
-            if (horiz.lengthSqr() > 1e-4 && horiz.lengthSqr() < 256.0) {
-                horiz = horiz.normalize();
-                mob.setDeltaMovement(horiz.x * 0.14, 0.22, horiz.z * 0.14);
-                mob.fallDistance = 0.0f;
-                BlockPos feet = mob.blockPosition();
-                Direction moveDir = Direction.getNearest(horiz.x, 0.0, horiz.z);
-                Direction[] wallOrder = {moveDir, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
-                for (Direction d : wallOrder) {
-                    BlockPos wallPos = Flat2dSurfaceMatrix.isAttachableSurface(sl, feet.relative(d))
-                            ? feet.relative(d)
-                            : (Flat2dSurfaceMatrix.isAttachableSurface(sl, feet.above().relative(d)) ? feet.above().relative(d) : null);
-                    if (wallPos != null) {
-                        Direction face = d.getOpposite();
-                        if (cap.getSurfaceMode() != SurfaceMode.SURFACE_CLING
-                                || cap.getAttachedFace() != face
-                                || !wallPos.equals(cap.getAttachedBlockPos())) {
-                            cap.setSurfaceMode(SurfaceMode.SURFACE_CLING);
-                            cap.setAttachedFace(face);
-                            cap.setAttachedBlockPos(wallPos);
-                            mob.refreshDimensions();
-                            Flat2dCapabilityEvents.syncToClient(mob);
-                        }
-                        break;
-                    }
-                }
-                return;
-            }
-        }
-        if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
-            cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
-            setManagedNoGravity(mob, false);
-            mob.refreshDimensions();
-            Flat2dCapabilityEvents.syncToClient(mob);
-        }
-    }
-
-    @SubscribeEvent
-    public static void onLivingAttack(LivingIncomingDamageEvent event) {
-        LivingEntity victim = event.getEntity();
-        if (victim.level().isClientSide) {
-            return;
-        }
-        IFlat2dCapability cap = Flat2dCapabilityProvider.get(victim).orElse(null);
-        if (cap == null || !cap.is2d()) {
-            return;
-        }
-        // Thin paper side-profile dodge (45% projectile dodge, 25% melee dodge when clinging)
-        boolean projDodge = cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING
-                && event.getSource().is(DamageTypeTags.IS_PROJECTILE)
-                && victim.getRandom().nextFloat() < 0.45f;
-        boolean isMeleeAttack = event.getSource().getDirectEntity() instanceof LivingEntity
-                && !event.getSource().is(DamageTypeTags.IS_PROJECTILE)
-                && !event.getSource().is(DamageTypeTags.IS_EXPLOSION)
-                && !event.getSource().is(DamageTypeTags.IS_FIRE)
-                && !event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY);
-        boolean meleeDodge = cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING
-                && isMeleeAttack
-                && victim.getRandom().nextFloat() < 0.25f;
-        if (projDodge || meleeDodge) {
-            event.setCanceled(true);
-            if (victim.level() instanceof ServerLevel sl) {
-                sl.playSound(null, victim.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.7f, 1.7f);
-                sl.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.WHITE_WOOL.defaultBlockState()),
-                        victim.getX(), victim.getY() + 0.4, victim.getZ(), 6, 0.2, 0.2, 0.2, 0.04);
-                if (victim instanceof ServerPlayer sp
-                        && com.abovethememe.core.conceptknife.ConceptSight.canSee(sp)) {
-                    sp.displayClientMessage(net.minecraft.network.chat.Component.literal("✦ 纸片侧身躲开了来袭攻击！")
-                            .withStyle(net.minecraft.ChatFormatting.AQUA), true);
-                }
-            }
-        }
-    }
-
     private static boolean isShearsTool(ItemStack stack) {
         return !stack.isEmpty() && (stack.getItem() instanceof ShearsItem
                 || stack.canPerformAction(ItemAbilities.SHEARS_HARVEST)
@@ -1211,6 +1022,14 @@ public final class Flat2dPhysicsHandler {
             }
         }
         BlockPos dest = targetGap.relative(passDir);
+        if (cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING) {
+            Vec3 to = Vec3.atBottomCenterOf(dest);
+            if (cap.getAttachedFace()!=Direction.UP
+                    || !SurfaceMotion.intact(sl,cap.getAttachedBlockPos(),Direction.UP,sp.position(),to.subtract(sp.position()))
+                    || !landOnFace(sp,cap,dest.below(),Direction.UP)) return;
+            sl.playSound(null,dest,SoundEvents.BOOK_PAGE_TURN,SoundSource.PLAYERS,.8f,1.55f);
+            return;
+        }
         if (!sl.isLoaded(dest)
                 || !sl.getBlockState(dest).getCollisionShape(sl, dest).isEmpty()
                 || !sl.getBlockState(dest.above()).getCollisionShape(sl, dest.above()).isEmpty()) {
@@ -1431,6 +1250,7 @@ public final class Flat2dPhysicsHandler {
         sl.sendParticles(ParticleTypes.PORTAL, src.getX(), src.getY(), src.getZ(), 14, 0.3, 0.4, 0.3, 0.08);
         if (Flat2dSurfaceMatrix.isAttachableSurface(sl, behindPos) && hasClearClingSpace(sl, behindPos, face)) {
             cap.setSurfaceMode(SurfaceMode.SURFACE_CLING);
+            cap.setFold(null);
             cap.setAttachedBlockPos(behindPos);
             cap.setAttachedFace(face);
             setManagedNoGravity(sp, true);

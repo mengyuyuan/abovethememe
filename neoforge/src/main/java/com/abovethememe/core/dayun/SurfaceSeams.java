@@ -14,7 +14,8 @@ import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.particles.DustParticleOptions;
+import com.abovethememe.network.ModNetwork;
+import com.abovethememe.network.SurfaceEdges;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -36,7 +37,6 @@ import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
-import org.joml.Vector3f;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -50,7 +50,7 @@ import java.util.UUID;
 public final class SurfaceSeams implements RuleLayer {
     private static final String TICKET="abovethememe:loose_edge";
     private static final String COOLDOWN="abovethememe:seam_after";
-    private static final String HINT="用纸点另一面的边，限同维度 32 格。贴回原边复原。";
+    private static final String HINT="裁开后两侧断路。贴回原边复原，或接到同维度 32 格内的另一条边。";
     private static final int LIMIT=512;
     private static final Direction[] SIDES=Direction.values();
 
@@ -130,6 +130,7 @@ public final class SurfaceSeams implements RuleLayer {
     /** Dimension-local persistent ledger, indexed by the two exits and by the loose paper nonce. */
     public static final class Ledger extends SavedData {
         private final Map<Edge,Link> exits=new HashMap<>();
+        private final Map<ServerPlayer,SurfaceEdges> shown=new java.util.WeakHashMap<>();
         private final Map<UUID,Link> links=new HashMap<>();
         private final Map<BlockPos,List<Edge>> anchors=new HashMap<>();
         private void add(Edge edge,Link l) {
@@ -225,13 +226,23 @@ public final class SurfaceSeams implements RuleLayer {
         return result.allowed(sp) && result.clear(f.level())?result:null;
     }
 
+    @Nullable private static Edge opposite(ServerLevel level, Edge edge) {
+        var other=SurfaceMotion.neighbor(level,new SurfaceGrid.Edge(edge.pos,edge.face,edge.out));
+        return other==null ? null : edge(other);
+    }
+
+    private static boolean otherBankBusy(ServerLevel level,Ledger data,Edge edge) {
+        var other=opposite(level,edge);
+        return other!=null && data.current(level,other)!=null;
+    }
+
     @Override public void list(Focus f,List<TraitEntry> rows) {
         Edge edge=aimed(f);
         if (edge==null) return;
         var data=ledger(f.level());
         var l=data.current(f.level(),edge);
         if (l==null) {
-            if (data.links.size()<LIMIT) row(rows,edge.key(),"[二维] 裁边 · "+edge.label(),HINT);
+            if (data.links.size()<LIMIT && !otherBankBusy(f.level(),data,edge)) row(rows,edge.key(),"[二维] 裁边 · "+edge.label(),HINT);
         } else if (l.editable(f.actor())) {
             row(rows,l.key(edge),"[二维] "+(l.b==null?"补领":"拆线")+" · "+edge.label(),
                     (l.b==null?"补领后旧纸失效。":"断开与 "+l.other(edge).where()+" 的缝线。")+HINT);
@@ -243,7 +254,7 @@ public final class SurfaceSeams implements RuleLayer {
         if (edge==null) return ItemStack.EMPTY;
         var data=ledger(f.level());
         var prev=data.current(f.level(),edge);
-        if (prev==null ? !edge.key().equals(key) || data.links.size()>=LIMIT
+        if (prev==null ? !edge.key().equals(key) || data.links.size()>=LIMIT || otherBankBusy(f.level(),data,edge)
                 : !prev.editable(f.actor()) || !prev.key(edge).equals(key)) return ItemStack.EMPTY;
         data.remove(prev);
         var l=new Link(f.actor().getUUID(),UUID.randomUUID(),edge,kind(f.level(),edge.pos),null,"");
@@ -271,14 +282,14 @@ public final class SurfaceSeams implements RuleLayer {
         }
         Edge edge=aimed(f);
         if (edge==null) return fail(sp,"请对准有权限的完整方块露出面的边缘。");
-        if (prev.a.equals(edge)) {
+        if (prev.a.equals(edge) || prev.a.equals(opposite(level,edge))) {
             data.remove(prev);
             ConceptSight.tell(sp, Component.literal("原边已恢复　"+edge.where()),true);
             return true;
         }
         if (prev.a.pos.distSqr(edge.pos)>32*32 || !prev.a.allowed(sp) || !prev.a.clear(level))
             return fail(sp,"两端须在 32 格内，已加载、露出且允许交互。");
-        if (data.current(level,edge)!=null) return fail(sp,"该边已裁开，请先复原。");
+        if (data.current(level,edge)!=null || otherBankBusy(level,data,edge)) return fail(sp,"该边已裁开，请先复原。");
         data.remove(prev);
         data.put(new Link(prev.owner,UUID.randomUUID(),prev.a,prev.first,edge,kind(level,edge.pos)));
         ConceptSight.tell(sp, Component.literal("已缝合　"+prev.a.where()+" ⇄ "+edge.where())
@@ -286,35 +297,28 @@ public final class SurfaceSeams implements RuleLayer {
         return true;
     }
 
-    @Nullable private static Edge exit(ServerLevel level,Entity entity,BlockPos support,Direction face,Vec3 step,Vec3 next,
-                                        @Nullable ServerPlayer player) {
+    private static Edge edge(SurfaceGrid.Edge e) { return new Edge(e.block(),e.face(),e.out()); }
+
+    /** 0 keeps the ordinary adjacency, -1 cuts it, +1 leads into a stitched exit.
+     * The opposite bank of a cut cannot enter the old tile the wrong way round. */
+    static int passage(ServerLevel level,SurfaceGrid.Edge from,@Nullable SurfaceGrid.Edge back) {
         var data=ledger(level);
-        var edges=data.anchors.get(support);
-        if (edges==null || entity.getPersistentData().getLong(COOLDOWN)>level.getGameTime()
-                || !entity.isAlive() || entity.isSpectator() || !level.isLoaded(support)
-                || support.distToCenterSqr(entity.position())>6.25 || !Double.isFinite(step.lengthSqr())
-                || !Double.isFinite(next.lengthSqr()) || next.distanceToSqr(entity.position().add(step))>.0001
+        if (data.links.isEmpty()) return 0;
+        var link=data.current(level,edge(from));
+        if (link!=null) return link.b==null ? -1 : 1;
+        return back!=null && data.current(level,edge(back))!=null ? -1 : 0;
+    }
+
+    @Nullable private static Edge exit(ServerLevel level,Entity entity,SurfaceGrid.Edge crossed,
+                                        @Nullable ServerPlayer player) {
+        if (crossed==null || entity.getPersistentData().getLong(COOLDOWN)>level.getGameTime()
+                || !entity.isAlive() || entity.isSpectator() || !level.isLoaded(crossed.block())
+                || crossed.block().distToCenterSqr(entity.position())>6.25
                 || player!=null && (player.isSpectator() || !player.isAlive()
                 || VoidPrisonManager.isImprisoned(player.getUUID()))) return null;
-        Vec3 local=next.subtract(Vec3.atCenterOf(support));
-        if (face.getAxis().isHorizontal())
-            local=local.add(0,entity instanceof ServerPlayer ? entity.getBbHeight()*.4 : .1,0);
-        Edge edge=null;
-        double earliest=2;
-        for (Edge e:edges) {
-            if (e.face!=face || data.exits.get(e).b==null) continue;
-            Vec3 axis=vec(e.out);
-            double slope=step.dot(axis), end=local.dot(axis);
-            if (slope<=.001 || end<.5-1e-6 || end-slope>.5+1e-6) continue;
-            double t=1-(end-.5)/slope;
-            if (t<earliest && Math.abs(local.subtract(step.scale(1-t)).dot(vec(face).cross(axis)))<=.50001) {
-                edge=e;
-                earliest=t;
-            }
-        }
-        if (edge==null) return null;
-        var link=data.current(level,edge);
-        if (link==null) return null;
+        Edge edge=edge(crossed);
+        var link=ledger(level).current(level,edge);
+        if (link==null || link.b==null) return null;
         var other=link.other(edge);
         if (!edge.clear(level) || !other.clear(level) || player!=null && (!edge.allowed(player) || !other.allowed(player)))
             return null;
@@ -329,19 +333,33 @@ public final class SurfaceSeams implements RuleLayer {
     public static boolean cross(ServerPlayer sp,IFlat2dCapability cap,BlockPos support,Direction face,Vec3 step,Vec3 next) {
         if (!cap.is2d() || cap.getSurfaceMode()!=IFlat2dCapability.SurfaceMode.SURFACE_CLING
                 || cap.getAttachedFace()!=face || !support.equals(cap.getAttachedBlockPos()) || sp.isPassenger()) return false;
+        if (!validStep(sp,step,next)) return false;
+        return cross(sp,cap,SurfaceMotion.trace(sp.serverLevel(),sp,support,face,step).portal());
+    }
+
+    private static boolean validStep(Entity entity,Vec3 step,Vec3 next) {
+        return Double.isFinite(step.lengthSqr()) && next.distanceToSqr(entity.position().add(step))<=.0001;
+    }
+
+    static boolean cross(ServerPlayer sp,IFlat2dCapability cap,SurfaceGrid.Edge crossed) {
         var level=sp.serverLevel();
-        Edge to=exit(level,sp,support,face,step,next,sp);
+        Edge to=exit(level,sp,crossed,sp);
         if (to==null || !Flat2dPhysicsHandler.landOnFace(sp,cap,to.pos,to.face)) return false;
         passed(level,sp,to);
         return true;
     }
 
     public static boolean crossTruck(ServerLevel level,DayunFlatEntity truck,Vec3 step,Vec3 next) {
+        if (!validStep(truck,step,next)) return false;
+        return crossTruck(level,truck,SurfaceMotion.trace(level,truck,truck.getSupportPos(),truck.getAttachedFace(),step).portal());
+    }
+
+    public static boolean crossTruck(ServerLevel level,DayunFlatEntity truck,SurfaceGrid.Edge crossed) {
         if (truck.level()!=level || truck.getPassengers().size()>1) return false;
         var rider=truck.getFirstPassenger() instanceof ServerPlayer sp ? sp : null;
         if (truck.isVehicle() && (rider==null || !Flat2dCapabilityProvider.get(rider).map(IFlat2dCapability::is2d).orElse(false)))
             return false;
-        var to=exit(level,truck,truck.getSupportPos(),truck.getAttachedFace(),step,next,rider);
+        var to=exit(level,truck,crossed,rider);
         if (to==null) return false;
         var face=to.face;
         double normal=face.getAxis().isHorizontal() && rider!=null ? .74 : .55;
@@ -393,31 +411,34 @@ public final class SurfaceSeams implements RuleLayer {
 
     /** Draw short stitches along the selected edge. Both ends share a thread colour. */
     @SubscribeEvent public static void tick(net.neoforged.neoforge.event.tick.LevelTickEvent.Post event) {
-        if (!(event.getLevel() instanceof ServerLevel level) || level.getGameTime()%10!=0) return;
+        if (!(event.getLevel() instanceof ServerLevel level) || level.getGameTime()%4!=0) return;
         var data=ledger(level);
-        if (data.links.isEmpty()) return;
+        if (data.links.isEmpty() && data.shown.isEmpty()) return;
         for (Link l:List.copyOf(data.links.values())) if (!l.valid(level)) data.remove(l);
+        data.shown.keySet().removeIf(p->p.level()!=level || p.isRemoved());
         for (var sp:level.players()) {
             boolean flat=Flat2dCapabilityProvider.get(sp).map(IFlat2dCapability::is2d).orElse(false);
-            if (!flat && !ConceptSight.canSee(sp)
-                    && !"seam:stitch".equals(ConceptRules.key(sp.getMainHandItem()))) continue;
-            int shown=0;
-            for (var row:data.exits.entrySet()) {
-                var edge=row.getKey();
-                var l=row.getValue();
-                if (edge.pos.distToCenterSqr(sp.position())>18*18 || !level.isLoaded(edge.pos)
-                        || l.b==null && !l.editable(sp) || sp.getEyePosition().subtract(edge.center()).dot(vec(edge.face))<0) continue;
-                float hue=(l.id.hashCode()&255)/255f;
-                var color=l.b==null ? new Vector3f(1,.58f,.2f)
-                        : new Vector3f(.18f+.6f*hue,.9f-.5f*hue,1);
-                var thread=new DustParticleOptions(color,.56f);
-                Vec3 axis=vec(edge.face).cross(vec(edge.out));
-                for (int i=-2;i<=2;i++) {
-                    Vec3 p=edge.center().add(axis.scale(i*.19)).subtract(vec(edge.out).scale(i==0?.08:0));
-                    level.sendParticles(sp,thread,false,p.x,p.y,p.z,1,0,0,0,0);
+            boolean all=flat || ConceptSight.canSee(sp);
+            var nearby=new ArrayList<SurfaceEdges.Stroke>();
+            if (all || "seam:stitch".equals(ConceptRules.key(sp.getMainHandItem()))) {
+                for (var row:data.exits.entrySet()) {
+                    var edge=row.getKey();
+                    var link=row.getValue();
+                    if (!all && !link.editable(sp) || edge.pos.distToCenterSqr(sp.position())>24*24
+                            || !level.isLoaded(edge.pos)) continue;
+                    int dye=link.b==null ? 0 : 1+(link.id.hashCode()&7);
+                    nearby.add(new SurfaceEdges.Stroke(edge.pos,edge.face,edge.out,dye));
                 }
-                if (++shown>=12) break;
             }
+            if (nearby.size()>SurfaceEdges.LIMIT) {
+                nearby.sort(java.util.Comparator.comparingDouble(c->c.block().distToCenterSqr(sp.position())));
+                nearby.subList(SurfaceEdges.LIMIT,nearby.size()).clear();
+            }
+            var snapshot=new SurfaceEdges(List.copyOf(nearby));
+            if (snapshot.equals(data.shown.getOrDefault(sp,SurfaceEdges.EMPTY))) continue;
+            if (nearby.isEmpty()) data.shown.remove(sp);
+            else data.shown.put(sp,snapshot);
+            ModNetwork.sendToPlayer(sp,snapshot);
         }
     }
 }
