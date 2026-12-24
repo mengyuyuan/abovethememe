@@ -37,29 +37,43 @@ public final class SurfaceMotion {
 
     /** The last held direction is consumed once per server tick. A stop packet
      * clears it immediately. A missing client cannot leave an avatar circling. */
-    private record Grip(BlockPos support,long tick,float forward,float strafe) {}
+    // An Alt grip stays on one block. F6 input travels in the moving body's
+    // axes, so the same key stays valid when a packet crosses a block edge.
+    private record Grip(BlockPos anchor,long tick,float forward,float strafe) {}
     private static final Map<ServerPlayer,Grip> GRIPS=new WeakHashMap<>();
 
     static void grip(ServerPlayer p,IFlat2dCapability cap,float forward,float strafe) {
         if (forward==0 && strafe==0) GRIPS.remove(p);
-        else GRIPS.put(p,new Grip(cap.getAttachedBlockPos(),p.serverLevel().getGameTime(),forward,strafe));
+        else GRIPS.put(p,new Grip(wrapping(cap)?cap.getAttachedBlockPos():null,p.serverLevel().getGameTime(),forward,strafe));
     }
 
-    static void stepGrip(ServerPlayer p,IFlat2dCapability cap) {
+    static void stepPlayer(ServerPlayer p,IFlat2dCapability cap) {
         var held=GRIPS.get(p);
-        if (held==null) return;
         var level=p.serverLevel();
         long tick=level.getGameTime();
-        if (!wrapping(cap) || !controlled(p) || tick<held.tick || tick-held.tick>2
-                || !held.support.equals(cap.getAttachedBlockPos()) || !Flat2dSurfaceMatrix.isAttachableSurface(level,held.support)) {
+        if (!controlled(p) || cap.inSection()) {
             GRIPS.remove(p);
             return;
         }
-        if (p.getPersistentData().getLong("abovethememe:f2d_last_move_tick")==tick) return;
+        var support=cap.getAttachedBlockPos();
+        if (held!=null && (tick<held.tick || tick-held.tick>2
+                || (held.anchor!=null)!=wrapping(cap)
+                || held.anchor!=null && !held.anchor.equals(support)
+                || !level.isLoaded(support) || !Flat2dSurfaceMatrix.isAttachableSurface(level,support))) {
+            GRIPS.remove(p);
+            held=null;
+        }
+        var current=SurfaceFlow.current(p,cap);
+        if (held==null || p.getPersistentData().getLong("abovethememe:f2d_last_move_tick")==tick) {
+            if (current.lengthSqr()>1e-8) advance(level,p,cap,current);
+            return;
+        }
         p.getPersistentData().putLong("abovethememe:f2d_last_move_tick",tick);
         var face=cap.getAttachedFace();
-        Flat2dPhysicsHandler.applyTangentSurfaceStep(level,p,cap,0,0,0,held.forward,held.strafe);
-        com.abovethememe.photo.PhotoWalk.step(p,cap,held.support,face);
+        // Resolve the input and water as one step, never two snapshots that
+        // alternately pull the camera towards the bank and down the stream.
+        Flat2dPhysicsHandler.applyTangentSurfaceStep(level,p,cap,0,0,held.forward,held.strafe,true,current);
+        com.abovethememe.photo.PhotoWalk.step(p,cap,support,face);
     }
 
     public static Edge neighbor(Level level, Edge e) {

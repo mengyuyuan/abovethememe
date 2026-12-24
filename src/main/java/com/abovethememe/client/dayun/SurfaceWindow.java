@@ -34,7 +34,7 @@ import org.joml.Quaternionf;
  * range in front of the camera so opaque cover does not require chunk rebuilds.
  * The rest of the level (including other people's view of it) is never altered. */
 public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, double distance,
-                            BlockPos support,Direction face,boolean around,boolean section) {
+                            BlockPos support,Direction face,boolean around,boolean section,FoldFrame frame) {
     private static final ResourceLocation WHITE=ResourceLocation.fromNamespaceAndPath("abovethememe","textures/misc/white.png");
 
     private static void point(VertexConsumer out,PoseStack.Pose pose,Vec3 at,int color) {
@@ -252,7 +252,7 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
     private void projection(Minecraft mc,PoseStack stack,MultiBufferSource out,float partial,
                             Vec3 u,Vec3 v,Vec3 n,SurfaceSpace space) {
         var cap=Flat2dCapabilityProvider.existing(mc.player);
-        Vec3 top=Flat2dView.surfaceUp(cap), cameraUp=Vec3.directionFromRotation(pitch-90,yaw);
+        Vec3 top=frame==null?Flat2dView.surfaceUp(cap):frame.head(), cameraUp=Vec3.directionFromRotation(pitch-90,yaw);
         double roll=Math.atan2(top.cross(cameraUp).dot(n),top.dot(cameraUp));
         stack.mulPose(new Quaternionf().rotationAxis((float)roll,(float)n.x,(float)n.y,(float)n.z));
         // All billboards, the pointer and the live blocks use the same plane.
@@ -347,7 +347,7 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
             if (!section && !around) {
                 var space=SurfaceSpace.of(mc.player);
                 if (space!=null) {
-                    projection(mc,stack,out,partial,u,v,n,space);
+                    projection(mc,stack,out,partial,u,v,n,frame==null?space:new SurfaceSpace(focus,face));
                     return;
                 }
             }

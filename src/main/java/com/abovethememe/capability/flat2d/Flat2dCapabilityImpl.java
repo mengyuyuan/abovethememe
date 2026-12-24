@@ -12,6 +12,12 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
     @Override public FoldMap.Pose getFold() { return fold; }
     @Override public void setFold(FoldMap.Pose pose) { fold=pose; }
 
+    private boolean freeRoam;
+    @Override public boolean isFreeRoam() { return freeRoam; }
+    @Override public void setFreeRoam(boolean enabled) {
+        freeRoam=enabled && is2d && surfaceMode==SurfaceMode.STANDING_PAPER;
+    }
+
     private boolean is2d = false;
     private SurfaceMode surfaceMode = SurfaceMode.STANDING_PAPER;
     private Direction attachedFace = Direction.UP;
@@ -43,6 +49,7 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
     @Override
     public void setSurfaceMode(SurfaceMode mode) {
         if (mode!=SurfaceMode.SURFACE_CLING) fold=null;
+        if (mode!=SurfaceMode.STANDING_PAPER) freeRoam=false;
         this.surfaceMode = mode != null ? mode : SurfaceMode.STANDING_PAPER;
     }
 
@@ -120,6 +127,7 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
     public void resetTo3d() {
         this.fold = null;
         this.is2d = false;
+        this.freeRoam = false;
         this.surfaceMode = SurfaceMode.STANDING_PAPER;
         this.attachedFace = Direction.UP;
         this.attachedBlockPos = BlockPos.ZERO;
@@ -141,6 +149,7 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
     public CompoundTag serializeNBT() {
         CompoundTag tag = new CompoundTag();
         tag.putBoolean("is2d", is2d);
+        if (freeRoam) tag.putBoolean("freeRoam",true);
         tag.putInt("surfaceMode", surfaceMode.ordinal());
         tag.putInt("attachedFace", attachedFace.get3DDataValue());
         tag.putLong("attachedBlockPos", attachedBlockPos.asLong());
@@ -167,6 +176,7 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
         }
         this.is2d = tag.getBoolean("is2d");
         this.surfaceMode = SurfaceMode.fromOrdinal(tag.getInt("surfaceMode"));
+        setFreeRoam(tag.getBoolean("freeRoam"));
         this.attachedFace = Direction.from3DDataValue(tag.getInt("attachedFace"));
         this.attachedBlockPos = BlockPos.of(tag.getLong("attachedBlockPos"));
         fold=surfaceMode==SurfaceMode.SURFACE_CLING && tag.contains("foldAngle") ?

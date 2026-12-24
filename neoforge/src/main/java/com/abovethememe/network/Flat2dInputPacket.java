@@ -22,7 +22,9 @@ public class Flat2dInputPacket {
         PAPER_DIVE_TICK,
         WRAP_BLOCK,
         TOGGLE_SECTION,
-        SECTION_MOVE;
+        SECTION_MOVE,
+        PLANE_MOVE,
+        TOGGLE_FREE_ROAM;
 
         public static Action fromOrdinal(int ord) {
             Action[] vals = values();

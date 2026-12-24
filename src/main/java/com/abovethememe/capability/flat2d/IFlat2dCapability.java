@@ -43,6 +43,10 @@ public interface IFlat2dCapability {
         return getSurfaceMode()==SurfaceMode.SURFACE_CLING && getFold()!=null && getFold().section();
     }
 
+    /** Unfold into the world without restoring thickness or automatically sticking on landing. */
+    boolean isFreeRoam();
+    void setFreeRoam(boolean enabled);
+
     int getWetTicks();
     void setWetTicks(int ticks);
 

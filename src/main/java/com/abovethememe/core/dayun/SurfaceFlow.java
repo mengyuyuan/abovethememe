@@ -77,10 +77,10 @@ public record SurfaceFlow(FluidState fluid,Vec3 velocity,double height) {
         return DRY;
     }
 
-    static void carry(ServerPlayer p,IFlat2dCapability cap) {
-        if (!SurfaceMotion.controlled(p) || SurfaceMotion.wrapping(cap) || SurfaceMotion.buried(p,cap)) return;
+    static Vec3 current(ServerPlayer p,IFlat2dCapability cap) {
+        if (!SurfaceMotion.controlled(p) || SurfaceMotion.wrapping(cap) || SurfaceMotion.buried(p,cap)) return Vec3.ZERO;
         var flow=at(p.serverLevel(),SurfaceRoute.onFace(p,cap));
-        if (!flow.wet()) return;
+        if (!flow.wet()) return Vec3.ZERO;
         if (flow.lava()) {
             if (cap.getCharTicks()==0) {
                 cap.setCharTicks(30);
@@ -90,8 +90,7 @@ public record SurfaceFlow(FluidState fluid,Vec3 velocity,double height) {
             cap.setWetTicks(Math.max(cap.getWetTicks(),12));
             p.clearFire();
         }
-        Vec3 drift=flow.drift();
-        if (drift.lengthSqr()>1e-8) SurfaceMotion.advance(p.serverLevel(),p,cap,drift);
+        return flow.drift();
     }
 
     public Vec3 drift() { return velocity.scale(lava()?.027:.069); }
