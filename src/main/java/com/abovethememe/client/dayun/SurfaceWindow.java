@@ -1,12 +1,19 @@
 package com.abovethememe.client.dayun;
 
+import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
 import com.abovethememe.core.dayun.FoldMap;
+import com.abovethememe.core.dayun.SurfaceSpace;
+import com.abovethememe.core.dayun.SurfaceFlow;
 import com.abovethememe.core.dayun.SurfaceMotion;
 import com.abovethememe.core.dayun.SurfaceGrid;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.BiomeColors;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
@@ -16,6 +23,12 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.joml.Quaternionf;
 
 /** A camera-local cutaway, built from the live level. Render into a small depth
  * range in front of the camera so opaque cover does not require chunk rebuilds.
@@ -57,6 +70,11 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
 
     private void block(Minecraft mc,PoseStack stack,MultiBufferSource out,BlockPos b,
                        Vec3 shift,int light,boolean shallow,float size) {
+        block(mc,stack,out,b,shift,light,shallow,size,face);
+    }
+
+    private void block(Minecraft mc,PoseStack stack,MultiBufferSource out,BlockPos b,
+                       Vec3 shift,int light,boolean shallow,float size,Direction side) {
         if (!mc.level.isLoaded(b)) return;
         var state=mc.level.getBlockState(b);
         if (state.isAir() || state.getRenderShape()==RenderShape.INVISIBLE) return;
@@ -64,7 +82,7 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
         stack.pushPose();
         try {
             stack.translate(center.x,center.y,center.z);
-            if (shallow) flatten(stack,.08f);
+            if (shallow) flatten(stack,.08f,side);
             if (size!=1) stack.scale(size,size,size);
             stack.translate(-.5,-.5,-.5);
             mc.getBlockRenderer().renderSingleBlock(state,stack,out,light,OverlayTexture.NO_OVERLAY);
@@ -107,7 +125,195 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
         }
     }
 
-    private void flatten(PoseStack stack,float z) {
+    private static float edgeHeight(Minecraft mc,BlockPos next,FluidState fluid,float height) {
+        var other=mc.level.getFluidState(next);
+        if (!other.getType().isSame(fluid.getType())) return height;
+        float adjacent=other.getHeight(mc.level,next);
+        return adjacent>=1 || height>=1 ? 1 : (height+adjacent)*.5f;
+    }
+
+    /** Single-block renderers omit liquid meshes. Draw the live atlas animation
+     * with the two heights of this section only; no foreground stream may leak in. */
+    private void liquid(Minecraft mc,PoseStack stack,MultiBufferSource out,BlockPos pos,Vec3 n,Vec3 u,Vec3 shift) {
+        if (!mc.level.isLoaded(pos)) return;
+        var fluid=mc.level.getFluidState(pos);
+        if (fluid.isEmpty()) return;
+        boolean lava=fluid.is(FluidTags.LAVA);
+        if (!lava && !fluid.is(FluidTags.WATER)) return;
+        float h=fluid.getHeight(mc.level,pos);
+        Direction right=face.getCounterClockWise();
+        float leftY=edgeHeight(mc,pos.relative(right.getOpposite()),fluid,h);
+        float rightY=edgeHeight(mc,pos.relative(right),fluid,h);
+        String spriteName=(lava?"block/lava":"block/water")+(fluid.isSource()?"_still":"_flow");
+        var atlas=mc.getTextureAtlas(TextureAtlas.LOCATION_BLOCKS);
+        var sprite=atlas.apply(ResourceLocation.fromNamespaceAndPath("minecraft",spriteName));
+        int color=lava?0xffffff:BiomeColors.getAverageWaterColor(mc.level,pos);
+        var brush=out.getBuffer(RenderType.entityTranslucent(TextureAtlas.LOCATION_BLOCKS));
+        Vec3 base=Vec3.atCenterOf(pos).subtract(focus).add(shift).add(n.scale(.057)).add(0,-.5,0);
+        for (int i=0;i<4;i++) {
+            boolean rightSide=i==1 || i==2;
+            float height=i<2 ? 0 : rightSide?rightY:leftY;
+            Vec3 v=base.add(u.scale(rightSide?.5:-.5)).add(0,height,0);
+            float texV=sprite.getV1()+(sprite.getV0()-sprite.getV1())*height;
+            DayunFlatRenderer.point(brush,stack.last(),(float)v.x,(float)v.y,(float)v.z,
+                    rightSide?sprite.getU1():sprite.getU0(),texV,color,lava?255:218);
+        }
+    }
+
+    // Cast along this face normal for the visible terrain. A distant hill
+    // changes the picture but never decides which block the walker steps on.
+    private BlockPos exposed(Minecraft mc,BlockPos cell) {
+        if (!mc.level.isLoaded(cell)) return null;
+        Direction search=mc.level.getBlockState(cell).isAir()?face.getOpposite():face;
+        BlockPos best=null;
+        for (int k=0;k<=16;k++,cell=cell.relative(search)) {
+            if (!mc.level.isLoaded(cell)) break;
+            var state=mc.level.getBlockState(cell);
+            if (state.isAir() || state.getRenderShape()==RenderShape.INVISIBLE) {
+                if (best!=null) return best;
+            } else {
+                best=cell;
+                if (search!=face) return cell;
+            }
+        }
+        return best;
+    }
+
+    private record Cell(BlockPos block,int light,SurfaceFlow flow,FoldMap.Tile fold,Quaternionf rotation) {}
+    private record Frame(WeakReference<Object> world,BlockPos support,Direction face,long tick,List<Cell> tiles,
+                         Map<BlockPos,FoldMap.Tile> folds) {}
+    private static Frame cached;
+
+    /** Only the camera/player move between simulation ticks. Do not cast a
+     * fresh column for every pixel grid cell on each frame of a fast client. */
+    private static Quaternionf axes(Vec3 u,Vec3 v,Vec3 n) {
+        return new Quaternionf().setFromNormalized(new org.joml.Matrix3f(
+                (float)u.x,(float)u.y,(float)u.z,
+                (float)v.x,(float)v.y,(float)v.z,
+                (float)n.x,(float)n.y,(float)n.z));
+    }
+
+    FoldMap.Tile turnAt(BlockPos base) {
+        var frame=cached;
+        return frame==null || frame.world.get()!=Minecraft.getInstance().level ||
+                !support.equals(frame.support) || face!=frame.face?null:frame.folds.get(base);
+    }
+
+    private List<Cell> terrain(Minecraft mc,Vec3 u,Vec3 v) {
+        long tick=mc.level.getGameTime();
+        if (cached!=null && cached.world.get()==mc.level && cached.tick==tick &&
+                support.equals(cached.support) && face==cached.face) return cached.tiles;
+        var cells=new ArrayList<Cell>(361);
+        Vec3 bottom=new Vec3(0,-.499,0);
+        SurfaceGrid.Connections links=edge->FoldBridgeRenderer.cut(edge)?null:
+                SurfaceMotion.adjacent(mc.level,edge,false);
+        var folds=FoldMap.neighbours(support,face,links);
+        for (int i=-9;i<=9;i++) for (int j=-9;j<=9;j++) {
+            var base=support.offset((int)(u.x*i+v.x*j),(int)(u.y*i+v.y*j),(int)(u.z*i+v.z*j));
+            var fold=folds.get(base);
+            var block=fold==null?exposed(mc,base):fold.block();
+            if (block==null) continue;
+            var side=fold==null?face:fold.face();
+            int light=fold==null?Math.max(5,15-block.distManhattan(base)*2):13;
+            var foot=side.getAxis().isHorizontal()?bottom:Vec3.ZERO;
+            var flow=SurfaceFlow.sample(mc.level,new SurfaceGrid.Point(block,side,foot),links);
+            Quaternionf turn=fold==null?null:axes(u,v,SurfaceGrid.normal(face))
+                    .mul(axes(fold.u(),fold.v(),SurfaceGrid.normal(side)).conjugate());
+            cells.add(new Cell(block,(light<<20)|(light<<4),flow,fold,turn));
+        }
+        cached=new Frame(new WeakReference<>(mc.level),support,face,tick,cells,folds);
+        return cells;
+    }
+
+    private void film(Minecraft mc,PoseStack stack,MultiBufferSource out,Cell cell,Vec3 c,Vec3 u,Vec3 v,Vec3 n) {
+        var flow=cell.flow;
+        Direction side=cell.fold==null?face:cell.fold.face();
+        var atlas=mc.getTextureAtlas(TextureAtlas.LOCATION_BLOCKS);
+        String fluid=flow.lava()?"lava":"water";
+        Vec3 velocity=flow.velocity().normalize();
+        boolean moving=velocity.lengthSqr()>.001;
+        var sprite=atlas.apply(ResourceLocation.fromNamespaceAndPath("minecraft","block/"+fluid+(moving?"_flow":"_still")));
+        int color=flow.lava()?0xffffff:BiomeColors.getAverageWaterColor(mc.level,cell.block.relative(side));
+        double across=velocity.dot(u), up=velocity.dot(v);
+        var brush=out.getBuffer(RenderType.entityTranslucent(TextureAtlas.LOCATION_BLOCKS));
+        for (int i=0;i<4;i++) {
+            boolean right=i==1 || i==2;
+            double h=i<2?0:side.getAxis().isHorizontal()?flow.height():1;
+            Vec3 w=c.add(n.scale(.008)).add(u.scale(right?.5:-.5)).add(v.scale(h-.5));
+            double x=right?.5:-.5,y=h-.5;
+            float texX=(float)(.5+(moving?(-up*x+across*y)*.5:x));
+            float texY=(float)(.5+(moving?(across*x+up*y)*.5:-y));
+            DayunFlatRenderer.point(brush,stack.last(),(float)w.x,(float)w.y,(float)w.z,
+                    sprite.getU0()+(sprite.getU1()-sprite.getU0())*texX,
+                    sprite.getV0()+(sprite.getV1()-sprite.getV0())*texY,color,flow.lava()?238:168);
+        }
+    }
+
+    private void projection(Minecraft mc,PoseStack stack,MultiBufferSource out,float partial,
+                            Vec3 u,Vec3 v,Vec3 n,SurfaceSpace space) {
+        var cap=Flat2dCapabilityProvider.existing(mc.player);
+        Vec3 top=Flat2dView.surfaceUp(cap), cameraUp=Vec3.directionFromRotation(pitch-90,yaw);
+        double roll=Math.atan2(top.cross(cameraUp).dot(n),top.dot(cameraUp));
+        stack.mulPose(new Quaternionf().rotationAxis((float)roll,(float)n.x,(float)n.y,(float)n.z));
+        // All billboards, the pointer and the live blocks use the same plane.
+        // Only a small depth bias orders opaque surfaces, liquids and actors.
+        for (var cell:terrain(mc,u,v)) {
+            Vec3 c=Vec3.atCenterOf(cell.block);
+            if (cell.fold!=null) {
+                var tile=cell.fold;
+                Vec3 b=Vec3.atCenterOf(support).subtract(focus);
+                Vec3 at=b.subtract(n.scale(b.dot(n))).add(u.scale(tile.x())).add(v.scale(tile.y()));
+                Vec3 axis=SurfaceGrid.normal(tile.face()),up=FoldMap.vertical(tile.face());
+                stack.pushPose();
+                try {
+                    stack.translate(at.x,at.y,at.z);
+                    stack.mulPose(cell.rotation);
+                    block(mc,stack,out,cell.block,focus.subtract(c).subtract(axis.scale(.045)),cell.light,
+                            true,1,tile.face());
+                    if (cell.flow.wet()) film(mc,stack,out,cell,Vec3.ZERO,up.cross(axis),up,axis);
+                } finally {
+                    stack.popPose();
+                }
+                continue;
+            }
+            Vec3 shift=n.scale(focus.subtract(c).dot(n)-.045);
+            block(mc,stack,out,cell.block,shift,cell.light,true);
+            if (cell.flow.wet())
+                film(mc,stack,out,cell,c.add(shift).subtract(focus).add(n.scale(.045)),u,v,n);
+        }
+        // Reuse the real severed and stitched banks. Only include edges of
+        // the current surface, never a severed floor behind the rendered one.
+        var edges=FoldBridgeRenderer.banks();
+        if (!edges.isEmpty()) {
+            var lines=out.getBuffer(RenderType.lines());
+            for (var edge:edges) {
+                if (edge.face()!=face || edge.block().get(face.getAxis())!=support.get(face.getAxis())
+                        || edge.block().distToCenterSqr(focus)>144) continue;
+                Vec3 outward=SurfaceGrid.normal(edge.out());
+                Vec3 at=Vec3.atCenterOf(edge.block()).subtract(focus).add(n.scale(.524)).add(outward.scale(.494));
+                FoldBridgeRenderer.incision(stack.last(),lines,at,n.cross(outward),outward,edge.dye(),
+                        mc.level.getGameTime()%48+partial);
+            }
+        }
+        for (var e:mc.level.getEntities(mc.player,space.column(9))) {
+            if (!space.visible(mc.player,e)) continue;
+            Vec3 d=e.getPosition(partial).subtract(focus);
+            Vec3 off=n.scale(.075-d.dot(n));
+            stack.pushPose();
+            try {
+                stack.translate(off.x+d.x,off.y+d.y,off.z+d.z);
+                flatten(stack,.028f,face);
+                stack.translate(-d.x,-d.y,-d.z);
+                actor(mc,stack,out,e,partial);
+            } finally {
+                stack.popPose();
+            }
+        }
+        actor(mc,stack,out,mc.player,partial);
+        SurfaceCursor.draw(stack,out,focus,false);
+    }
+
+    private static void flatten(PoseStack stack,float z,Direction face) {
         stack.scale(face.getStepX()==0?1:z,face.getStepY()==0?1:z,face.getStepZ()==0?1:z);
     }
 
@@ -120,7 +326,7 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
                 Vec3 n=SurfaceGrid.normal(face);
                 var offset=n.scale(.16);
                 stack.translate(offset.x,offset.y,offset.z);
-                flatten(stack,.065f);
+                flatten(stack,.065f,face);
             }
             mc.getEntityRenderDispatcher().render(e,d.x,d.y,d.z,e.getYRot(),partial,stack,out,0xf000f0);
         } finally {
@@ -138,9 +344,16 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
             stack.scale(scale,scale,scale);
             stack.translate(-back.x*distance,-back.y*distance,-back.z*distance);
             shade(stack,out);
+            if (!section && !around) {
+                var space=SurfaceSpace.of(mc.player);
+                if (space!=null) {
+                    projection(mc,stack,out,partial,u,v,n,space);
+                    return;
+                }
+            }
             Vec3 eye=back;
             if (around) {
-                var cap=com.abovethememe.capability.flat2d.Flat2dCapabilityProvider.existing(mc.player);
+                var cap=Flat2dCapabilityProvider.existing(mc.player);
                 if (cap==null || !SurfaceMotion.wrapping(cap)) return;
                 var frame=FoldFrame.sample(mc.player,cap);
                 eye=frame.view();
@@ -157,12 +370,13 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
                 int r=Math.max(Math.abs(i),Math.abs(j));
                 int light=r>7?0xb000a0:0xf000e0;
                 block(mc,stack,out,pos,shift,light,section);
+                if (section) liquid(mc,stack,out,pos,n,u,shift);
             }
             if (section) {
-                Vec3 span=u.scale(x).add(v.scale(y)).add(n.scale(.0001));
-                var bounds=new AABB(focus.subtract(span),focus.add(span));
+                Vec3 span=u.scale(x).add(v.scale(y)).add(n.scale(.5));
+                var bounds=new AABB(anchor.subtract(span),anchor.add(span));
                 for (var e:mc.level.getEntities(mc.player,bounds))
-                    if (e.getBoundingBox().intersects(bounds)) actor(mc,stack,out,e,partial);
+                    if (e.blockPosition().get(face.getAxis())==support.get(face.getAxis())) actor(mc,stack,out,e,partial);
             }
             actor(mc,stack,out,mc.player,partial);
             if (!around) SurfaceCursor.draw(stack,out,focus,section);

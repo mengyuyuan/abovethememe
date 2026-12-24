@@ -3,6 +3,10 @@ import re
 FAB = "com.abovethememe.fabric."
 RULES = "net.minecraft.world.level.gamerules."
 def translate(name,s,calls):
+    if name == 'ServerGamePacketListenerImplMixin':
+        s=s.replace('method="handleInteract",at=', 'method={"handleInteract","handleAttack"},at=')
+    if name == 'SurfaceRoute':
+        s=s.replace('mob.doHurtTarget(target)', 'mob.doHurtTarget(level,target)')
     if name == "AuthorWorldLawManager":
         s = s.replace("GameRules.visitGameRuleTypes(new GameRules.GameRuleTypeVisitor()", "rules.visitGameRuleTypes(new "+RULES+"GameRuleTypeVisitor()")
         for kind in ("Boolean","Integer"):

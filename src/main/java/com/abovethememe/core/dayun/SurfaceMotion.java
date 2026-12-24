@@ -169,8 +169,8 @@ public final class SurfaceMotion {
         Point p = saved!=null && saved.at.block().equals(block) && saved.at.face()==face
                 && saved.feet.distanceToSqr(e.position())<1e-6 ? saved.at :
                 Point.project(block,face,e.position().add(0,face.getAxis().isHorizontal()?pivot(e):0,0));
-        if (e instanceof Player player) {
-            var cap=Flat2dCapabilityProvider.existing(player);
+        if (e instanceof LivingEntity living) {
+            var cap=Flat2dCapabilityProvider.existing(living);
             if (cap!=null && cap.getFold()!=null && cap.getAttachedBlockPos().equals(block)
                     && cap.getAttachedFace()==face && !cap.inSection()) p=cap.getFold().point(block,face);
         }
@@ -180,9 +180,9 @@ public final class SurfaceMotion {
             var body=PlaneBody.of(e);
             if (body!=null) limited=stopAtLip(level,p,delta,body,truck);
         }
-        var cap=e instanceof Player player ? Flat2dCapabilityProvider.existing(player) : null;
+        var cap=e instanceof LivingEntity living ? Flat2dCapabilityProvider.existing(living) : null;
         boolean around=wrapping(cap);
-        Vec3 head=cap!=null && e instanceof Player player ? pose(player,cap).head(face) : null;
+        Vec3 head=cap!=null && e instanceof LivingEntity living ? pose(living,cap).head(face) : null;
         var result=SurfaceGrid.walk(p,limited,edge -> {
             if (e instanceof Player && (around || buried(level,edge.block(),edge.face())))
                 return adjacent(level,edge,around);
@@ -280,7 +280,7 @@ public final class SurfaceMotion {
         boolean changed = face!=at.face() || !block.equals(at.block());
         Vec3 old = e.position();
         var previous=cap.getFold();
-        if (e instanceof Player && result.head()!=null) cap.setFold(FoldMap.Pose.at(at,result.head()).around(wrapping(cap)));
+        if (result.head()!=null) cap.setFold(FoldMap.Pose.at(at,result.head()).around(wrapping(cap)));
         if (changed) {
             cap.setAttachedBlockPos(at.block());
             cap.setAttachedFace(at.face());
@@ -311,13 +311,19 @@ public final class SurfaceMotion {
 
     /** The normal travel code must not add a second WASD step or a jump after the surface input. */
     public static boolean move(Entity actor,MoverType kind,Vec3 motion) {
+        if (kind==MoverType.SELF && actor.level() instanceof ServerLevel sl && SurfaceLoot.move(sl,actor,motion)) return true;
         if (!(actor instanceof LivingEntity e) || e.isPassenger() || !e.isAlive() || e.isSpectator()) return false;
         var cap = Flat2dCapabilityProvider.existing(e);
         if (cap==null || !cap.is2d() || cap.getSurfaceMode()!=SURFACE_CLING) return false;
         if (e instanceof Player) {
             if (kind==MoverType.SELF || kind==MoverType.PLAYER) {
                 e.setDeltaMovement(Vec3.ZERO);
-                e.setOnGround(cap.getAttachedFace()==Direction.UP);
+                // A vertical section can have solid footing. Reporting every tick as
+                // airborne would apply the vanilla 5x mining penalty even on a floor.
+                if (cap.inSection()) {
+                    var box=SectionPlay.bounds(e.position(),cap.getAttachedFace());
+                    e.setOnGround(e.level().getBlockCollisions(e,box.move(0,-.025,0)).iterator().hasNext());
+                } else e.setOnGround(cap.getAttachedFace()==Direction.UP);
                 e.fallDistance=0;
                 return true;
             }
@@ -329,6 +335,7 @@ public final class SurfaceMotion {
             return Math.abs(motion.dot(n))>1e-8;
         }
         if (!(e.level() instanceof ServerLevel level)) return false;
+        if (kind==MoverType.SELF && e instanceof Mob mob && SurfaceRoute.driven(mob)) return true;
         Direction face=cap.getAttachedFace();
         Vec3 delta=motion;
         if (e instanceof Mob mob && face.getAxis().isHorizontal()) {

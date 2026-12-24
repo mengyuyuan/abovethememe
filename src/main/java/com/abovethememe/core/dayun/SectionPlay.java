@@ -155,18 +155,29 @@ public final class SectionPlay {
         Vec3 right=right(face);
         Vec3 from=p.position();
         AABB box=bounds(from,face);
-        boolean wet=p.isInWater();
+        boolean lava=p.isInLava();
+        boolean wet=p.isInWater() || lava;
+        // Vanilla travel is disabled in a section. Sample the actual flow so the
+        // current still carries the player, including down a waterfall.
+        Vec3 flow=Vec3.ZERO;
+        if (wet) {
+            var feet=BlockPos.containing(from.add(0,.03,0));
+            var fluid=level.getFluidState(feet);
+            if (!fluid.isEmpty()) flow=fluid.getFlow(level,feet);
+        }
         boolean ladder=p.onClimbable();
         boolean ground=m.vy<=0 && sweep(level,p,box,Direction.Axis.Y,-.025)>-.025+1e-7;
         double speed=p.isShiftKeyDown()?.089:p.isSprinting()?.285:.218;
-        m.vx+=(m.walk*speed-m.vx)*(ground?.76:.42);
+        double drag=wet?(lava?.4:.66):1;
+        double current=flow.dot(right)*(lava?.026:.083);
+        m.vx+=(m.walk*speed*drag+current-m.vx)*(wet?.3:ground?.76:.42);
         if (Math.abs(m.vx)<.001) m.vx=0;
         if (m.jump>0 && (ground || wet || ladder)) {
             m.vy=wet?.23:.46;
             m.jump=0;
             ground=false;
         } else if (ladder || wet) {
-            m.vy=m.climb*.18+(ladder?0:-.026);
+            m.vy=m.climb*.18*(lava?.55:1)+(ladder?0:-.026)+flow.y*.085;
         } else if (ground) m.vy=0;
         else m.vy=Math.max(-1.36,(m.vy-.08)*.98);
         if (m.jump>0) m.jump--;

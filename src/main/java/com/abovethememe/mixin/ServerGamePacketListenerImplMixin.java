@@ -30,6 +30,15 @@ public abstract class ServerGamePacketListenerImplMixin {
     @Shadow
     public ServerPlayer player;
 
+    // Keep vanilla packet dispatch (including item and PvP checks). Only the
+    // range test sees the projected bounds of the chosen live entity.
+    @WrapOperation(method="handleInteract",at=@At(value="INVOKE",
+            target="Lnet/minecraft/world/entity/Entity;getBoundingBox()Lnet/minecraft/world/phys/AABB;"))
+    private net.minecraft.world.phys.AABB above$touchTarget(net.minecraft.world.entity.Entity target,
+            Operation<net.minecraft.world.phys.AABB> vanilla) {
+        return com.abovethememe.core.dayun.SurfaceSpace.reachBox(player,target,vanilla.call(target));
+    }
+
     // Keep vanilla validation, look and teleport acknowledgements. Coordinates for a clinging
     // player come only from the face walk, even in F5 or with a delayed vanilla move packet.
     @WrapOperation(method="handleMovePlayer",at=@At(value="INVOKE",ordinal=1,

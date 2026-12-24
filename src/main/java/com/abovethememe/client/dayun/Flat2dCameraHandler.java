@@ -498,7 +498,10 @@ public class Flat2dCameraHandler {
                 String text = boat ? "靠岸后  " + jump + "  滑翔" : wet ? "纸面湿透了  ·  靠火烘干"
                         : flying ? sneak + "  俯冲    热气流上升" : cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING ?
                           jump + "  贴面冲刺    " + sneak + "  穿缝" : "长按 " + jump + "  滑翔";
-                AnomalyHud.hint(gg, text + "    " + Flat2dView.hint() + "    Alt  更多", h - 56, boat || wet ? 0xb8eeff : 0xfbe5b4, AnomalyHud.Hint.FLAT.opacity());
+                String wrapKey=com.abovethememe.client.ClientSetup.WRAP_BLOCK.getTranslatedKeyMessage().getString();
+                String extra=cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING && !cap.inSection()
+                        ? "    按住 " + wrapKey + "  绕当前方块" : "";
+                AnomalyHud.hint(gg, text + "    " + Flat2dView.hint() + extra, h - 56, boat || wet ? 0xb8eeff : 0xfbe5b4, AnomalyHud.Hint.FLAT.opacity());
             }
             return;
         }
@@ -525,9 +528,9 @@ public class Flat2dCameraHandler {
                 var cat = Flat2dSurfaceMatrix.classify(mc.level, cap.getAttachedBlockPos(), st, cap.getAttachedFace());
                 matTag = switch (cat) {
                     case ICE -> " · 冰面漂移";
-                    case HONEY -> " · 蜂蜜黏滞(悬顶可贴)";
+                    case HONEY -> " · 蜂蜜黏滞";
                     case SOFT_SILENT -> " · 羊毛隔音(免幽匿)";
-                    case SLIME -> " · 史莱姆弹性";
+                    case SLIME -> " · 冲刺弹起";
                     case HOT_HAZARD -> " · 炙烤灼烧!";
                     case WATER_RAIN -> " · 潮湿打滑";
                     case ELECTROSTATIC -> " · 静电吸附";
@@ -546,7 +549,7 @@ public class Flat2dCameraHandler {
                 matTag += " · [湿透滑落·靠火烘干]";
             }
             gg.drawCenteredString(mc.font,
-                    Component.literal("✦ [二维贴面: " + faceName + matTag + "] WASD 游走过拐角 | Shift 穿门缝 | Space 贴面冲刺" + knifeHint),
+                    Component.literal("✦ [二维贴面: " + faceName + matTag + "] WASD 自动折面 | " + Flat2dView.hint() + " | " + com.abovethememe.client.ClientSetup.WRAP_BLOCK.getTranslatedKeyMessage().getString() + " 绕块" + knifeHint),
                     w / 2, h - 52, 0x99E6FF);
         } else if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER) {
             if (Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player)) {

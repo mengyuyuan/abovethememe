@@ -170,10 +170,8 @@ public final class Flat2dSurfaceMatrix {
     }
 
     public static boolean allowsCeilingHang(SurfaceCategory cat, boolean wet) {
-        if (cat == SurfaceCategory.HONEY || cat == SurfaceCategory.ELECTROSTATIC) {
-            return true;
-        }
-        return !wet && cat != SurfaceCategory.WATER_RAIN;
+        // Wetness changes friction. It cannot remove a face from the surface.
+        return true;
     }
 
     public static float getWallWetSlipSpeed(SurfaceCategory cat, boolean wet, Direction face) {

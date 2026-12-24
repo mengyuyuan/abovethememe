@@ -68,6 +68,30 @@ public final class FoldMap {
         }
     }
 
+    /** Unfold just the ring that a body can actually span. The rest of the
+     * picture is still a depth projection. A cube corner can reach the same
+     * physical face by two different folds; show that face just once. */
+    public static java.util.Map<BlockPos,Tile> neighbours(BlockPos block,Direction face,Connections links) {
+        var root=new Point(block,face,Vec3.ZERO);
+        var folds=new java.util.LinkedHashMap<BlockPos,Tile>();
+        Vec3 v=vertical(face),u=v.cross(normal(face));
+        var tiles=tiles(root,1,links);
+        for (int distance=1;distance<=2;distance++) {
+            for (var tile:tiles) {
+                if (tile.face==face || Math.abs(tile.x)+Math.abs(tile.y)!=distance) continue;
+                boolean duplicate=false;
+                for (var known:folds.values()) if (known.block.equals(tile.block) && known.face==tile.face) {
+                    duplicate=true;
+                    break;
+                }
+                if (duplicate) continue;
+                var cell=BlockPos.containing(Vec3.atCenterOf(block).add(u.scale(tile.x)).add(v.scale(tile.y)));
+                folds.put(cell,tile);
+            }
+        }
+        return folds;
+    }
+
     /** Only visit the squares which intersect the requested box. A diagonal may
      * not jump across a missing edge. At a vertex, prefer continuing a flat run
      * over folding twice onto a face already covered by the other strip. */

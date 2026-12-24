@@ -292,6 +292,10 @@ com/abovethememe/core/dayun/PaperWater.java
 com/abovethememe/core/dayun/PlaneBody.java
 com/abovethememe/core/dayun/SurfaceGrid.java
 com/abovethememe/core/dayun/SurfaceMotion.java
+com/abovethememe/core/dayun/SurfaceSpace.java
+com/abovethememe/core/dayun/SurfaceRoute.java
+com/abovethememe/core/dayun/SurfaceFlow.java
+com/abovethememe/core/dayun/SurfaceLoot.java
 com/abovethememe/network/SurfaceEdges.java
 com/abovethememe/core/egg/EggBond.java
 com/abovethememe/core/egg/EggCord.java

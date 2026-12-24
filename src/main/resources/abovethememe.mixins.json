@@ -186,6 +186,7 @@
     "SplashDoseMixin",
     "ServerPlayerActionMediaMixin",
     "ServerGamePacketListenerImplMixin",
+    "ForgeSurfaceReachMixin",
     "ServerLevelMixin",
     "HitBoltAccess",
     "ServerPlayerMixin",
