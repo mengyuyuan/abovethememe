@@ -1,5 +1,6 @@
 package com.abovethememe.capability.flat2d;
 
+import com.abovethememe.core.dayun.FoldMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -34,6 +35,13 @@ public interface IFlat2dCapability {
 
     BlockPos getAttachedBlockPos();
     void setAttachedBlockPos(@Nullable BlockPos pos);
+
+    @Nullable FoldMap.Pose getFold();
+    void setFold(@Nullable FoldMap.Pose pose);
+
+    default boolean inSection() {
+        return getSurfaceMode()==SurfaceMode.SURFACE_CLING && getFold()!=null && getFold().section();
+    }
 
     int getWetTicks();
     void setWetTicks(int ticks);

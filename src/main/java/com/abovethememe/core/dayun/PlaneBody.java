@@ -10,6 +10,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
 import java.util.Optional;
 
 /** Ray versus a bounded plane. Only numerical equality has a tolerance. A projectile's
@@ -59,7 +60,28 @@ public final class PlaneBody {
         }
     }
 
-    public record Body(Vec3 center,Vec3 normal,Vec3 up,Rect[] parts) {
+    /** A folded patch retains the original waist coordinate but is clipped to one square. */
+    public record Patch(Body body,FoldMap.Tile tile) {
+        private double enter(Vec3 from,Vec3 to) {
+            Vec3 a=from.subtract(tile.world(0,0,.04)),d=to.subtract(from);
+            return new Rect(tile.x()-.5,tile.x()+.5,tile.y()-.5,tile.y()+.5)
+                    .along(a.dot(tile.u()),a.dot(tile.v()),d.dot(tile.u()),d.dot(tile.v()));
+        }
+        Optional<Vec3> clip(Vec3 start,Vec3 end) {
+            double lo=enter(start,end);
+            if (!Double.isFinite(lo)) return Optional.empty();
+            double hi=1-enter(end,start);
+            if (lo>hi+EPS) return Optional.empty();
+            return body.clip(start.lerp(end,lo),start.lerp(end,hi));
+        }
+        AABB bounds() {
+            return new AABB(tile.world(tile.x()-.5,tile.y()-.5,.04),
+                    tile.world(tile.x()+.5,tile.y()+.5,.04)).inflate(EPS);
+        }
+    }
+
+    public record Body(Vec3 center,Vec3 normal,Vec3 up,Rect[] parts,List<Patch> patches) {
+        Body(Vec3 center,Vec3 normal,Vec3 up,Rect[] parts) { this(center,normal,up,parts,List.of()); }
         double reach(Vec3 axis) {
             double x=axis.dot(up.cross(normal)),y=axis.dot(up),distance=0;
             for (Rect r:parts)
@@ -71,6 +93,22 @@ public final class PlaneBody {
         boolean touches(LivingEntity target) {
             Body other=of(target);
             if (other==null) return touches(target.getBoundingBox());
+            return touches(other);
+        }
+
+        private boolean touches(Body other) {
+            if (!patches.isEmpty()) {
+                for (var patch:patches) {
+                    if (other.patches.isEmpty()) {
+                        if (other.touches(patch.bounds()) && patch.body.touches(other)) return true;
+                    } else for (var b:other.patches) {
+                        if (patch.tile.face()==b.tile.face() && patch.tile.block().equals(b.tile.block())
+                                && patch.body.touches(b.body)) return true;
+                    }
+                }
+                return false;
+            }
+            if (!other.patches.isEmpty()) return other.touches(this);
             if (normal.dot(other.normal)<1-EPS || Math.abs(center.subtract(other.center).dot(normal))>EPS)
                 return false;
             Vec3 u=up.cross(normal),v=other.up.cross(normal);
@@ -83,6 +121,13 @@ public final class PlaneBody {
 
         /** Test the two in-plane axes and all world axes, including the face normal. */
         boolean touches(AABB bounds) {
+            if (!patches.isEmpty()) {
+                for (var patch:patches) {
+                    var area=patch.bounds();
+                    if (area.intersects(bounds) && patch.body.touches(area.intersect(bounds))) return true;
+                }
+                return false;
+            }
             Vec3 across=up.cross(normal), delta=bounds.getCenter().subtract(center);
             Vec3 half=new Vec3(bounds.getXsize(),bounds.getYsize(),bounds.getZsize()).scale(.5);
             if (Math.abs(delta.dot(normal))>extent(half,normal)+EPS) return false;
@@ -99,6 +144,14 @@ public final class PlaneBody {
         }
 
         public Optional<Vec3> clip(Vec3 start,Vec3 end) {
+            if (!patches.isEmpty()) {
+                Vec3 closest=null;
+                for (var patch:patches) {
+                    var hit=patch.clip(start,end).orElse(null);
+                    if (hit!=null && (closest==null || start.distanceToSqr(hit)<start.distanceToSqr(closest))) closest=hit;
+                }
+                return Optional.ofNullable(closest);
+            }
             Vec3 from=start.subtract(center), delta=end.subtract(start);
             double height=from.dot(normal), slope=delta.dot(normal);
             Vec3 across=up.cross(normal);
@@ -120,6 +173,27 @@ public final class PlaneBody {
     static Body player(Vec3 center,Direction face,float yaw) {
         return new Body(center,SurfaceGrid.normal(face),
                 face.getAxis().isHorizontal()?UP:Vec3.directionFromRotation(0,yaw),HUMAN);
+    }
+
+    static Body folded(SurfaceGrid.Point p,FoldMap.Pose pose,boolean edgeOn,SurfaceGrid.Connections links) {
+        var parts=HUMAN;
+        if (edgeOn) {
+            parts=new Rect[HUMAN.length];
+            for (int i=0;i<parts.length;i++) {
+                Rect r=HUMAN[i];
+                parts[i]=new Rect(r.left*.24,r.right*.24,r.bottom,r.top);
+            }
+        }
+        var patches=new java.util.ArrayList<Patch>();
+        double sin=Math.sin(pose.angle()),cos=Math.cos(pose.angle());
+        for (var tile:FoldMap.tiles(p,1.1,links)) {
+            Vec3 dir=tile.u().scale(sin).add(tile.v().scale(cos));
+            var body=new Body(tile.world(0,0,.04),SurfaceGrid.normal(tile.face()),dir,parts);
+            var patch=new Patch(body,tile);
+            if (body.touches(patch.bounds())) patches.add(patch);
+        }
+        Vec3 n=SurfaceGrid.normal(p.face());
+        return new Body(p.world().add(n.scale(.04)),n,pose.head(p.face()),parts,patches);
     }
 
     private static Body truck(DayunFlatEntity t) {
@@ -146,6 +220,12 @@ public final class PlaneBody {
         if (cap.getSurfaceMode()!=SurfaceMode.SURFACE_CLING && cap.getSurfaceMode()!=SurfaceMode.WALL_SPLAT) return null;
         Direction face=cap.getAttachedFace();
         boolean wall=face.getAxis().isHorizontal();
+        if (living instanceof Player && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING) {
+            if (cap.inSection()) return player(living.position().add(0,.94,0),face,0);
+            var pose=SurfaceMotion.pose(living,cap);
+            return folded(pose.point(cap.getAttachedBlockPos(),face),pose,living.isShiftKeyDown(),
+                    edge->SurfaceMotion.adjacent(living.level(),edge,pose.around()));
+        }
         Vec3 n=SurfaceGrid.normal(face);
         Vec3 anchor=Vec3.atCenterOf(cap.getAttachedBlockPos()).add(n.scale(.54));
         Vec3 center=living.position().add(n.scale(anchor.subtract(living.position()).dot(n)));

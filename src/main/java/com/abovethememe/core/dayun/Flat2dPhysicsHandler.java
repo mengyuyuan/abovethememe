@@ -158,6 +158,17 @@ public final class Flat2dPhysicsHandler {
         clearDiveState(living);
     }
 
+    // Forge restores firstGood after the player's living tick. Resolve the 2D step after that restore.
+    @SubscribeEvent
+    public static void stepPlanes(net.minecraftforge.event.TickEvent.ServerTickEvent event) {
+        if (event.phase!=net.minecraftforge.event.TickEvent.Phase.END) return;
+        for (var p:event.getServer().getPlayerList().getPlayers()) {
+            var cap=Flat2dCapabilityProvider.existing(p);
+            if (cap!=null && cap.inSection()) SectionPlay.tick(p,cap);
+            else SurfaceMotion.stepGrip(p,cap);
+        }
+    }
+
     public static void handleClientInput(ServerPlayer sp, Flat2dInputPacket pkt) {
         if (sp == null || pkt == null || !sp.isAlive() || sp.isSpectator()) {
             return;
@@ -180,6 +191,7 @@ public final class Flat2dPhysicsHandler {
             return;
         }
         if (sp.isPassenger()) return;
+        if (SectionPlay.input(sp,cap,pkt)) return;
         if (pkt.action() == Flat2dInputPacket.Action.DETACH_JUMP) {
             // The old jump impulse now runs along the surface. It cannot clear a closed contour.
             if (cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING
@@ -272,15 +284,28 @@ public final class Flat2dPhysicsHandler {
             return;
         }
 
-        if (pkt.action() == Flat2dInputPacket.Action.SURFACE_MOVE && cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
+        boolean wrap=pkt.action()==Flat2dInputPacket.Action.WRAP_BLOCK;
+        if ((wrap || pkt.action()==Flat2dInputPacket.Action.SURFACE_MOVE) && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING) {
             long nowTick = sl.getGameTime();
-            if (face!=cap.getAttachedFace() || !Flat2dSurfaceMatrix.isAttachableSurface(sl,cap.getAttachedBlockPos())) return;
-            long lastMove = sp.getPersistentData().getLong("abovethememe:f2d_last_move_tick");
-            if (lastMove == nowTick) {
+            if ((!wrap && face!=cap.getAttachedFace())
+                    || !Flat2dSurfaceMatrix.isAttachableSurface(sl,cap.getAttachedBlockPos())) return;
+            if (!wrap) {
+                SurfaceMotion.grip(sp,cap,0,0);
+                // Released on a covered face. Keep both the position and the cutaway
+                // until the player actually starts walking down the layer.
+                if (pkt.forward()==0 && pkt.strafe()==0 && SurfaceMotion.buried(sp,cap)) return;
+            }
+            cap.setFacingPlaneYaw(pkt.planeYaw());
+            if (SurfaceMotion.wrapping(cap)!=wrap) {
+                cap.setFold(SurfaceMotion.pose(sp,cap).around(wrap));
+                Flat2dCapabilityEvents.syncToClient(sp);
+            }
+            if (wrap) {
+                SurfaceMotion.grip(sp,cap,pkt.forward(),pkt.strafe());
                 return;
             }
-            sp.getPersistentData().putLong("abovethememe:f2d_last_move_tick", nowTick);
-            cap.setFacingPlaneYaw(pkt.planeYaw());
+            if (sp.getPersistentData().getLong("abovethememe:f2d_last_move_tick")==nowTick) return;
+            sp.getPersistentData().putLong("abovethememe:f2d_last_move_tick",nowTick);
             BlockPos previousSupport=cap.getAttachedBlockPos();
             Direction previousFace=cap.getAttachedFace();
             applyTangentSurfaceStep(sl, sp, cap, pkt.forwardX(), pkt.forwardY(), pkt.forwardZ(), pkt.forward(), pkt.strafe());
@@ -330,6 +355,7 @@ public final class Flat2dPhysicsHandler {
         if (at==null) return false;
         double x=at.x,y=at.y,z=at.z;
         clearDiveState(sp);
+        cap.setFold(null);
         cap.setAttachedFace(face);
         cap.setAttachedBlockPos(support);
         setManagedNoGravity(sp,face!=Direction.UP);
@@ -351,6 +377,7 @@ public final class Flat2dPhysicsHandler {
             sp.onUpdateAbilities();
         }
         cap.setSurfaceMode(SurfaceMode.SURFACE_CLING);
+        cap.setFold(null);
         cap.setAttachedFace(face);
         cap.setAttachedBlockPos(supportPos);
         // Sync shrunk dimensions to client BEFORE teleporting so client collision doesn't eject from ceiling/wall
@@ -386,14 +413,15 @@ public final class Flat2dPhysicsHandler {
         }
     }
 
-    private static void applyTangentSurfaceStep(ServerLevel sl, ServerPlayer sp, IFlat2dCapability cap,
+    static void applyTangentSurfaceStep(ServerLevel sl, ServerPlayer sp, IFlat2dCapability cap,
                                                 float fx, float fy, float fz, float forwardInput, float strafeInput) {
         BlockPos support = cap.getAttachedBlockPos();
         Direction face = cap.getAttachedFace();
         BlockState supState = sl.getBlockState(support);
         SurfaceCategory cat = Flat2dSurfaceMatrix.classify(sl, support, supState, face);
 
-        if (cat == SurfaceCategory.SLIME) {
+        boolean freeFace=SurfaceMotion.wrapping(cap) || SurfaceMotion.buried(sp,cap);
+        if (!freeFace && cat == SurfaceCategory.SLIME) {
             Vec3 n = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
             cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
             setManagedNoGravity(sp, false);
@@ -406,7 +434,7 @@ public final class Flat2dPhysicsHandler {
             return;
         }
 
-        if (cat == SurfaceCategory.HOT_HAZARD) {
+        if (!freeFace && cat == SurfaceCategory.HOT_HAZARD) {
             Vec3 n = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
             cap.setCharTicks(30);
             cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
@@ -421,7 +449,7 @@ public final class Flat2dPhysicsHandler {
             return;
         }
 
-        if (face == Direction.DOWN && !Flat2dSurfaceMatrix.allowsCeilingHang(cat, cap.getWetTicks() > 0)) {
+        if (!freeFace && face == Direction.DOWN && !Flat2dSurfaceMatrix.allowsCeilingHang(cat, cap.getWetTicks() > 0)) {
             cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
             setManagedNoGravity(sp, false);
             sp.getPersistentData().putInt(TAG_DETACH_GRACE, 8);
@@ -435,7 +463,10 @@ public final class Flat2dPhysicsHandler {
         Vec3 n = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
         Vec3 fVec;
         Vec3 rVec;
-        if (face.getAxis() == Direction.Axis.Y) {
+        if (SurfaceMotion.wrapping(cap)) {
+            fVec=cap.getFold().head(face);
+            rVec=fVec.cross(n);
+        } else if (face.getAxis() == Direction.Axis.Y) {
             fVec = new Vec3(fx, 0.0, fz);
             if (fVec.lengthSqr() < 1e-4) {
                 fVec = new Vec3(0.0, 0.0, 1.0);
@@ -450,8 +481,9 @@ public final class Flat2dPhysicsHandler {
 
         Vec3 desiredDir = fVec.scale(forwardInput).add(rVec.scale(strafeInput));
         float mult = Flat2dSurfaceMatrix.getSpeedMultiplier(cat, cap.getWetTicks() > 0);
-        double stepSpeed = 0.24 * mult;
-        double slip = Flat2dSurfaceMatrix.getWallWetSlipSpeed(cat, cap.getWetTicks() > 0, face);
+        // Eight ticks to traverse one face, independent of material while holding the key.
+        double stepSpeed = SurfaceMotion.wrapping(cap) ? .125 : .24 * mult;
+        double slip = freeFace ? 0 : Flat2dSurfaceMatrix.getWallWetSlipSpeed(cat, cap.getWetTicks() > 0, face);
         if (desiredDir.lengthSqr() > 1e-4) {
             desiredDir = desiredDir.normalize().scale(stepSpeed);
         }
@@ -554,6 +586,7 @@ public final class Flat2dPhysicsHandler {
             return;
         }
 
+        if (living instanceof ServerPlayer && cap.inSection()) return;
         int detachGrace = living.getPersistentData().getInt(TAG_DETACH_GRACE);
         if (detachGrace > 0) {
             living.getPersistentData().putInt(TAG_DETACH_GRACE, detachGrace - 1);
@@ -640,7 +673,8 @@ public final class Flat2dPhysicsHandler {
         // 3. Validate cling before chunk-safe surface queries (never force-load unloaded chunks or hang in mid-air)
         if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
             BlockPos attached = cap.getAttachedBlockPos();
-            boolean invalidCling = afloat || !sl.isLoaded(attached)
+            boolean invalidCling = (afloat && !SurfaceMotion.wrapping(cap) && !SurfaceMotion.buried(living,cap))
+                    || !sl.isLoaded(attached)
                     || attached.distToCenterSqr(living.getX(), living.getY() + living.getBbHeight() * 0.5, living.getZ()) > 9.0
                     || !Flat2dSurfaceMatrix.isAttachableSurface(sl, attached)
                     || living.isPassenger();
@@ -668,7 +702,7 @@ public final class Flat2dPhysicsHandler {
         if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING) {
             setManagedNoGravity(living, cap.getAttachedFace() != Direction.UP);
             living.fallDistance = 0.0f;
-            if (living instanceof ServerPlayer sp) {
+            if (living instanceof ServerPlayer sp && !SurfaceMotion.wrapping(cap) && !SurfaceMotion.buried(sp,cap)) {
                 if (cat == SurfaceCategory.SLIME) {
                     Vec3 n = new Vec3(matFace.getStepX(), matFace.getStepY(), matFace.getStepZ());
                     cap.setSurfaceMode(SurfaceMode.STANDING_PAPER);
@@ -1213,6 +1247,7 @@ public final class Flat2dPhysicsHandler {
         sl.sendParticles(ParticleTypes.PORTAL, src.getX(), src.getY(), src.getZ(), 14, 0.3, 0.4, 0.3, 0.08);
         if (Flat2dSurfaceMatrix.isAttachableSurface(sl, behindPos) && hasClearClingSpace(sl, behindPos, face)) {
             cap.setSurfaceMode(SurfaceMode.SURFACE_CLING);
+            cap.setFold(null);
             cap.setAttachedBlockPos(behindPos);
             cap.setAttachedFace(face);
             setManagedNoGravity(sp, true);

@@ -137,6 +137,7 @@ public final class Flat2dSurfaceTransitionTracker {
         if (living == null || flatCap == null || !flatCap.is2d()) {
             return;
         }
+        if (!worldSpace && SurfaceMesh.capture(living,poseStack)) return;
         MobPaperStyle style = classifyPaperStyle(living);
         if (com.abovethememe.client.gui.TraitSeverScreen.isRenderingEntityPreview()) {
             switch (style) {

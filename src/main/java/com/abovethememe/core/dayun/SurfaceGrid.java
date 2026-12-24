@@ -33,7 +33,7 @@ public final class SurfaceGrid {
         }
     }
 
-    public record Result(Point point, boolean blocked, Edge portal) {}
+    public record Result(Point point, boolean blocked, Edge portal, Vec3 head) {}
 
     /** Return the entrance on the adjoining face, null for a cut, or the same edge for a seam. */
     @FunctionalInterface public interface Connections { Edge through(Edge edge); }
@@ -54,9 +54,15 @@ public final class SurfaceGrid {
     }
 
     public static Result walk(Point start, Vec3 motion, Connections connections) {
+        return walk(start,motion,connections,null);
+    }
+
+    /** Carry a second tangent (the player's head) through every crossed edge.
+     * A diagonal can cross two edges at a vertex within the same tick. */
+    public static Result walk(Point start, Vec3 motion, Connections connections, Vec3 head) {
         Point at = start;
         Vec3 rest = tangent(motion, at.face);
-        if (!Double.isFinite(rest.lengthSqr())) return new Result(start, true, null);
+        if (!Double.isFinite(rest.lengthSqr())) return new Result(start, true, null,head);
         boolean blocked = false;
         // A knockback can span several blocks. Never skip unvisited edges on a very long impulse.
         for (int i=0; i<64 && rest.lengthSqr()>EPS*EPS; i++) {
@@ -73,21 +79,22 @@ public final class SurfaceGrid {
                     out = side;
                 }
             }
-            if (out == null) return new Result(new Point(at.block, at.face, at.offset.add(rest)), blocked, null);
+            if (out == null) return new Result(new Point(at.block, at.face, at.offset.add(rest)), blocked, null,head);
             Edge from = new Edge(at.block, at.face, out);
             Edge back = connections.through(from);
             Vec3 edgeOffset = tangent(at.offset.add(rest.scale(Math.min(1, first))), out);
             rest = rest.scale(Math.max(0, 1-first));
             if (back == null || back.equals(from)) {
                 at = new Point(at.block, at.face, edgeOffset.add(normal(out).scale(.5-EPS)));
-                if (back != null) return new Result(at, blocked, from);
+                if (back != null) return new Result(at, blocked, from,head);
                 blocked = true;
                 rest = tangent(rest, out); // a diagonal input may still slide along the cut
                 continue;
             }
             at = new Point(back.block, back.face, edgeOffset.add(normal(back.out).scale(.5)));
             rest = turn(rest, from.face, back.face);
+            if (head!=null) head=turn(head,from.face,back.face);
         }
-        return new Result(at, blocked || rest.lengthSqr()>EPS*EPS, null);
+        return new Result(at, blocked || rest.lengthSqr()>EPS*EPS, null,head);
     }
 }

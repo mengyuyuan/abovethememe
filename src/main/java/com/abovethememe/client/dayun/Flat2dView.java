@@ -5,6 +5,7 @@ import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode;
 import com.abovethememe.client.ClientSetup;
 import com.abovethememe.core.dayun.SurfaceGrid;
+import com.abovethememe.core.dayun.SurfaceMotion;
 import com.abovethememe.entity.DayunFlatEntity;
 import com.abovethememe.photo.PhotoView;
 import net.minecraft.client.CameraType;
@@ -27,6 +28,11 @@ public final class Flat2dView {
     private static LivingEntity owner;
     private static CameraType entryView;
     private static boolean showing;
+    private static boolean inside;
+    private static LivingEntity sectionOwner;
+    private static SurfaceWindow window;
+    public static SurfaceWindow window() { return window; }
+    public static boolean selected(LivingEntity p) { return p!=null && owner==p; }
     private static Direction lastFace;
     private static float heading, yaw, pitch, startYaw, startPitch;
     private static long turnStart;
@@ -38,12 +44,19 @@ public final class Flat2dView {
 
     /** A held key follows the unfolded path. Re-pressing a key uses the new screen axes. */
     static Controls controls(LivingEntity actor, Direction face, float forward, float strafe) {
-        boolean wall=face.getAxis().isHorizontal(), plane=owner==actor;
+        boolean wall=face.getAxis().isHorizontal(), plane=owner==actor || inside;
         float yaw=actor.getYRot();
         Vec3 look=Vec3.directionFromRotation(0,plane ? heading : yaw);
         Vec3 up=SurfaceGrid.normal(Direction.UP);
         Vec3 front=wall ? up : look;
         Vec3 right=wall ? up.cross(SurfaceGrid.normal(face)) : look.cross(up);
+        var cap=Flat2dCapabilityProvider.existing(actor);
+        if (SurfaceMotion.wrapping(cap)) {
+            Vec3 head=cap.getFold().head(face);
+            Vec3 travel=head.scale(forward).add(head.cross(SurfaceGrid.normal(face)).scale(strafe));
+            held=new Stride(actor.getId(),actor.tickCount,face,yaw,forward,strafe,travel.normalize(),true);
+            return new Controls(look,(float)travel.dot(front),(float)travel.dot(right));
+        }
         boolean same=held!=null && held.actor==actor.getId() && actor.tickCount-held.tick>=0 && actor.tickCount-held.tick<=2
                 && held.forward==forward && held.strafe==strafe
                 && (wall || plane || Math.abs(Mth.wrapDegrees(yaw-held.yaw))<1f);
@@ -59,17 +72,28 @@ public final class Flat2dView {
 
     public static void reset() {
         held = null;
+        SurfaceCursor.clear();
         owner = null;
         entryView = null;
         lastFace = null;
         showing = false;
+        inside=false;
+        sectionOwner=null;
+        window=null;
     }
 
     public static void tick(Minecraft mc) {
         boolean toggle = false;
         while (ClientSetup.FLAT_VIEW.consumeClick()) toggle = true;
-        if (owner == null && !toggle) return;
         var player = mc.player;
+        boolean side=player!=null && Flat2dCapabilityProvider.get(player).map(IFlat2dCapability::inSection).orElse(false);
+        if (side && player!=sectionOwner) {
+            sectionOwner=player;
+            owner=player;
+            entryView=mc.options.getCameraType();
+            lastFace=null;
+        } else if (!side) sectionOwner=null;
+        if (owner == null && !toggle) return;
         if (player == null || mc.level == null || !player.isAlive() || player.isSpectator()
                 || mc.getCameraEntity() != player || !Flat2dCapabilityProvider.get(player)
                         .map(Flat2dView::available).orElse(false)) {
@@ -77,10 +101,14 @@ public final class Flat2dView {
             return;
         }
         // F5 during surface view is an explicit request to use the new vanilla perspective.
-        if (owner != player || entryView != mc.options.getCameraType()) reset();
+        if (owner != player || entryView != mc.options.getCameraType()) {
+            reset();
+            if (side) sectionOwner=player;
+        }
         if (!toggle || mc.screen != null || PhotoView.active()) return;
         if (owner != null) {
             reset();
+            if (side) sectionOwner=player;
         } else {
             owner = player;
             entryView = mc.options.getCameraType();
@@ -98,16 +126,19 @@ public final class Flat2dView {
     }
 
     static float heading() { return heading; }
-    public static void beginFrame() { showing = false; }
+    public static void beginFrame() { showing=false; inside=false; window=null; }
     public static boolean rendering() {
-        return showing && owner == Minecraft.getInstance().getCameraEntity();
+        return showing && (inside || owner == Minecraft.getInstance().getCameraEntity());
     }
 
     public static Shot camera(Entity cameraEntity, float partial) {
-        LivingEntity player = owner;
-        if (player == null || player != cameraEntity) return null;
+        if (!(cameraEntity instanceof LivingEntity player) || !player.isAlive() || player.isSpectator()) return null;
         var cap = Flat2dCapabilityProvider.get(player).orElse(null);
         if (cap == null || !available(cap)) return null;
+        boolean around=SurfaceMotion.wrapping(cap) && !player.isPassenger();
+        boolean buried=!player.isPassenger() && SurfaceMotion.buried(player,cap);
+        inside=around || buried;
+        if (owner!=player && !inside) return null;
         boolean free = cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER;
         var mount = player.getVehicle() instanceof DayunFlatEntity flat ? flat : null;
         boolean riding = mount != null;
@@ -115,6 +146,10 @@ public final class Flat2dView {
         Vec3 focus = (riding ? mount : player).getPosition(partial);
         if (!riding) focus = focus.add(0, face.getAxis().isHorizontal() ? .9 : .1, 0);
 
+        if (inside) {
+            if (around) focus=Vec3.atCenterOf(cap.getAttachedBlockPos());
+            else focus=SurfaceMotion.pose(player,cap).point(cap.getAttachedBlockPos(),face).world();
+        }
         // Keep the wall's heading when rounding its edge onto the floor or ceiling.
         // Free movement and driving still use the player's mouse heading.
         if (face.getAxis().isHorizontal()) {
@@ -140,8 +175,26 @@ public final class Flat2dView {
         yaw = startYaw + Mth.wrapDegrees(heading - startYaw) * t;
         pitch = Mth.lerp(t, startPitch, face.getStepY() * 90f);
 
+        if (inside || cap.inSection()) {
+            // A normal third-person camera cannot see between two opaque blocks.
+            // Project just the occupied layer, with a small oblique angle on a single cube.
+            float a=around?180:yaw;
+            float b=around?0:pitch;
+            double d=around?2.19:cap.inSection()?6.45:4.3;
+            Vec3 back=Vec3.directionFromRotation(b,a).scale(-1);
+            window=new SurfaceWindow(focus,back,a,b,d,cap.getAttachedBlockPos(),face,around,cap.inSection());
+            showing=true;
+            // Keep the real near plane away from block boundaries. SurfaceWindow
+            // renders relative to focus, so moving this proxy never moves the slice.
+            return new Shot(around?focus:Vec3.atCenterOf(net.minecraft.core.BlockPos.containing(focus.add(back.scale(d)))),a,b);
+        }
         Vec3 back = Vec3.directionFromRotation(pitch, yaw).scale(-1);
         double distance = clearDistance(player, focus, back, riding ? 4.25 : 4.9);
+        if (!riding && !free && distance<2 && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING) {
+            focus=SurfaceMotion.pose(player,cap).point(cap.getAttachedBlockPos(),face).world();
+            window=new SurfaceWindow(focus,back,yaw,pitch,4.3,cap.getAttachedBlockPos(),face,false,false);
+            distance=4.3;
+        }
         if (distance < .2) return null;
         showing = true;
         return new Shot(focus.add(back.scale(distance)), yaw, pitch);

@@ -20,6 +20,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.level.Level;
 
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -34,7 +35,34 @@ public final class SurfaceMotion {
     private static final Direction[] DIRECTIONS=Direction.values();
     private static final Map<Entity,Last> LAST = new WeakHashMap<>();
 
-    static Edge neighbor(ServerLevel level, Edge e) {
+    /** The last held direction is consumed once per server tick. A stop packet
+     * clears it immediately. A missing client cannot leave an avatar circling. */
+    private record Grip(BlockPos support,long tick,float forward,float strafe) {}
+    private static final Map<ServerPlayer,Grip> GRIPS=new WeakHashMap<>();
+
+    static void grip(ServerPlayer p,IFlat2dCapability cap,float forward,float strafe) {
+        if (forward==0 && strafe==0) GRIPS.remove(p);
+        else GRIPS.put(p,new Grip(cap.getAttachedBlockPos(),p.serverLevel().getGameTime(),forward,strafe));
+    }
+
+    static void stepGrip(ServerPlayer p,IFlat2dCapability cap) {
+        var held=GRIPS.get(p);
+        if (held==null) return;
+        var level=p.serverLevel();
+        long tick=level.getGameTime();
+        if (!wrapping(cap) || !controlled(p) || tick<held.tick || tick-held.tick>2
+                || !held.support.equals(cap.getAttachedBlockPos()) || !Flat2dSurfaceMatrix.isAttachableSurface(level,held.support)) {
+            GRIPS.remove(p);
+            return;
+        }
+        if (p.getPersistentData().getLong("abovethememe:f2d_last_move_tick")==tick) return;
+        p.getPersistentData().putLong("abovethememe:f2d_last_move_tick",tick);
+        var face=cap.getAttachedFace();
+        Flat2dPhysicsHandler.applyTangentSurfaceStep(level,p,cap,0,0,0,held.forward,held.strafe);
+        com.abovethememe.photo.PhotoWalk.step(p,cap,held.support,face);
+    }
+
+    public static Edge neighbor(Level level, Edge e) {
         BlockPos next = e.block().relative(e.out()), front = next.relative(e.face());
         if (!level.isLoaded(next) || !level.isLoaded(front)
                 || !level.getWorldBorder().isWithinBounds(next)
@@ -62,6 +90,48 @@ public final class SurfaceMotion {
         if (truck && !openLane(level,edge,next,edge.along())
                 && !openLane(level,edge,next,edge.along().getOpposite())) return null;
         return next;
+    }
+
+    /** Thin bodies extend over adjacent faces. Do not unfold material across a disconnected seam. */
+    public static Edge adjacent(Level level,Edge edge,boolean around) {
+        // Around a single cube the destination is still this loaded block.
+        // A neighbour outside build height should not disable a perfectly valid face.
+        Edge next=around ? edge.outside() : neighbor(level,edge);
+        if (next==null) return null;
+        // An ordinary step in a buried interface follows that layer to its end.
+        if (!around && buried(level,edge.block(),edge.face()))
+            next=Flat2dSurfaceMatrix.isAttachableSurface(level,edge.block().relative(edge.out()))
+                    ? edge.straight():edge.outside();
+        if (level instanceof ServerLevel sl && SurfaceSeams.passage(sl,edge,next)!=0) return null;
+        return next;
+    }
+
+    public static boolean buried(Level level,BlockPos block,Direction face) {
+        return Flat2dSurfaceMatrix.isAttachableSurface(level,block.relative(face));
+    }
+
+    public static boolean buried(LivingEntity actor,IFlat2dCapability cap) {
+        return cap.getSurfaceMode()==SURFACE_CLING && !cap.inSection()
+                && buried(actor.level(),cap.getAttachedBlockPos(),cap.getAttachedFace());
+    }
+
+    public static boolean wrapping(IFlat2dCapability cap) {
+        return cap!=null && cap.getFold()!=null && cap.getFold().around();
+    }
+
+    public static boolean canOccupyFace(Entity entity) {
+        if (!(entity instanceof Player p) || !controlled(p)) return false;
+        var cap=Flat2dCapabilityProvider.existing(p);
+        // The network proxy can overlap both sides of an inside corner.
+        return !cap.inSection() && cap.getAttachedBlockPos().distToCenterSqr(p.position())<9;
+    }
+
+    public static FoldMap.Pose pose(LivingEntity actor,IFlat2dCapability cap) {
+        if (cap.getFold()!=null) return cap.getFold();
+        Direction face=cap.getAttachedFace();
+        boolean wall=face.getAxis().isHorizontal();
+        Point p=Point.project(cap.getAttachedBlockPos(),face,actor.position().add(0,wall?pivot(actor):0,0));
+        return FoldMap.Pose.at(p,wall?FoldMap.vertical(face):Vec3.directionFromRotation(0,actor.getYRot()));
     }
 
     static boolean road(ServerLevel level, BlockPos block, Direction face, Direction out, BlockPos destination, Direction end) {
@@ -99,14 +169,26 @@ public final class SurfaceMotion {
         Point p = saved!=null && saved.at.block().equals(block) && saved.at.face()==face
                 && saved.feet.distanceToSqr(e.position())<1e-6 ? saved.at :
                 Point.project(block,face,e.position().add(0,face.getAxis().isHorizontal()?pivot(e):0,0));
+        if (e instanceof Player player) {
+            var cap=Flat2dCapabilityProvider.existing(player);
+            if (cap!=null && cap.getFold()!=null && cap.getAttachedBlockPos().equals(block)
+                    && cap.getAttachedFace()==face && !cap.inSection()) p=cap.getFold().point(block,face);
+        }
         boolean truck = e instanceof DayunFlatEntity;
         Vec3 limited=delta;
         if (SurfaceSeams.ledger(level).size()!=0) {
             var body=PlaneBody.of(e);
             if (body!=null) limited=stopAtLip(level,p,delta,body,truck);
         }
-        var result=SurfaceGrid.walk(p,limited,edge -> through(level,edge,truck,truck || e instanceof ServerPlayer));
-        return limited==delta ? result : new SurfaceGrid.Result(result.point(),true,result.portal());
+        var cap=e instanceof Player player ? Flat2dCapabilityProvider.existing(player) : null;
+        boolean around=wrapping(cap);
+        Vec3 head=cap!=null && e instanceof Player player ? pose(player,cap).head(face) : null;
+        var result=SurfaceGrid.walk(p,limited,edge -> {
+            if (e instanceof Player && (around || buried(level,edge.block(),edge.face())))
+                return adjacent(level,edge,around);
+            return through(level,edge,truck,truck || e instanceof ServerPlayer);
+        },head);
+        return limited==delta ? result : new SurfaceGrid.Result(result.point(),true,result.portal(),result.head());
     }
 
     /** Stop the leading edge of the silhouette, not the waist. Once the centre turns a
@@ -144,6 +226,9 @@ public final class SurfaceMotion {
                 : p.face()==Direction.DOWN ? (truck ? .12 : .38) : (truck ? .02 : .01);
         Vec3 pos = p.world().add(SurfaceGrid.normal(p.face()).scale(inset));
         BlockPos air = p.block().relative(p.face());
+        if (e instanceof Player && buried(level,p.block(),p.face())) {
+            return wall ? pos.add(0,-pivot(e),0) : pos;
+        }
         if (wall) {
             pos = pos.add(0,-pivot(e),0);
             if (Flat2dSurfaceMatrix.isAttachableSurface(level,air.below()))
@@ -184,7 +269,7 @@ public final class SurfaceMotion {
         if (e instanceof ServerPlayer sp) {
             if (result.portal()!=null) {
                 if (SurfaceSeams.cross(sp,cap,result.portal())) return;
-            } else if (!result.blocked() && (at.face()!=face || !at.block().equals(block))
+            } else if (!wrapping(cap) && !buried(e,cap) && !result.blocked() && (at.face()!=face || !at.block().equals(block))
                     // Leaving a bridge head over open air first changes face on the same block.
                     && FoldBridge.cross(sp,cap,block,face,step,e.position().add(step))) return;
         }
@@ -194,6 +279,8 @@ public final class SurfaceMotion {
                 sp,feet.x,feet.y,feet.z,level.dimension())) return;
         boolean changed = face!=at.face() || !block.equals(at.block());
         Vec3 old = e.position();
+        var previous=cap.getFold();
+        if (e instanceof Player && result.head()!=null) cap.setFold(FoldMap.Pose.at(at,result.head()).around(wrapping(cap)));
         if (changed) {
             cap.setAttachedBlockPos(at.block());
             cap.setAttachedFace(at.face());
@@ -204,9 +291,16 @@ public final class SurfaceMotion {
         e.setOnGround(at.face()==Direction.UP);
         e.fallDistance=0;
         if (e instanceof Player) e.setDeltaMovement(Vec3.ZERO);
-        if (changed) Flat2dCapabilityEvents.syncToClient(e);
-        if (e instanceof ServerPlayer sp && sp.connection!=null && feet.distanceToSqr(old)>1e-12)
-            ModNetwork.sendToPlayer(sp,SyncFlat2dPacket.motion(sp,cap));
+        // An elbow can cross a crease while the vanilla eye box is stationary.
+        // All observers use the same contact, including on the last step before stopping.
+        if (e instanceof ServerPlayer sp && sp.connection!=null) {
+            if (changed) {
+                com.abovethememe.photo.PhotoFold.changed(e);
+                Flat2dCapabilityProvider.syncToPersistentData(e,cap);
+            }
+            if (changed || !java.util.Objects.equals(cap.getFold(),previous) || feet.distanceToSqr(old)>1e-12)
+                ModNetwork.sendToTracking(sp,SyncFlat2dPacket.motion(sp,cap));
+        } else if (changed) Flat2dCapabilityEvents.syncToClient(e);
     }
 
     public static boolean controlled(Player player) {
@@ -227,6 +321,12 @@ public final class SurfaceMotion {
                 e.fallDistance=0;
                 return true;
             }
+        }
+        // A piston or an external push may move a section player along the two playable axes.
+        // It must not turn this into a surface walk or clear the section on the client.
+        if (cap.inSection()) {
+            Vec3 n=SurfaceGrid.normal(cap.getAttachedFace());
+            return Math.abs(motion.dot(n))>1e-8;
         }
         if (!(e.level() instanceof ServerLevel level)) return false;
         Direction face=cap.getAttachedFace();

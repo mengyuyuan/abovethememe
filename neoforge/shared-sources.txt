@@ -281,6 +281,8 @@ com/abovethememe/core/conceptknife/WaveCues.java
 com/abovethememe/core/conceptknife/WetPath.java
 com/abovethememe/core/conceptknife/WirePath.java
 com/abovethememe/core/conceptknife/WireTransit.java
+com/abovethememe/core/dayun/SectionPlay.java
+com/abovethememe/core/dayun/FoldMap.java
 com/abovethememe/core/dayun/DayunAmbush.java
 com/abovethememe/core/dayun/DayunCoast.java
 com/abovethememe/core/dayun/DayunMotion.java
@@ -414,6 +416,8 @@ com/abovethememe/mixin/WaitRemovalMixin.java
 com/abovethememe/mixin/WebBlockMixin.java
 com/abovethememe/mixin/WitherBossMixin.java
 com/abovethememe/mixin/WitherSkeletonMixin.java
+com/abovethememe/mixin/client/PlaneOverlayMixin.java
+com/abovethememe/mixin/client/PlanePickMixin.java
 com/abovethememe/mixin/client/AgeableHeadParts.java
 com/abovethememe/mixin/client/AimuHurtCameraMixin.java
 com/abovethememe/mixin/client/AimuPoseMixin.java
@@ -627,6 +631,10 @@ com/abovethememe/client/longji/DragonFlare.java
 com/abovethememe/client/longji/SkinMesh.java
 com/abovethememe/client/longji/RiderRig.java
 com/abovethememe/client/longji/SpineLens.java
+com/abovethememe/client/dayun/FoldFrame.java
+com/abovethememe/client/dayun/SurfaceCursor.java
+com/abovethememe/client/dayun/SurfaceWindow.java
+com/abovethememe/client/dayun/SurfaceMesh.java
 com/abovethememe/client/dayun/Flat2dView.java
 com/abovethememe/client/dayun/Flat2dPose.java
 com/abovethememe/client/dayun/DayunPlane.java

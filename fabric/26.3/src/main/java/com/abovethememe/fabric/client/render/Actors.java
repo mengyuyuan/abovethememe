@@ -18,6 +18,8 @@ public final class Actors {
     private Actors() {}
     public record Frame(Entity owner,float partial) {}
     public static final RenderStateDataKey<Frame> FRAME=RenderStateDataKey.create(()->"abovethememe:actor");
+    public static final RenderStateDataKey<com.abovethememe.client.dayun.SurfaceMesh> FOLD=
+            RenderStateDataKey.create(()->"abovethememe:surface");
     public static Frame frame(EntityRenderState state) { return state.getData(FRAME); }
     public static Entity owner(EntityRenderState state) {
         var frame=frame(state);

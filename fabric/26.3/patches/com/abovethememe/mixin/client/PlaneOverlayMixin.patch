@@ -1,0 +1,9 @@
+--- a/com/abovethememe/mixin/client/PlaneOverlayMixin.java
++++ b/com/abovethememe/mixin/client/PlaneOverlayMixin.java
+@@ -11,5 +11,5 @@
+ @Mixin(ScreenEffectRenderer.class)
+ public abstract class PlaneOverlayMixin {
+-    @Inject(method="renderTex",at=@At("HEAD"),cancellable=true)
++    @Inject(method="submitBlockSprite",at=@At("HEAD"),cancellable=true)
+     private static void above$hideSolidOverlay(CallbackInfo ci) {
+         if (Flat2dView.rendering()) ci.cancel();

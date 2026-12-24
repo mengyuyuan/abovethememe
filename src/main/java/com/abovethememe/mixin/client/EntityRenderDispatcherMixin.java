@@ -61,6 +61,13 @@ public abstract class EntityRenderDispatcherMixin {
             return;
         }
         if (entity instanceof LivingEntity living) {
+            var fold=com.abovethememe.client.dayun.SurfaceMesh.open(living,partialTicks,poseStack);
+            if (fold!=null) {
+                try (fold) {
+                    original.call(instance,entity,entityYaw,partialTicks,poseStack,fold.wrap(bufferSource),packedLight);
+                }
+                return;
+            }
             boolean custom = !(instance instanceof net.minecraft.client.renderer.entity.LivingEntityRenderer<?, ?>);
             if (custom || AuthorCalligraphyRenderer.hasBanishRifts()) {
                 poseStack.pushPose();

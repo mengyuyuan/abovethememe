@@ -72,6 +72,12 @@ public final class FoldBridgeRenderer {
     private static final int[] DYES = {0xffffb15d,0xff89edf2,0xffaca7ff,0xff80ffbf,0xffebaafe,
             0xff7ac7ff,0xffff86aa,0xff9bf3dc,0xffd5e37c};
 
+    static boolean cut(com.abovethememe.core.dayun.SurfaceGrid.Edge e) {
+        for (var stroke:cuts.edges()) if (stroke.block().equals(e.block()) && stroke.face()==e.face()
+                && stroke.out()==e.out()) return true;
+        return false;
+    }
+
     public static void cuts(SurfaceEdges snapshot) { cuts = snapshot; }
 
     private static void reset() {
@@ -121,7 +127,19 @@ public final class FoldBridgeRenderer {
     // Use the regular depth-tested line buffer so occluding walls still hide the route.
     @SubscribeEvent
     public static void world(RenderLevelStageEvent event) {
-        if (event.getStage()!=RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS || (SIGHTS.isEmpty() && cuts.edges().isEmpty())) return;
+        if (event.getStage()!=RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
+        if (Flat2dView.window()!=null) {
+            var output=Minecraft.getInstance().renderBuffers().bufferSource();
+            Flat2dView.window().draw(event.getPoseStack(),output,event.getPartialTick().getGameTimeDeltaPartialTick(false));
+            output.endBatch();
+            return;
+        }
+        if (Flat2dView.rendering()) {
+            var layer=Minecraft.getInstance().renderBuffers().bufferSource();
+            SurfaceCursor.draw(event.getPoseStack(),layer,event.getCamera().getPosition(),false);
+            layer.endBatch();
+        }
+        if (SIGHTS.isEmpty() && cuts.edges().isEmpty()) return;
         var mc = Minecraft.getInstance();
         if (mc.level==null || mc.player==null || mc.getCameraEntity()!=mc.player) return;
         var buffer = mc.renderBuffers().bufferSource();

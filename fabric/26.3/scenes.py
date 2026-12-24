@@ -21,7 +21,7 @@ def translate(name,s,calls):
     if name in SUBMIT:
         s=s.replace('renderer.render(tile,',R+'tile(renderer,tile,')
         s=re.sub(r'\b(renderer|originalRenderer)\.render\(',R+r'actor(\1,',s)
-    if name in ('MinedEntityBlockRenderer','ImpostorRenderer','Viewer'):
+    if name in ('MinedEntityBlockRenderer','ImpostorRenderer','Viewer','SurfaceWindow'):
         s=re.sub(r'(?m)^[ \t]*(?:(?:mc\.getEntityRenderDispatcher\(\)|dispatcher)\.setRenderShadow\([^\n]+|boolean prevShadow = mc\.options\.entityShadows\(\)\.get\(\);)\n','',s)
         s=calls(s,re.compile(r'(?:mc\.getEntityRenderDispatcher\(\)|dispatcher)\.render\('),
                 lambda _,a:R+'entity('+', '.join(a)+', '+str(name=='Viewer').lower()+')')

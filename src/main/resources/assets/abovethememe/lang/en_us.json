@@ -5,6 +5,8 @@
   "block.abovethememe.film_block": "Developed Block",
   "key.abovethememe.photo_view": "Camera settings and photo timeline",
   "key.abovethememe.flat_view": "2D · Toggle surface view",
+  "key.abovethememe.wrap_block": "2D · Wrap one block (hold, includes hidden faces)",
+  "key.abovethememe.section_play": "2D · Side-view survival / surface travel",
   "hint.abovethememe.flat_view": "Surface view",
   "hint.abovethememe.normal_view": "Normal view",
   "item.abovethememe.memory_camera": "Afterimage Camera",

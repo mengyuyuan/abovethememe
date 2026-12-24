@@ -48,6 +48,7 @@ public class Flat2dCameraHandler {
 
     private static boolean prevShiftDown = false;
     private static boolean prevJumpDown = false;
+    private static boolean sentWrap, sentWrapMotion;
     private static boolean clientManagedNoGrav = false;
     private static PaperWater.Landing landing;
     private static int paperAirplaneGraceTicks = 0;
@@ -90,6 +91,10 @@ public class Flat2dCameraHandler {
             clientManagedNoGrav = false;
             mc.player.setNoGravity(false);
         }
+    }
+
+    static double reach(net.minecraft.world.entity.player.Player player,boolean block) {
+        return block ? player.blockInteractionRange() : player.entityInteractionRange();
     }
 
     public static void clearLocal2dState() {
@@ -147,6 +152,8 @@ public class Flat2dCameraHandler {
     public static void onClientTick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         Flat2dView.tick(mc);
+        boolean sectionToggle=false;
+        while (com.abovethememe.client.ClientSetup.SECTION_PLAY.consumeClick()) sectionToggle=true;
         if (mc.player == null || mc.level == null) return;
         if (mc.screen != null) {
             landing = null;
@@ -177,6 +184,9 @@ public class Flat2dCameraHandler {
         }
 
         IFlat2dCapability cap = Flat2dCapabilityProvider.get(mc.player).orElse(null);
+        if (cap==null || !cap.is2d() || cap.inSection() || cap.getSurfaceMode()!=SurfaceMode.SURFACE_CLING) {
+            sentWrap=sentWrapMotion=false;
+        }
         if (cap == null || !cap.is2d()) {
             landing = null;
             syncClientNoGravity(mc, false);
@@ -186,6 +196,25 @@ public class Flat2dCameraHandler {
         if (cap.getSurfaceMode() != SurfaceMode.STANDING_PAPER || mc.player.isPassenger()
                 || mc.player.onGround() || mc.player.getAbilities().flying) landing = null;
         if (cap.getSurfaceMode() == SurfaceMode.BOUND_BOOK) return;
+        if (sectionToggle || cap.inSection()) {
+            float f=(mc.options.keyUp.isDown()?1:0)-(mc.options.keyDown.isDown()?1:0);
+            float r=(mc.options.keyRight.isDown()?1:0)-(mc.options.keyLeft.isDown()?1:0);
+            if (cap.inSection() && !Flat2dView.selected(mc.player)) {
+                var u=com.abovethememe.core.dayun.SectionPlay.right(cap.getAttachedFace());
+                var look=Vec3.directionFromRotation(0,mc.player.getYRot());
+                r=(float)Math.max(-1,Math.min(1,u.dot(look)*f+u.dot(look.cross(new Vec3(0,1,0)))*r));
+            }
+            ModNetwork.sendToServer(new Flat2dInputPacket(
+                    sectionToggle?Flat2dInputPacket.Action.TOGGLE_SECTION:Flat2dInputPacket.Action.SECTION_MOVE,
+                    cap.getAttachedFace().get3DDataValue(),cap.getAttachedBlockPos(),0,jumpEdge?1:0,0,
+                    r,f,mc.player.getYRot()));
+            if (cap.inSection()) {
+                syncClientNoGravity(mc,true);
+                mc.player.setDeltaMovement(Vec3.ZERO);
+            }
+            Flat2dView.release();
+            return;
+        }
         boolean boat = Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player);
         if (boat) paperAirplaneGraceTicks = 0;
         if (boat || mc.player.isInWater()) {
@@ -210,8 +239,9 @@ public class Flat2dCameraHandler {
             return;
         }
 
-        if (shiftEdge) {
-            BlockPos gapPos = findSqueezableGap(mc);
+        boolean wrap=com.abovethememe.client.ClientSetup.WRAP_BLOCK.isDown();
+        if (shiftEdge || wrap && cap.getSurfaceMode()==SurfaceMode.STANDING_PAPER) {
+            BlockPos gapPos = wrap ? null : findSqueezableGap(mc);
             if (gapPos != null) {
                 Vec3 look = mc.player.getLookAngle();
                 ModNetwork.sendToServer(new Flat2dInputPacket(
@@ -222,7 +252,9 @@ public class Flat2dCameraHandler {
                         0, 1, mc.player.getYRot()));
                 return;
             }
-            SurfaceProbe probe = findAdjacentSurface(mc);
+            BlockPos below=mc.player.blockPosition().below();
+            SurfaceProbe probe = wrap && Flat2dSurfaceMatrix.isAttachableSurface(mc.level,below)
+                    ? new SurfaceProbe(below,Direction.UP) : findAdjacentSurface(mc);
             if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER && probe != null) {
                 Direction face = probe.face;
                 BlockPos pos = probe.support;
@@ -348,14 +380,22 @@ public class Flat2dCameraHandler {
 
             float fwd = (mc.options.keyUp.isDown() ? 1.0f : 0.0f) - (mc.options.keyDown.isDown() ? 1.0f : 0.0f);
             float str = (mc.options.keyRight.isDown() ? 1.0f : 0.0f) - (mc.options.keyLeft.isDown() ? 1.0f : 0.0f);
-            if (Math.abs(fwd) > 0.05f || Math.abs(str) > 0.05f) {
+            boolean moving=fwd!=0 || str!=0;
+            boolean changed=sentWrap!=wrap || sentWrapMotion && !moving;
+            sentWrap=wrap;
+            sentWrapMotion=wrap && moving;
+            if (moving || changed || (wrap!=com.abovethememe.core.dayun.SurfaceMotion.wrapping(cap)
+                    && (wrap || !com.abovethememe.core.dayun.SurfaceMotion.buried(mc.player,cap)))) {
                 Direction face = cap.getAttachedFace();
-                var input=Flat2dView.controls(mc.player,face,fwd,str);
+                // Around one cube, send body-relative intent. Only the server knows which
+                // face a moving waist will be on when the input arrives.
+                var input=wrap ? new Flat2dView.Controls(Vec3.ZERO,fwd,str)
+                        : Flat2dView.controls(mc.player,face,fwd,str);
                 Vec3 look=input.look();
                 // Only the server knows which of the nearby edges are currently cut.
                 mc.player.setDeltaMovement(Vec3.ZERO);
                 ModNetwork.sendToServer(new Flat2dInputPacket(
-                        Flat2dInputPacket.Action.SURFACE_MOVE,
+                        wrap?Flat2dInputPacket.Action.WRAP_BLOCK:Flat2dInputPacket.Action.SURFACE_MOVE,
                         face.get3DDataValue(),
                         cap.getAttachedBlockPos(),
                         (float) look.x, (float) look.y, (float) look.z,

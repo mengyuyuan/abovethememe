@@ -154,6 +154,12 @@ public abstract class EntityMixin {
         }
     }
 
+    @Inject(method="isInWall",at=@At("HEAD"),cancellable=true)
+    private void above$surfaceIsNotSolidVolume(CallbackInfoReturnable<Boolean> cir) {
+        if (com.abovethememe.core.dayun.SurfaceMotion.canOccupyFace((Entity)(Object)this))
+            cir.setReturnValue(false);
+    }
+
     @Inject(method = "isNoGravity", at = @At("HEAD"), cancellable = true)
     private void abovethememe$overrideNoGravity(CallbackInfoReturnable<Boolean> cir) {
         if (abovethememe$savingGravity) return;
