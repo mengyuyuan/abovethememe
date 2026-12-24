@@ -16,8 +16,16 @@ public enum ConceptBranch {
 
     public int bit() { return 1 << ordinal(); }
 
+    // Only the two live body rows represent MEME-006. A stored paper or a borrowed
+    // "bio:bio:..." power must not look like an infection on its carrier.
+    static boolean flatBody(TraitEntry row) {
+        return (row.kind()==KIND_SELF_BORROWED && "flat2d_meme:self".equals(row.keyId()))
+                || (row.kind()==KIND_BIO_PASSIVE && NativeMobMechanicEngine.BIO_FLAT_2D.equals(row.keyId()));
+    }
+
     public static boolean infection(TraitEntry row) {
         if (row.keyId()==null) return false;
+        if (flatBody(row)) return true;
         // A harvested or grafted bio power and an active infection can exist together.
         return switch (row.keyId()) {
             case "kindness_meme:self", "madubiao_meme:self", "bitter_melancholy:self", "impostor_meme:self" ->
@@ -59,7 +67,10 @@ public enum ConceptBranch {
 
     public static int classify(TraitEntry row, int mode) {
         String key = row.keyId() == null ? "" : row.keyId();
-        if ((mode==MODE_ENTITY || mode==MODE_SELF) && infection(row)) return INFECTION.bit();
+        if ((mode==MODE_ENTITY || mode==MODE_SELF) && infection(row)) {
+            // Preserve the original trait route to the same cut, with no duplicate action.
+            return INFECTION.bit() | (flatBody(row) ? TRAIT.bit() : 0);
+        }
         if (mode==MODE_WORLD && row.kind()==KIND_WORLD_TRAIT) return LAW.bit();
         var tags = ConceptDirectory.classify(row);
         int mask = 0;

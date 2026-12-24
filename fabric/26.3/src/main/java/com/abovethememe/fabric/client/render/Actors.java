@@ -16,7 +16,11 @@ import net.minecraft.world.entity.*;
 /** Keep the owner on its render state. A photo actor can have the same id as a live player. */
 public final class Actors {
     private Actors() {}
-    public record Frame(Entity owner,float partial) {}
+    public record Frame(Entity owner,float partial,boolean portrait) {
+        public Frame(Entity owner,float partial) {
+            this(owner,partial,com.abovethememe.client.gui.TraitSeverScreen.isRenderingEntityPreview());
+        }
+    }
     public static final RenderStateDataKey<Frame> FRAME=RenderStateDataKey.create(()->"abovethememe:actor");
     public static final RenderStateDataKey<com.abovethememe.client.dayun.SurfaceMesh> FOLD=
             RenderStateDataKey.create(()->"abovethememe:surface");

@@ -37,9 +37,14 @@ public final class Meshes {
     }
     public static void preview(net.minecraft.client.gui.GuiGraphics graphics, int x, int bottom, int scale,
                                float dx,float dy,net.minecraft.world.entity.LivingEntity living) {
-        int half = Math.max(1,Math.round(living.getBbHeight()*scale/2));
+        float height = living.getBbHeight();
+        if (com.abovethememe.client.gui.TraitSeverScreen.isRenderingEntityPreview()
+                && com.abovethememe.client.dayun.Flat2dPose.flatPortrait(living))
+            height = living.getType().getHeight();
+        int half = Math.max(1,Math.round(height*scale/2));
         int width = Math.max(scale,Math.round(living.getBbWidth()*scale));
         net.minecraft.client.gui.screens.inventory.InventoryScreen.renderEntityInInventoryFollowsMouse(
-                graphics,x-width,bottom-2*half-16,x+width,bottom+16,scale,0,x-dx,bottom-half-dy,living);
+                graphics,x-width,bottom-2*half-16,x+width,bottom+16,scale,
+                (height-living.getBbHeight())*.5f,x-dx,bottom-half-dy,living);
     }
 }

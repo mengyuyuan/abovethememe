@@ -25,7 +25,7 @@
 +        if (entity==null) return;
          if (com.abovethememe.photo.Viewer.backdrop() && (entity instanceof LivingEntity ||
                  com.abovethememe.photo.Viewer.movingSubject(entity))
-@@ -45,44 +48,49 @@
+@@ -45,44 +48,54 @@
      }
  
 -    @WrapOperation(
@@ -72,6 +72,11 @@
 +        float partialTicks=Actors.partial(state), entityYaw=entity.getYRot(partialTicks);
 +        int packedLight=state.lightCoords;
 +        try (var scope=MultiBufferSource.enter(collector)) {
++            if (Actors.frame(state).portrait()) {
++                com.abovethememe.client.gui.TraitSeverScreen.submitPortrait(
++                        () -> original.call(instance,state,poseStack,collector,camera));
++                return;
++            }
 +            var bufferSource=scope.source();
 +            if (entity instanceof net.minecraft.world.entity.item.ItemEntity dropped
 +                    && com.abovethememe.client.BorrowedItemView.draw(dropped,partialTicks,poseStack,bufferSource,packedLight)) return;
@@ -122,7 +127,7 @@
 +            original.call(sink,stack,radius,parts);
              return;
          }
-@@ -90,56 +98,6 @@
+@@ -90,56 +103,6 @@
          try {
              stack.translate(offset.x,0,offset.z);
 -            original.call(stack,out,entity,weight,partial,level,radius);

@@ -2,6 +2,7 @@ package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.capability.bitter.BitterMelancholyCapabilityProvider;
 import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
+import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.capability.kindness.KindnessCapabilityProvider;
 import com.abovethememe.capability.madubiao.MadubiaoCapabilityProvider;
 import com.abovethememe.capability.mimicry.MimicryCapabilityProvider;
@@ -38,16 +39,30 @@ final class MemeInfections {
             rows.add(row(kind, self ? "bitter_melancholy:self" : BIO_BITTER_MELANCHOLY,
                     "locked:bitter_potato_irreversible", "004", "苦闷马铃薯", "苦闷", bitter.getProgress(), bitter.isFullyTransformed()));
         }
-        var flat = Flat2dCapabilityProvider.get(target).orElse(null);
-        if (flat != null && flat.is2d()) {
-            rows.add(new TraitEntry(kind, 0, self ? "flat2d_meme:self" : BIO_FLAT_2D,
-                    "[物理降维·MEME-006] 二维纸片态", "划断恢复三维，贴纸可让其他实体进入二维。", false));
-        }
+        appendFlatBody(rows, Flat2dCapabilityProvider.get(target).orElse(null), self);
         var mimic = MimicryCapabilityProvider.get(target).orElse(null);
         if (mimic != null && (mimic.isAfflicted() || mimic.getProgress() > 0 || mimic.isFullyTransformed())) {
             rows.add(row(kind, self ? "impostor_meme:self" : BIO_IMPOSTOR_MIMICRY,
                     "locked:impostor_irreversible", "007", "伪人", "认知同化", mimic.getProgress(), mimic.isFullyTransformed()));
         }
+    }
+
+    static void appendFlatBody(List<TraitEntry> rows, IFlat2dCapability flat, boolean self) {
+        if (flat == null || !flat.is2d()) return;
+        String pose = switch (flat.getSurfaceMode()) {
+            case BOUND_BOOK -> "书页";
+            case WALL_SPLAT -> "撞扁";
+            case SURFACE_CLING -> flat.inSection() ? "截面" : "贴面";
+            case STANDING_PAPER -> switch (flat.origami()) {
+                case 1 -> "纸船";
+                case 2 -> "纸飞机";
+                default -> flat.isFreeRoam() ? "自由行动" : "直立";
+            };
+        };
+        if (flat.ridingSurface()) pose = "附着";
+        rows.add(new TraitEntry(self ? KIND_SELF_BORROWED : KIND_BIO_PASSIVE, 0,
+                self ? "flat2d_meme:self" : BIO_FLAT_2D, "[物理降维·MEME-006] 二维化 · " + pose,
+                "切下恢复三维，获得大运的二维纸片态特性纸，可贴给自己或其他生物。", false));
     }
 
     private static TraitEntry row(int kind, String key, String lock, String id, String name, String effect,

@@ -72,6 +72,7 @@ public final class ConceptDirectory {
     }
 
     static EnumSet<Group> classify(TraitEntry row) {
+        if (ConceptBranch.flatBody(row)) return EnumSet.of(Group.FORM, Group.PHYSICS);
         var tags = EnumSet.noneOf(Group.class);
         switch (row.kind()) {
             case KIND_CORE_JSON, KIND_SELF_BORROWED, KIND_BLOCK_TRAIT -> addCore(tags,row.traitBit());

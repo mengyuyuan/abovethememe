@@ -14,6 +14,11 @@ import net.minecraft.world.entity.HumanoidArm;
 public final class Flat2dPose {
     private Flat2dPose() {}
 
+    public static boolean flatPortrait(net.minecraft.world.entity.LivingEntity living) {
+        return living instanceof AbstractClientPlayer && Flat2dCapabilityProvider.get(living)
+                .map(IFlat2dCapability::is2d).orElse(false);
+    }
+
     public static boolean active(AbstractClientPlayer player) {
         if (player.isSpectator() || TraitSeverScreen.isRenderingEntityPreview()) return false;
         IFlat2dCapability cap = Viewer.paperPose(player);

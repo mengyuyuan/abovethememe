@@ -103,14 +103,19 @@ final class ConceptThreads {
         }
         if (active != null && !groups.containsKey(active)) active = null;
         hovered = null;
-        if (!same && groups.containsKey(ConceptBranch.INFECTION)) {
-            active=ConceptBranch.INFECTION;
-            unfolded=opened+300;
-        } else if (!same && packet.targetMode()==MODE_WORLD && groups.containsKey(ConceptBranch.LAW)) {
-            active=ConceptBranch.LAW;
-            unfolded=opened+230;
+        if (!same) {
+            active=openingBranch(packet.targetMode(),mask);
+            if (active!=null) unfolded=opened+(active==ConceptBranch.LAW ? 230 : 300);
         }
         if (same) for (var stroke : strokes) stroke.confirm(packet.entries(),packet);
+    }
+
+    static ConceptBranch openingBranch(int mode, int mask) {
+        if (mode==MODE_WORLD) return (mask & ConceptBranch.LAW.bit())!=0 ? ConceptBranch.LAW : null;
+        if (mode==MODE_SELF || mode==MODE_ENTITY) {
+            if ((mask & ConceptBranch.INFECTION.bit())!=0) return ConceptBranch.INFECTION;
+        } else if (mode!=MODE_BLOCK) return null;
+        return (mask & ConceptBranch.GRAFT.bit())!=0 ? ConceptBranch.GRAFT : null;
     }
 
     // Keep the player's own bars together even when cutting creative mode removes
@@ -521,8 +526,10 @@ final class ConceptThreads {
         float seconds=(now-opened)*.001f;
         float reveal=ease(seconds/.4f);
         int cx=w/2;
-        float height=Math.max(.85f,player.getBbHeight());
-        float width=Math.max(.6f,player.getBbWidth());
+        // A player on a wall or floor has a rotated collision box, but the portrait faces the viewer.
+        boolean flat=com.abovethememe.client.dayun.Flat2dPose.flatPortrait(player);
+        float height=flat ? player.getType().getHeight() : Math.max(.85f,player.getBbHeight());
+        float width=flat ? player.getType().getWidth() : Math.max(.6f,player.getBbWidth());
         int scale=Math.max(1,Math.round(Math.min(Math.min(h*.425f,191)/height,w*.111f/width)));
         float cy=h*.465f+3.1f*sin(seconds*1.52f)+(1-reveal)*14;
         int feet=Math.round(cy+height*scale*.5f);
