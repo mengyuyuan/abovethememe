@@ -10,6 +10,8 @@ import com.abovethememe.core.dayun.DayunAmbush;
 import com.abovethememe.core.dayun.Flat2dPhysicsHandler;
 import com.abovethememe.core.dayun.SurfaceSeams;
 import com.abovethememe.core.dayun.SurfaceMotion;
+import com.abovethememe.core.dayun.FoldMap;
+import org.joml.Vector3f;
 import com.abovethememe.core.dayun.PlaneBody;
 import com.abovethememe.core.dayun.Flat2dSurfaceMatrix;
 import com.abovethememe.core.dayun.Flat2dSurfaceMatrix.SurfaceCategory;
@@ -67,6 +69,14 @@ public class DayunFlatEntity extends Entity {
 
     private static final EntityDataAccessor<Boolean> DATA_APPROACH =
             SynchedEntityData.defineId(DayunFlatEntity.class, EntityDataSerializers.BOOLEAN);
+    // Vanilla positions are displaced from the actual wall/ceiling to fit
+    // the passenger. Send contact and the two independent directions together.
+    private static final EntityDataAccessor<Vector3f> DATA_CONTACT =
+            SynchedEntityData.defineId(DayunFlatEntity.class, EntityDataSerializers.VECTOR3);
+    private static final EntityDataAccessor<Float> DATA_FORWARD =
+            SynchedEntityData.defineId(DayunFlatEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<Float> DATA_STEER =
+            SynchedEntityData.defineId(DayunFlatEntity.class, EntityDataSerializers.FLOAT);
     @Nullable private DayunAmbush approach;
 
     public boolean isApproaching() {
@@ -101,7 +111,17 @@ public class DayunFlatEntity extends Entity {
         this.entityData.define(DATA_TAMED, false);
         this.entityData.define(DATA_APPROACH, false);
         this.entityData.define(DATA_BUCK_TELEGRAPH, 0);
+        this.entityData.define(DATA_CONTACT,new Vector3f());
+        this.entityData.define(DATA_FORWARD,0f);
+        this.entityData.define(DATA_STEER,180f);
     }
+
+    public FoldMap.Pose drivePose() {
+        var p=entityData.get(DATA_CONTACT);
+        return new FoldMap.Pose(p.x(),p.y(),entityData.get(DATA_FORWARD),false,false,p.z());
+    }
+
+    public float screenYaw() { return entityData.get(DATA_STEER); }
 
     public Direction getAttachedFace() {
         return Direction.from3DDataValue(this.entityData.get(DATA_FACE_3D));
@@ -429,6 +449,11 @@ public class DayunFlatEntity extends Entity {
                 }
             }
         }
+        var contact=SurfaceMotion.contact(this,getSupportPos(),getAttachedFace());
+        var pose=FoldMap.Pose.at(contact,drive.forward());
+        entityData.set(DATA_CONTACT,new Vector3f(pose.x(),pose.y(),pose.depth()));
+        entityData.set(DATA_FORWARD,pose.angle());
+        entityData.set(DATA_STEER,drive.screenYaw());
     }
 
     private void tickWildFleeGlide(ServerLevel sl) {

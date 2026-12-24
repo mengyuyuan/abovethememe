@@ -7,6 +7,9 @@ import com.abovethememe.core.dayun.SurfaceFlow;
 import com.abovethememe.core.dayun.SurfaceMotion;
 import com.abovethememe.core.dayun.SurfaceGrid;
 import com.abovethememe.core.dayun.SurfaceGeometry;
+import com.abovethememe.network.SurfaceEdges;
+import com.abovethememe.entity.DayunFlatEntity;
+import com.mojang.math.Axis;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
@@ -28,6 +31,7 @@ import net.minecraft.world.phys.Vec3;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.util.RandomSource;
 import org.joml.Quaternionf;
@@ -172,7 +176,8 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
     private record Layer(TextureAtlasSprite sprite,int color) {}
     static final double DISTANCE=8.2;
     private record Cell(FoldMap.Tile tile,List<Layer> layers,SurfaceFlow flow,int creases) {}
-    private record Frame(WeakReference<Object> world,long tick,int radius,List<FoldMap.Tile> sheet,List<Cell> cells) {
+    private record Frame(WeakReference<Object> world,long tick,int radius,List<FoldMap.Tile> sheet,List<Cell> cells,
+                         Map<BlockPos,List<AABB>> boundary,List<SurfaceEdges.Stroke> cuts) {
         boolean carries(SurfaceGrid.Point point) {
             if (sheet.isEmpty()) return false;
             var root=sheet.get(0);
@@ -183,6 +188,7 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
         }
     }
     private static Frame cached;
+    static void clear() { cached=null; }
 
     /** Columns are the local horizontal, vertical and normal axes. */
     private static Quaternionf axes(Vec3 u,Vec3 v,Vec3 n) {
@@ -238,15 +244,23 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
         double halfHeight=DISTANCE*Math.tan(Math.toRadians(mc.options.fov().get()*.5));
         // Include the diagonals when the character walks at an angle.
         int radius=Math.min(26,Math.max(8,(int)Math.ceil(halfHeight*Math.hypot(1,aspect)+1)));
-        var tiles=geometry.unfold(point,radius,links,same?last.sheet:List.of());
-        var cells=new ArrayList<Cell>(tiles.visible().size());
+        var cuts=FoldBridgeRenderer.banks();
+        boolean stable=same && last.radius==radius && last.cuts.equals(cuts) && geometry.matches(last.boundary);
+        // Within a face, only scroll the projection. Refresh live materials and
+        // fluids each tick without running the unfolding search a second time.
+        boolean reuse=stable && last.carries(point);
+        var tiles=reuse?null:geometry.unfold(point,radius,links,stable?last.sheet:List.of());
+        int count=reuse?last.cells.size():tiles.visible().size();
+        var cells=new ArrayList<Cell>(count);
         var random=RandomSource.create(42);
-        for (var tile:tiles.visible()) {
+        for (int i=0;i<count;i++) {
+            var tile=reuse?last.cells.get(i).tile:tiles.visible().get(i);
             var foot=tile.face().getAxis().isHorizontal()?new Vec3(0,-.499,0):Vec3.ZERO;
             var flow=SurfaceFlow.sample(level,new SurfaceGrid.Point(tile.block(),tile.face(),foot),links);
-            cells.add(new Cell(tile,layers(mc,tile,random),flow,geometry.creases(tile)));
+            cells.add(new Cell(tile,layers(mc,tile,random),flow,reuse?last.cells.get(i).creases:geometry.creases(tile)));
         }
-        return cached=new Frame(new WeakReference<>(level),tick,radius,tiles.layout(),cells);
+        return cached=new Frame(new WeakReference<>(level),tick,radius,reuse?last.sheet:tiles.layout(),cells,
+                reuse?last.boundary:geometry.boundary(),cuts);
     }
 
     // Return coordinates relative to the moving waist, including partial
@@ -416,6 +430,7 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
             }
         }
         for (var e:mc.level.getEntities(mc.player,space.column(ground.radius))) {
+            if (e==mc.player.getVehicle()) continue;
             if (!space.visible(mc.player,e)) continue;
             Vec3 d=e.getPosition(partial).subtract(focus);
             Vec3 off=n.scale(.075-d.dot(n));
@@ -428,6 +443,22 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
             } finally {
                 stack.popPose();
             }
+        }
+        if (mc.player.getVehicle() instanceof DayunFlatEntity truck && Flat2dView.driving(truck)) {
+            // Keep the roof, cab and seated player in a single screen frame.
+            // The actual truck still rotates around the block for observers.
+            stack.pushPose();
+            try {
+                stack.mulPose(axes(top.cross(n),top,n));
+                stack.mulPose(Axis.XP.rotationDegrees(90));
+                DayunPlane.draw(Direction.UP,truck.screenYaw(),false,false,true,truck.tickCount+partial,stack,out,truck,partial);
+                var offset=focus.subtract(truck.getPosition(partial));
+                stack.translate(offset.x,offset.y,offset.z);
+                actor(mc,stack,out,mc.player,partial);
+            } finally {
+                stack.popPose();
+            }
+            return;
         }
         actor(mc,stack,out,mc.player,partial);
         controls(mc,stack,out,u,v,n);
@@ -466,9 +497,9 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
             stack.translate(-back.x*distance,-back.y*distance,-back.z*distance);
             shade(stack,out);
             if (!section && !around) {
-                var space=SurfaceSpace.of(mc.player);
+                var space=frame!=null?new SurfaceSpace(focus,face):SurfaceSpace.of(mc.player);
                 if (space!=null) {
-                    projection(mc,stack,out,partial,u,v,n,frame==null?space:new SurfaceSpace(focus,face));
+                    projection(mc,stack,out,partial,u,v,n,space);
                     return;
                 }
             }

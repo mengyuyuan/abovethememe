@@ -47,6 +47,12 @@ public final class SurfaceGrid {
         return tangent.subtract(normal(from).add(n).scale(tangent.dot(n)));
     }
 
+    /** Express a displacement across one crease in the starting face. */
+    public static Vec3 unfoldDelta(Vec3 delta,Direction from,Direction to) {
+        Vec3 along=tangent(delta,from);
+        return from==to?along:along.subtract(normal(to).scale(delta.dot(normal(from))));
+    }
+
     private static double limit(double d) { return Math.max(-.5, Math.min(.5, d)); }
     private static Vec3 tangent(Vec3 v, Direction face) {
         Vec3 n = normal(face);

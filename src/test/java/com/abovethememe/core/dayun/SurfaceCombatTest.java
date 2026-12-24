@@ -66,6 +66,40 @@ class SurfaceCombatTest {
         assertTrue(truck.steer(DOWN,0,0,-1,0,false).z>0);
     }
 
+    @Test void sustainedSteeringHoldsACourseAndLetsGoOfTheThrottle() {
+        var truck=new SurfaceDrive();
+        for (int i=0;i<40;i++) {
+            var v=truck.steer(UP,180,25,0,-1,false);
+            assertTrue(v.x>.3);
+            assertEquals(0,v.z,1e-7);
+        }
+        for (int i=0;i<40;i++) {
+            var v=truck.steer(UP,180,25,1,-1,false);
+            assertTrue(v.x>0 && v.z<0);
+            assertEquals(-truck.nose().z,truck.nose().x,1e-7);
+            assertTrue(v.length()<=.480001);
+        }
+        for (int i=0;i<6;i++) truck.steer(UP,180,25,1,0,false);
+        assertEquals(-.48,truck.steer(UP,-180,25,1,0,false).z,.001);
+        assertTrue(truck.steer(UP,-180,25,0,0,false).length()<.08);
+        assertEquals(Vec3.ZERO,truck.steer(UP,-180,25,0,0,false));
+        assertTrue(truck.steer(UP,-90,25,1,0,false).x>.3);
+    }
+
+    @Test void aDownwardCameraDoesNotReverseOnWallContact() {
+        var truck=new SurfaceDrive();
+        truck.steer(UP,180,50,1,0,false);
+        truck.arrive(new Result(new Point(B,SOUTH,Vec3.ZERO),false,null,normal(UP)));
+        assertTrue(truck.steer(SOUTH,180,50,1,0,false).y>0);
+        assertEquals(180,truck.screenYaw(),.001);
+        assertTrue(truck.steer(SOUTH,180,50,0,-1,false).x>0);
+        assertEquals(270,truck.screenYaw(),.001);
+        truck.arrive(new Result(new Point(B,SOUTH,Vec3.ZERO),false,null,truck.nose()));
+        assertTrue(truck.steer(SOUTH,180,50,1,0,false).y>0);
+        assertTrue(truck.steer(SOUTH,180,-60,1,0,false).y>0);
+        assertTrue(truck.steer(SOUTH,180,60,1,0,false).y<0);
+    }
+
     @Test void boostSlidesWhileTheBodyAlreadyTurnsAndStopsAtAnEdge() {
         var truck=new SurfaceDrive();
         for(int i=0;i<8;i++) truck.steer(UP,0,0,1,0,true);

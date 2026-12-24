@@ -96,12 +96,12 @@ public final class SurfaceMotion {
                 && entry.equals(neighbor(level,side)) && SurfaceSeams.passage(level,side,entry)==0;
     }
 
-    private static Edge through(ServerLevel level, Edge edge, boolean truck, boolean allowPortal) {
+    private static Edge through(ServerLevel level, Edge edge, boolean wide, boolean allowPortal) {
         Edge next = neighbor(level,edge);
         int seam = SurfaceSeams.passage(level,edge,next);
         if (seam != 0) return seam>0 && allowPortal ? edge : null;
         if (next == null) return null;
-        if (truck && !openLane(level,edge,next,edge.along())
+        if (wide && !openLane(level,edge,next,edge.along())
                 && !openLane(level,edge,next,edge.along().getOpposite())) return null;
         return next;
     }
@@ -191,21 +191,28 @@ public final class SurfaceMotion {
         return trace(level,e,block,face,delta,null);
     }
 
-    public static SurfaceGrid.Result trace(ServerLevel level,Entity e,BlockPos block,Direction face,Vec3 delta,Vec3 heading) {
+    public static Point contact(Entity e,BlockPos block,Direction face) {
         Last saved = LAST.get(e);
-        Point p = saved!=null && saved.at.block().equals(block) && saved.at.face()==face
+        return saved!=null && saved.at.block().equals(block) && saved.at.face()==face
                 && saved.feet.distanceToSqr(e.position())<1e-6 ? saved.at :
                 Point.project(block,face,e.position().add(0,face.getAxis().isHorizontal()?pivot(e):0,0));
+    }
+
+    public static SurfaceGrid.Result trace(ServerLevel level,Entity e,BlockPos block,Direction face,Vec3 delta,Vec3 heading) {
+        Point p=contact(e,block,face);
         if (e instanceof LivingEntity living) {
             var cap=Flat2dCapabilityProvider.existing(living);
             if (cap!=null && cap.getFold()!=null && cap.getAttachedBlockPos().equals(block)
                     && cap.getAttachedFace()==face && !cap.inSection()) p=cap.getFold().point(block,face);
         }
         boolean truck = e instanceof DayunFlatEntity;
+        // A wild truck searches for a broad road. A driver can follow the
+        // centre line up a lone block or across a one-block-wide bridge.
+        boolean wide=e instanceof DayunFlatEntity flat && !(flat.isTamed() && flat.isVehicle());
         Vec3 limited=delta;
         if (SurfaceSeams.ledger(level).size()!=0) {
             var body=PlaneBody.of(e);
-            if (body!=null) limited=stopAtLip(level,p,delta,body,truck);
+            if (body!=null) limited=stopAtLip(level,p,delta,body,wide);
         }
         var cap=e instanceof LivingEntity living ? Flat2dCapabilityProvider.existing(living) : null;
         boolean around=wrapping(cap);
@@ -216,7 +223,7 @@ public final class SurfaceMotion {
         SurfaceGrid.Connections links=edge -> {
             if (e instanceof Player && (around || buried(level,edge.block(),edge.face())))
                 return adjacent(level,edge,around);
-            return through(level,edge,truck,truck || e instanceof ServerPlayer);
+            return through(level,edge,wide,truck || e instanceof ServerPlayer);
         };
         var result=inside && !around?SurfaceGrid.walk(p,limited,links,head):geometry.walk(p,limited,links,head);
         return limited==delta ? result : new SurfaceGrid.Result(result.point(),true,result.portal(),result.head());
@@ -224,7 +231,7 @@ public final class SurfaceMotion {
 
     /** Stop the leading edge of the silhouette, not the waist. Once the centre turns a
      * corner the ordinary walker handles the remainder in the next face's coordinates. */
-    private static Vec3 stopAtLip(ServerLevel level,Point p,Vec3 delta,PlaneBody.Body body,boolean truck) {
+    private static Vec3 stopAtLip(ServerLevel level,Point p,Vec3 delta,PlaneBody.Body body,boolean wide) {
         for (var side:DIRECTIONS) {
             if (side.getAxis()==p.face().getAxis()) continue;
             Vec3 axis=SurfaceGrid.normal(side);
@@ -237,7 +244,7 @@ public final class SurfaceMotion {
                 Edge next=neighbor(level,e);
                 int seam=SurfaceSeams.passage(level,e,next);
                 if (seam>0 || next==null) break;
-                if (seam<0 || truck && through(level,e,true,false)==null) {
+                if (seam<0 || wide && through(level,e,true,false)==null) {
                     delta=delta.subtract(axis.scale(move-Math.max(0,gap-extent)));
                     break;
                 }

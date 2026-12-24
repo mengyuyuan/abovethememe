@@ -32,7 +32,12 @@ public final class Flat2dView {
     private static LivingEntity sectionOwner;
     private static LivingEntity resumeSurface;
     private static SurfaceWindow window;
+    private static DayunFlatEntity vehicle;
+    private static FoldFrame.Ride ride;
     public static SurfaceWindow window() { return window; }
+    static boolean driving(DayunFlatEntity truck) {
+        return truck==vehicle && window!=null && window.frame()!=null;
+    }
     static boolean projecting(LivingEntity p,IFlat2dCapability cap) {
         return p==owner && window!=null && !inside && !cap.inSection()
                 && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING;
@@ -88,6 +93,9 @@ public final class Flat2dView {
     public static void reset() {
         held = null;
         SurfaceCursor.clear();
+        SurfaceWindow.clear();
+        vehicle=null;
+        ride=null;
         owner = null;
         entryView = null;
         lastFace = null;
@@ -183,8 +191,14 @@ public final class Flat2dView {
         var mount = player.getVehicle() instanceof DayunFlatEntity flat ? flat : null;
         boolean riding = mount != null;
         Direction face = riding ? mount.getAttachedFace() : free ? Direction.UP : cap.getAttachedFace();
-        boolean projected=!riding && !inside && !cap.inSection() && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING;
-        FoldFrame frame=projected ? FoldFrame.sample(player,cap) : null;
+        var driven=riding && mount.isTamed() && !cap.inSection()?mount:null;
+        if (vehicle!=driven) {
+            vehicle=driven;
+            ride=driven==null?null:new FoldFrame.Ride(driven);
+            SurfaceWindow.clear();
+        }
+        boolean projected=ride!=null || !riding && !inside && !cap.inSection() && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING;
+        FoldFrame frame=ride!=null?ride.sample():projected?FoldFrame.sample(player,cap):null;
         if (frame!=null) face=frame.point().face();
         Vec3 focus = (riding ? mount : player).getPosition(partial);
         if (!riding) focus = focus.add(0, face.getAxis().isHorizontal() ? .9 : .1, 0);
