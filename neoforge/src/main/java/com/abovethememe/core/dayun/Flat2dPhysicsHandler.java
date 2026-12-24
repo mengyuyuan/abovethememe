@@ -324,7 +324,6 @@ public final class Flat2dPhysicsHandler {
                 // until the player actually starts walking down the layer.
                 if (pkt.forward()==0 && pkt.strafe()==0 && SurfaceMotion.buried(sp,cap)) return;
             }
-            cap.setFacingPlaneYaw(pkt.planeYaw());
             if (SurfaceMotion.wrapping(cap)!=wrap) {
                 cap.setFold(SurfaceMotion.pose(sp,cap).around(wrap));
                 Flat2dCapabilityEvents.syncToClient(sp);
@@ -377,6 +376,7 @@ public final class Flat2dPhysicsHandler {
         double x=at.x,y=at.y,z=at.z;
         clearDiveState(sp);
         cap.setFold(null);
+        cap.setFacingPlaneYaw(sp.getYRot());
         cap.setAttachedFace(face);
         cap.setAttachedBlockPos(support);
         setManagedNoGravity(sp,face!=Direction.UP);
@@ -399,6 +399,7 @@ public final class Flat2dPhysicsHandler {
         }
         cap.setSurfaceMode(SurfaceMode.SURFACE_CLING);
         cap.setFold(null);
+        cap.setFacingPlaneYaw(sp.getYRot());
         cap.setAttachedFace(face);
         cap.setAttachedBlockPos(supportPos);
         var shape=SurfaceGeometry.of(sp.level(),null);
@@ -771,7 +772,8 @@ public final class Flat2dPhysicsHandler {
                     living.hurtMarked = true;
                     sl.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, living.getX(), living.getY(), living.getZ(),
                             2, 0.2, 0.05, 0.2, 0.02);
-                } else if (vel.y < -0.075 && !living.getPersistentData().getBoolean(TAG_PAPER_DIVE_ACTIVE)) {
+                } else if (vel.y < -0.075 && !living.getPersistentData().getBoolean(TAG_PAPER_DIVE_ACTIVE)
+                        && SurfaceMotion.canFlutter(living)) {
                     double swayX = Math.sin((living.tickCount + living.getId()) * 0.25) * 0.022;
                     double swayZ = Math.cos((living.tickCount + living.getId()) * 0.25) * 0.022;
                     living.setDeltaMovement(vel.x * 0.92 + swayX, -0.075, vel.z * 0.92 + swayZ);

@@ -280,6 +280,201 @@ public final class SurfaceGeometry {
         return list;
     }
 
+    // A physical patch can be reached through several different folds.
+    // Keep its primary place stable when the player scrolls across a join.
+    private record Patch(BlockPos block,Direction face,long x,long y,long z) {
+        static Patch of(FoldMap.Tile t) {
+            return new Patch(t.block(),t.face(),q(t.center().x),q(t.center().y),q(t.center().z));
+        }
+    }
+
+    /** Preserve the previous layout wherever the same edges are still open.
+     * Re-express the old coordinates in the new floor/wall/ceiling basis. */
+    private static Map<Patch,Cell> rebase(List<FoldMap.Tile> previous,FoldMap.Tile root) {
+        for (var pivot:previous) {
+            if (pivot.face()!=root.face() || !pivot.block().equals(root.block())
+                    || pivot.center().distanceToSqr(root.center())>EPS) continue;
+            var result=new HashMap<Patch,Cell>();
+            for (var t:previous) {
+                var delta=pivot.u().scale(t.x()-pivot.x()).add(pivot.v().scale(t.y()-pivot.y()));
+                result.putIfAbsent(Patch.of(t),new Cell(q(delta.dot(root.u())),q(delta.dot(root.v())),0,0));
+            }
+            return result;
+        }
+        return Map.of();
+    }
+
+    private static final int[] DX={1,-1,0,0}, DY={0,0,1,-1};
+
+    /** A crease is a real turn in the boundary. Flat divisions between
+     * neighbouring blocks or boxes produce no highlight. */
+    public int creases(FoldMap.Tile tile) {
+        int bits=0;
+        var n=normal(tile.face()).scale(IN);
+        for (int i=0;i<4;i++) {
+            var beyond=tile.world(tile.x()+DX[i]*(tile.halfX()+IN),tile.y()+DY[i]*(tile.halfY()+IN),0);
+            if (solid(beyond.add(n))!=null) bits|=1<<i;
+            else if (solid(beyond.subtract(n))==null) bits|=16<<i;
+        }
+        return bits;
+    }
+
+    public record Sheet(List<FoldMap.Tile> layout,List<FoldMap.Tile> visible) {}
+
+    /** Stream the actual boundary out to the viewport. Solid interiors,
+     * disconnected caves and islands never supply filler for missing cells.
+     * The first patch is centred on (0,0) so sub-tick travel only scrolls it. */
+    public Sheet unfold(Point at,int radius,Connections links,List<FoldMap.Tile> previous) {
+        Vec3 v=FoldMap.vertical(at.face()),u=v.cross(normal(at.face()));
+        var base=rectangle(new Seed(at,u,v,0,0));
+        var root=base.shift(-base.x(),-base.y());
+        var old=rebase(previous,root);
+        var pending=new Frontier(old);
+        var parts=new ArrayDeque<Seed>();
+        var seen=new HashSet<Patch>();
+        var occupied=new HashSet<Cell>();
+        var coverage=new Coverage();
+        var joins=new ArrayDeque<FoldMap.Tile>();
+        boolean joining=false;
+        int borders=0;
+        var result=new ArrayList<FoldMap.Tile>();
+        pending.offer(root);
+        int limit=4*(radius+1)*(radius+1)+256;
+        while (result.size()<limit) {
+            var tile=pending.next();
+            if (tile==null) {
+                // Going around a bump and going over it have different lengths.
+                // Join leftover seams only on an open sheet. A closed pocket
+                // or a detached cube must end at its own boundary.
+                if (joining || borders!=15 || joins.isEmpty()) break;
+                joining=true;
+                joins.forEach(pending::offer);
+                continue;
+            }
+            if (tile.halfX()<EPS || tile.halfY()<EPS) continue;
+            var slot=new Cell(q(tile.x()),q(tile.y()),q(tile.halfX()),q(tile.halfY()));
+            if (occupied.contains(slot)) continue;
+            var patch=Patch.of(tile);
+            if (!joining && seen.contains(patch)) {
+                joins.addLast(tile);
+                continue;
+            }
+            Vec3 n=normal(tile.face());
+            if (solid(tile.center().add(n.scale(IN)))!=null
+                    || !tile.block().equals(solid(tile.center().subtract(n.scale(IN))))) continue;
+            occupied.add(slot);
+            if (!coverage.add(tile)) continue;
+            seen.add(patch);
+            result.add(tile);
+            if (tile.x()-tile.halfX()<=-radius+EPS) borders|=1;
+            if (tile.x()+tile.halfX()>= radius-EPS) borders|=2;
+            if (tile.y()-tile.halfY()<=-radius+EPS) borders|=4;
+            if (tile.y()+tile.halfY()>= radius-EPS) borders|=8;
+            boolean cube=tile.halfX()==.5 && tile.halfY()==.5 && !detailed(tile.block())
+                    && !detailed(tile.block().relative(tile.face()));
+            for (int i=0;i<4;i++) {
+                int dx=DX[i],dy=DY[i];
+                if (Math.abs(tile.x()+dx*tile.halfX())>radius || Math.abs(tile.y()+dy*tile.halfY())>radius) continue;
+                // Common case: identical traversal to across(), without
+                // partitioning four empty edges per ordinary Minecraft cube.
+                if (cube) {
+                    var side=dir(dx!=0?tile.u().scale(dx):tile.v().scale(dy));
+                    var next=tile.block().relative(side);
+                    var front=next.relative(tile.face());
+                    if (!detailed(next) && !detailed(front)) {
+                        var edge=new Edge(tile.block(),tile.face(),side);
+                        var through=links.through(edge);
+                        if (through==null || edge.equals(through)) continue;
+                        var step=!get(front).isEmpty()?edge.inside():!get(next).isEmpty()?edge.straight():edge.outside();
+                        var to=step.face();
+                        var target=new FoldMap.Tile(step.block(),to,turn(tile.u(),tile.face(),to),
+                                turn(tile.v(),tile.face(),to),tile.x()+dx,tile.y()+dy);
+                        pending.offer(target);
+                        continue;
+                    }
+                }
+                spread(tile,dx,dy,parts,links,radius);
+                while (!parts.isEmpty()) pending.offer(rectangle(parts.removeFirst()));
+            }
+        }
+        return new Sheet(result,coverage.visible);
+    }
+
+    private record Square(int x,int y) {}
+
+    /** A half-step can shift one route by part of a block. Partition just
+     * those overlaps, so the texture, highlights, liquid and cursor all see
+     * the same winning surface. Uncut tiles remain in the scrolling layout. */
+    private static final class Coverage {
+        private final Map<Square,List<FoldMap.Tile>> bins=new HashMap<>();
+        private final List<FoldMap.Tile> visible=new ArrayList<>();
+        private final List<FoldMap.Tile> pieces=new ArrayList<>();
+
+        // A fully covered path cannot expand behind the visible surface.
+        boolean add(FoldMap.Tile tile) {
+            int count=visible.size();
+            double l=tile.x()-tile.halfX(),r=tile.x()+tile.halfX();
+            double b=tile.y()-tile.halfY(),t=tile.y()+tile.halfY();
+            for (int x=(int)Math.floor(l+.5+EPS);x<r+.5-EPS;x++) {
+                for (int y=(int)Math.floor(b+.5+EPS);y<t+.5-EPS;y++) {
+                    var bin=bins.computeIfAbsent(new Square(x,y),k->new ArrayList<>(1));
+                    if (!bin.isEmpty() && bin.get(0).halfX()==.5 && bin.get(0).halfY()==.5) continue;
+                    piece(pieces,tile,Math.max(l,x-.5),Math.max(b,y-.5),Math.min(r,x+.5),Math.min(t,y+.5));
+                    for (var earlier:bin) {
+                        for (int i=pieces.size()-1;i>=0;i--) {
+                            var p=pieces.get(i);
+                            double left=p.x()-p.halfX(),right=p.x()+p.halfX();
+                            double low=p.y()-p.halfY(),high=p.y()+p.halfY();
+                            double x0=Math.max(left,earlier.x()-earlier.halfX()),x1=Math.min(right,earlier.x()+earlier.halfX());
+                            double y0=Math.max(low,earlier.y()-earlier.halfY()),y1=Math.min(high,earlier.y()+earlier.halfY());
+                            if (x0>=x1-EPS || y0>=y1-EPS) continue;
+                            pieces.remove(i);
+                            piece(pieces,p,left,low,x0,high);
+                            piece(pieces,p,x1,low,right,high);
+                            piece(pieces,p,x0,low,x1,y0);
+                            piece(pieces,p,x0,y1,x1,high);
+                        }
+                    }
+                    for (var p:pieces) {
+                        bin.add(p);
+                        visible.add(p);
+                    }
+                    pieces.clear();
+                }
+            }
+            return visible.size()>count;
+        }
+    }
+
+    private static void piece(List<FoldMap.Tile> out,FoldMap.Tile tile,double l,double b,double r,double t) {
+        if (r-l<=EPS || t-b<=EPS) return;
+        double x=(l+r)*.5,y=(b+t)*.5,w=(r-l)*.5,h=(t-b)*.5;
+        if (Math.abs(w-tile.halfX())<EPS && Math.abs(h-tile.halfY())<EPS) out.add(tile);
+        else out.add(new FoldMap.Tile(tile.block(),tile.face(),tile.u(),tile.v(),x,y,w,h,tile.world(x,y,0)));
+    }
+
+    // An obstacle can unfold along either axis. Give both straight paths
+    // through the player precedence over a stale approach from another side.
+    private static final class Frontier {
+        private final Map<Patch,Cell> old;
+        private final ArrayDeque<FoldMap.Tile> direct=new ArrayDeque<>(),
+                kept=new ArrayDeque<>(),fresh=new ArrayDeque<>();
+        Frontier(Map<Patch,Cell> old) { this.old=old; }
+        void offer(FoldMap.Tile t) {
+            if (Math.abs(t.x())<t.halfX()+EPS || Math.abs(t.y())<t.halfY()+EPS) {
+                direct.addLast(t);
+                return;
+            }
+            var cell=old.get(Patch.of(t));
+            boolean retain=cell!=null && cell.x==q(t.x()) && cell.y==q(t.y());
+            (retain?kept:fresh).addLast(t);
+        }
+        FoldMap.Tile next() {
+            if (!direct.isEmpty()) return direct.removeFirst();
+            return !kept.isEmpty()?kept.removeFirst():fresh.pollFirst();
+        }
+    }
+
     public static List<FoldMap.Tile> skin(Level level,Point p,double radius,Connections links,boolean around) {
         var simple=FoldMap.tiles(p,radius,links);
         var geometry=of(level,around?p.block():null);

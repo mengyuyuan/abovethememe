@@ -26,8 +26,13 @@ def translate(name,s,calls):
         s=calls(s,re.compile(r'(?:mc\.getEntityRenderDispatcher\(\)|dispatcher)\.render\('),
                 lambda _,a:R+'entity('+', '.join(a)+', '+str(name=='Viewer').lower()+')')
     if name=='SurfaceWindow':
-        s=s.replace('mc.getBlockRenderer().getBlockModel(state).getParticleIcon()',
-                    'mc.getModelManager().getBlockStateModelSet().get(state).particleMaterial().sprite()')
+        models='com.abovethememe.fabric.client.render.ModelFaces.'
+        s=s.replace('mc.getBlockRenderer().getBlockModel(state)',models+'block(state,random)')
+        s=s.replace('model.getQuads(state,pass==0?side:null,random)','model.quads(pass==0?side:null)')
+        s=s.replace('quad.getDirection()', 'quad.direction()').replace('quad.getSprite()', 'quad.materialInfo().sprite()')
+        s=s.replace('quad.isTinted()?mc.getBlockColors().getColor(state,mc.level,pos,quad.getTintIndex()):-1',
+                    models+'tint(state,mc.level,pos,quad.materialInfo().tintIndex())')
+        s=s.replace('model.getParticleIcon()', 'model.particle()')
     if name=='CalligraphyEntityDissolveRenderer':
         s=s.replace('renderer.getTextureLocation(entity)',R+'texture(renderer,entity,pt)')
     if name=='ActorSurface':

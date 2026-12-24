@@ -282,6 +282,7 @@ com/abovethememe/core/conceptknife/WetPath.java
 com/abovethememe/core/conceptknife/WirePath.java
 com/abovethememe/core/conceptknife/WireTransit.java
 com/abovethememe/core/dayun/SectionPlay.java
+com/abovethememe/core/dayun/SurfaceExit.java
 com/abovethememe/core/dayun/FoldMap.java
 com/abovethememe/core/dayun/DayunAmbush.java
 com/abovethememe/core/dayun/DayunCoast.java

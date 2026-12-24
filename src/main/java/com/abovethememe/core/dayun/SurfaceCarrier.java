@@ -157,12 +157,15 @@ public final class SurfaceCarrier {
     }
 
     public static void leave(ServerPlayer p,IFlat2dCapability cap,boolean free) {
+        Vec3 exit=free?SurfaceExit.find(p,cap):null;
+        if (free && exit==null) return;
         RIDES.remove(p);
         MovingSupport.forget(p);
         cap.setCarrier(0,-1);
         cap.setSurfaceMode(STANDING_PAPER);
         cap.setFreeRoam(free);
         Flat2dPhysicsHandler.clearManagedNoGravity(p);
+        if (exit!=null) p.setPos(exit);
         p.refreshDimensions();
         p.fallDistance=0;
         p.setDeltaMovement(Vec3.ZERO);

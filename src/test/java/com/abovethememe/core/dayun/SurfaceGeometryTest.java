@@ -21,6 +21,117 @@ class SurfaceGeometryTest {
         return new SurfaceGeometry(p->blocks.getOrDefault(p,List.of()),null);
     }
 
+    static FoldMap.Tile here(List<FoldMap.Tile> tiles,double x,double y) {
+        return tiles.stream().filter(t->t.contains(x,y)).findFirst().orElseThrow();
+    }
+
+    @Test void unfoldOnlyAirConnectedFacesAndNeverAnInteriorLayer() {
+        var rock=List.of(CUBE);
+        // A sealed cave, an overhanging but detached island and a hillside.
+        var scene=new SurfaceGeometry(p -> p.getY()==7 || p.getY()<0 && p.getY()!=-2
+                || p.getY()>=0 && p.getY()<3 && p.getZ()<0 && p.getZ()>=-3 ? rock:List.of(),null);
+        var start=new Point(O.below(),UP,Vec3.ZERO);
+        var map=scene.unfold(start,12,Edge::outside,List.of()).layout();
+        assertEquals(625,map.size());
+        for (var t:map) {
+            assertTrue(t.block().getY()>=-1 && t.block().getY()<3);
+            assertFalse(scene.buried(new Point(t.block(),t.face(),Vec3.ZERO)));
+        }
+        assertEquals(SOUTH,here(map,0,1).face());
+        assertEquals(UP,here(map,0,4).face());
+        assertEquals(NORTH,here(map,0,7).face());
+        assertEquals(new BlockPos(0,-1,-4),here(map,0,10).block());
+        var cave=scene.unfold(new Point(O.below(),DOWN,Vec3.ZERO),5,Edge::outside,List.of()).layout();
+        assertFalse(cave.isEmpty());
+        assertTrue(cave.stream().allMatch(t->t.block().getY()==-1 && t.face()==DOWN));
+        assertEquals(0,scene.creases(here(map,0,-1)));
+        assertNotEquals(0,scene.creases(here(map,0,0)));
+        assertNotEquals(0,scene.creases(here(map,0,4)));
+    }
+
+    @Test void scrollKeepsTheSameGroundWallAndRoofAcrossTwoBends() {
+        var scene=new SurfaceGeometry(p->p.getY()<(p.getZ()<0?2:0)?List.of(CUBE):List.of(),null);
+        var a=scene.unfold(new Point(O.below(),UP,Vec3.ZERO),7,Edge::outside,List.of()).layout();
+        var b=scene.unfold(new Point(O.north(),SOUTH,Vec3.ZERO),7,Edge::outside,a).layout();
+        var c=scene.unfold(new Point(O.north().above(),UP,Vec3.ZERO),7,Edge::outside,b).layout();
+        for (int x=-5;x<=5;x++) for (int i=-2;i<=5;i++) {
+            var before=here(a,x,i);
+            for (var other:List.of(here(b,x,i-1),here(c,x,i-3))) {
+                assertEquals(before.block(),other.block());
+                assertEquals(before.face(),other.face());
+                assertEquals(0,before.u().distanceTo(other.u()),1e-7);
+                assertEquals(0,before.v().distanceTo(other.v()),1e-7);
+            }
+        }
+    }
+
+    @Test void sealedPocketHasFiniteInteriorAndCutsDoNotFillFromBehind() {
+        var start=new Point(O.above(),DOWN,Vec3.ZERO);
+        var shape=new SurfaceGeometry(b->b.equals(O)||b.equals(O.south())?List.of():List.of(CUBE),null);
+        assertEquals(10,shape.unfold(start,12,Edge::outside,List.of()).layout().size());
+        assertEquals(1,shape.unfold(start,12,e->null,List.of()).layout().size());
+        assertTrue(shape.unfold(new Point(O.above(),UP,Vec3.ZERO),12,Edge::outside,List.of()).layout().isEmpty());
+        var single=geometry(List.of(CUBE),List.of());
+        assertEquals(6,single.unfold(new Point(O,UP,Vec3.ZERO),12,Edge::outside,List.of()).layout().size());
+    }
+
+    @Test void partialStepsArePartOfTheSameMapAsTheDistantFloor() {
+        var scene=new SurfaceGeometry(p->p.getY()<0?List.of(CUBE):p.getY()==0
+                && p.getX()==0?List.of(HALF,RISER):List.of(),null);
+        var start=new Point(O.west(4).below(),UP,Vec3.ZERO);
+        var tiles=scene.unfold(start,11,Edge::outside,List.of()).layout();
+        for (double x:new double[]{3.75,4.25,4.75,5.25,6.25,8,10}) {
+            var hit=here(tiles,x,0);
+            var step=scene.walk(start,E.scale(x),Edge::outside,E);
+            assertEquals(step.point().block(),hit.block());
+            assertEquals(step.point().face(),hit.face());
+            assertEquals(0,step.point().world().distanceTo(hit.world(x,0,0)),1e-6);
+        }
+    }
+
+    @Test void walkingAroundAHillDoesNotKeepItsOldSideInThePathOfTheCursor() {
+        var post=O.east(2);
+        var scene=new SurfaceGeometry(p->p.getY()<0 || p.equals(post)?List.of(CUBE):List.of(),null);
+        var south=new Point(post.south(3).below(),UP,Vec3.ZERO);
+        var west=new Point(O.below(),UP,Vec3.ZERO);
+        var old=scene.unfold(south,8,Edge::outside,List.of()).layout();
+        var map=scene.unfold(west,8,Edge::outside,old).layout();
+        assertEquals(WEST,here(map,2,0).face());
+        assertEquals(UP,here(map,3,0).face());
+        assertEquals(EAST,here(map,4,0).face());
+        for (int i=1;i<=7;i++) {
+            var tile=here(map,i,0);
+            var actual=scene.walk(west,E.scale(i),Edge::outside,E).point();
+            assertEquals(actual.block(),tile.block());
+            assertEquals(actual.face(),tile.face());
+            assertEquals(0,actual.world().distanceTo(tile.world(i,0,0)),1e-6);
+        }
+    }
+
+    @Test void openGroundJoinsBehindTheEndsOfASlabAndAProtrudingBlock() {
+        var scene=new SurfaceGeometry(p->{
+            if (p.getY()<0 || p.equals(new BlockPos(2,0,5))) return List.of(CUBE);
+            if (p.getY()<2 && (p.getZ()<0 || p.getZ()>10)) {
+                if (p.getY()==0 && p.getZ()>=-2 && p.getZ()<0 && p.getX()>=3 && p.getX()<=4) return List.of();
+                return List.of(CUBE);
+            }
+            if (p.getY()==0 && p.getX()==-3 && p.getZ()>=3 && p.getZ()<=7) return List.of(HALF);
+            return List.of();
+        },null);
+        List<FoldMap.Tile> tiles=List.of();
+        for (int[] pos:new int[][]{{-4,5},{3,1},{0,5},{0,3}}) for (int frame=0;frame<6;frame++) {
+            var start=new Point(new BlockPos(pos[0],-1,pos[1]),UP,Vec3.ZERO);
+            var sheet=scene.unfold(start,13,Edge::outside,tiles);
+            tiles=sheet.layout();
+            var visible=sheet.visible();
+            for (double x=-10.25;x<=10.25;x+=.5) for (double y=-5.75;y<=5.75;y+=.5) {
+                int hits=0;
+                for (var tile:visible) if (tile.contains(x,y)) hits++;
+                assertEquals(1,hits,start.block()+" frame="+frame+" at "+x+","+y+" tiles="+tiles.size());
+            }
+        }
+    }
+
     @Test void aHalfSlabHasARealTopAndJustHalfAMetreOfWall() {
         var shape=geometry(List.of(HALF),List.of());
         var at=shape.snap(O,UP,new Vec3(.7,1,.5));

@@ -102,37 +102,32 @@ public final class SectionPlay {
         Flat2dCapabilityEvents.syncToClient(p);
     }
 
-    /** Leave a sheet on the same side of the block. Flight and flotation use
-     * the existing standing-paper physics. Re-enable attachment in midair
-     * without snapping to a distant floor or breaking an ongoing glide. */
+    /** Preserve flight and flotation when possible. If the upright body
+     * doesn't fit, resolve the entire exit before releasing the old contact. */
     private static void toggleRoam(ServerPlayer p,IFlat2dCapability cap) {
-        if (cap.getSurfaceMode()==STANDING_PAPER) {
-            cap.setFreeRoam(!cap.isFreeRoam());
-        } else if (cap.getSurfaceMode()==SURFACE_CLING) {
-            var level=p.serverLevel();
-            Vec3 feet=p.position();
-            if (!cap.inSection() && cap.getAttachedFace()==Direction.DOWN)
-                feet=new Vec3(feet.x,cap.getAttachedBlockPos().getY()-1.81,feet.z);
-            // Standing paper has a .27 wide body and a full-height silhouette.
-            var box=new AABB(feet.x-.135,feet.y,feet.z-.135,feet.x+.135,feet.y+1.8,feet.z+.135);
-            if (level.getBlockCollisions(p,box).iterator().hasNext()
-                    || !level.getWorldBorder().isWithinBounds(box)
-                    || VoidPrisonManager.shouldBlockDirectTeleport(p,feet.x,feet.y,feet.z,level.dimension())) {
-                p.displayClientMessage(net.minecraft.network.chat.Component.translatable("hint.abovethememe.flat_no_room"),true);
-                return;
-            }
+        if (cap.isFreeRoam()) {
+            cap.setFreeRoam(false);
+        } else if (cap.getSurfaceMode()==SURFACE_CLING || cap.getSurfaceMode()==STANDING_PAPER) {
+            Vec3 feet=SurfaceExit.find(p,cap);
+            if (feet==null) return;
+            boolean move=cap.getSurfaceMode()==SURFACE_CLING || !feet.equals(p.position());
             MOVING.remove(p);
+            MovingSupport.forget(p);
             SurfaceMotion.grip(p,cap,0,0);
             Flat2dPhysicsHandler.clearManagedNoGravity(p);
             cap.setSurfaceMode(STANDING_PAPER);
             cap.setFreeRoam(true);
             cap.setAttachedFace(Direction.UP);
             cap.setAttachedBlockPos(BlockPos.containing(feet));
-            p.setPos(feet);
-            p.setDeltaMovement(Vec3.ZERO);
-            p.fallDistance=0;
-            p.refreshDimensions();
-            if (p.connection!=null) p.teleportTo(feet.x,feet.y,feet.z);
+            if (move) {
+                p.setPos(feet);
+                p.setDeltaMovement(Vec3.ZERO);
+                p.fallDistance=0;
+                p.refreshDimensions();
+                Flat2dCapabilityEvents.syncToClient(p);
+                if (p.connection!=null) p.teleportTo(feet.x,feet.y,feet.z);
+                return;
+            }
         } else return;
         Flat2dCapabilityEvents.syncToClient(p);
     }
