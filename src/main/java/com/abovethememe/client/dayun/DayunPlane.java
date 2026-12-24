@@ -78,9 +78,11 @@ public final class DayunPlane {
         Vec3 offset = truck.getPosition(partial).subtract(driver.getPosition(partial));
         pose.translate(offset.x, offset.y, offset.z);
 
-        Direction face = truck.getAttachedFace();
+        boolean driving=Flat2dView.driving(truck);
+        Direction face = driving ? Direction.UP : truck.getAttachedFace();
         boolean side = face.getAxis().isHorizontal();
-        boolean mirror = orient(pose, face, Mth.rotLerp(partial, truck.yRotO, truck.getYRot()), pitch(truck, partial));
+        float angle=driving ? truck.screenYaw() : Mth.rotLerp(partial, truck.yRotO, truck.getYRot());
+        boolean mirror = orient(pose, face, angle, pitch(truck, partial));
         float neckU = side ? .168f : .389f;
         float neckV = side ? .325f : .5f;
         pose.translate(x(neckU, mirror), DRIVER, z(neckV));

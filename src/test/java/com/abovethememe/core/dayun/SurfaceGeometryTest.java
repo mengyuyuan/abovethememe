@@ -132,6 +132,60 @@ class SurfaceGeometryTest {
         }
     }
 
+    @Test void walkingPastObstaclesScrollsTheSameSheetInBothDirections() {
+        var scene=new SurfaceGeometry(p->{
+            if (p.getY()<0 || p.getY()<2 && p.getZ()<-3 && p.getZ()>=-7
+                    || p.equals(new BlockPos(2,0,4))) return List.of(CUBE);
+            if (p.getY()==0 && p.getX()==-3 && p.getZ()>=2 && p.getZ()<=6) return List.of(HALF);
+            return List.of();
+        },null);
+        var point=new Point(new BlockPos(0,-1,12),UP,Vec3.ZERO);
+        var head=normal(NORTH);
+        var sheet=scene.unfold(point,10,Edge::outside,List.of());
+        for (int step=0;step<60;step++) {
+            int sign=step<30?1:-1;
+            var next=scene.walk(point,head.scale(sign),Edge::outside,head);
+            var after=scene.unfold(next.point(),10,Edge::outside,sheet.layout());
+            // Facing down the far side reverses both of the wall's local
+            // axes. Compare in the transported screen coordinates.
+            double from=head.dot(FoldMap.vertical(point.face()));
+            double to=next.head().dot(FoldMap.vertical(next.point().face()));
+            for (int x=-7;x<=7;x++) for (int y=-5;y<=5;y++) {
+                double ax=from*(x+.1),ay=from*(y+.1+sign),bx=to*(x+.1),by=to*(y+.1);
+                var a=here(sheet.visible(),ax,ay);
+                var b=here(after.visible(),bx,by);
+                assertEquals(a.block(),b.block(),"step "+step+" at "+x+","+y);
+                assertEquals(a.face(),b.face());
+                assertEquals(0,a.world(ax,ay,0).distanceTo(b.world(bx,by,0)),1e-6);
+            }
+            point=next.point();
+            head=next.head();
+            sheet=after;
+        }
+    }
+
+    @Test void quarterTurnsCarryPartialTexturesAndDetectAnEditedFace() {
+        var blocks=new java.util.HashMap<BlockPos,List<AABB>>();
+        for (int i=-10;i<=10;i++) blocks.put(O.north(i),List.of(CUBE));
+        blocks.put(O.south(3).west(),List.of(HALF));
+        var scene=new SurfaceGeometry(p->p.getY()<0?List.of(CUBE):blocks.getOrDefault(p,List.of()),null);
+        var start=new Point(O.west().below(),UP,Vec3.ZERO);
+        var a=scene.unfold(start,7,Edge::outside,List.of());
+        var step=scene.walk(start,E,Edge::outside,E);
+        assertEquals(WEST,step.point().face());
+        var b=scene.unfold(step.point(),7,Edge::outside,a.layout());
+        for (double x=-4.2;x<=4.2;x+=.5) for (double y=-4.1;y<=4.1;y+=.5) {
+            var before=here(a.visible(),x+1,y);
+            var after=here(b.visible(),-y,x);
+            assertEquals(before.block(),after.block());
+            assertEquals(0,before.world(x+1,y,0).distanceTo(after.world(-y,x,0)),1e-6);
+        }
+        var boundary=scene.boundary();
+        assertTrue(scene.matches(boundary));
+        blocks.remove(O);
+        assertFalse(scene.matches(boundary));
+    }
+
     @Test void aHalfSlabHasARealTopAndJustHalfAMetreOfWall() {
         var shape=geometry(List.of(HALF),List.of());
         var at=shape.snap(O,UP,new Vec3(.7,1,.5));

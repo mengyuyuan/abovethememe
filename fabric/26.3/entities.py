@@ -35,7 +35,7 @@ def translate(name,s,calls):
 """
     if name == 'AboveTheMemeMod':
         s = s.replace('ModBlocks.register(bus);', 'ModernTypes.register();\n        ModBlocks.register(bus);')
-    if name == 'SpineProjection':
+    if name in ('SpineProjection','DayunFlatEntity'):
         s = s.replace('EntityDataAccessor<Vector3f>', 'EntityDataAccessor<org.joml.Vector3fc>')
     s = s.replace('EntityDataSerializers.COMPOUND_TAG', MODERN+'SLICE').replace('EntityDataSerializers.OPTIONAL_UUID',MODERN+'TARGET')
     if 'TicketType' in s:

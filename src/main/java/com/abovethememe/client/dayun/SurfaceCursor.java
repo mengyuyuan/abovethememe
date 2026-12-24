@@ -94,6 +94,8 @@ public final class SurfaceCursor {
     }
 
     public static boolean turn(Player p,double dx,double dy) {
+        if (Flat2dView.selected(p) && p.getVehicle() instanceof com.abovethememe.entity.DayunFlatEntity truck
+                && truck.isTamed() && Minecraft.getInstance().screen==null) return true;
         var cap=active(p);
         if (cap==null) return false;
         double limit=cap.inSection()?4.12:3.03;

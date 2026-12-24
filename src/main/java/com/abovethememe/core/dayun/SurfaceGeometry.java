@@ -64,6 +64,16 @@ public final class SurfaceGeometry {
         return shapes.computeIfAbsent(b.immutable(),lookup);
     }
 
+    /** Only the collision boxes actually consulted by this window. No level reference. */
+    public Map<BlockPos,List<AABB>> boundary() { return Map.copyOf(shapes); }
+
+    public boolean matches(Map<BlockPos,List<AABB>> boundary) {
+        for (var entry:boundary.entrySet()) {
+            if (!entry.getValue().equals(lookup.apply(entry.getKey()))) return false;
+        }
+        return true;
+    }
+
     public boolean detailed(BlockPos b) {
         var boxes=get(b);
         return !boxes.isEmpty() && boxes!=CUBE && !boxes.equals(CUBE);
@@ -288,20 +298,31 @@ public final class SurfaceGeometry {
         }
     }
 
-    /** Preserve the previous layout wherever the same edges are still open.
-     * Re-express the old coordinates in the new floor/wall/ceiling basis. */
-    private static Map<Patch,Cell> rebase(List<FoldMap.Tile> previous,FoldMap.Tile root) {
-        for (var pivot:previous) {
-            if (pivot.face()!=root.face() || !pivot.block().equals(root.block())
-                    || pivot.center().distanceToSqr(root.center())>EPS) continue;
-            var result=new HashMap<Patch,Cell>();
-            for (var t:previous) {
-                var delta=pivot.u().scale(t.x()-pivot.x()).add(pivot.v().scale(t.y()-pivot.y()));
-                result.putIfAbsent(Patch.of(t),new Cell(q(delta.dot(root.u())),q(delta.dot(root.v())),0,0));
-            }
-            return result;
+    /** The player moves over a single sheet. Carry its overlapping rectangles
+     * in draw order, including both appearances at a join. Moving the origin
+     * must not let a new shortest path win a location already on screen. */
+    private static ArrayDeque<FoldMap.Tile> scroll(List<FoldMap.Tile> previous,FoldMap.Tile root,int radius) {
+        var carried=new ArrayDeque<FoldMap.Tile>();
+        carried.add(root);
+        if (previous.isEmpty()) return carried;
+        var from=previous.get(0);
+        if (from.face()==root.face().getOpposite()) return carried;
+        Vec3 u=turn(from.u(),from.face(),root.face()),v=turn(from.v(),from.face(),root.face());
+        Vec3 delta=root.center().subtract(from.center());
+        Vec3 motion=unfoldDelta(delta,from.face(),root.face());
+        double dx=motion.dot(from.u()),dy=motion.dot(from.v());
+        // A warp, or the other side of an obstacle, is a different chart.
+        if (Math.abs(dx)>1+EPS || Math.abs(dy)>1+EPS || delta.lengthSqr()>2+EPS) return carried;
+        double a=u.dot(root.u()),b=v.dot(root.u()),c=u.dot(root.v()),d=v.dot(root.v());
+        for (var t:previous) {
+            double x=a*(t.x()-dx)+b*(t.y()-dy),y=c*(t.x()-dx)+d*(t.y()-dy);
+            double w=a==0?t.halfY():t.halfX(),h=a==0?t.halfX():t.halfY();
+            if (Math.abs(x)-w>=radius-EPS || Math.abs(y)-h>=radius-EPS) continue;
+            if (a==1 && d==1) carried.add(t.shift(-dx,-dy));
+            else carried.add(new FoldMap.Tile(t.block(),t.face(),t.u().scale(a).add(t.v().scale(b)),
+                    t.u().scale(c).add(t.v().scale(d)),x,y,w,h,t.center()));
         }
-        return Map.of();
+        return carried;
     }
 
     private static final int[] DX={1,-1,0,0}, DY={0,0,1,-1};
@@ -321,6 +342,11 @@ public final class SurfaceGeometry {
 
     public record Sheet(List<FoldMap.Tile> layout,List<FoldMap.Tile> visible) {}
 
+    private static int borders(FoldMap.Tile tile,int radius) {
+        return (tile.x()-tile.halfX()<=-radius+EPS?1:0) | (tile.x()+tile.halfX()>=radius-EPS?2:0)
+                | (tile.y()-tile.halfY()<=-radius+EPS?4:0) | (tile.y()+tile.halfY()>=radius-EPS?8:0);
+    }
+
     /** Stream the actual boundary out to the viewport. Solid interiors,
      * disconnected caves and islands never supply filler for missing cells.
      * The first patch is centred on (0,0) so sub-tick travel only scrolls it. */
@@ -328,8 +354,10 @@ public final class SurfaceGeometry {
         Vec3 v=FoldMap.vertical(at.face()),u=v.cross(normal(at.face()));
         var base=rectangle(new Seed(at,u,v,0,0));
         var root=base.shift(-base.x(),-base.y());
-        var old=rebase(previous,root);
-        var pending=new Frontier(old);
+        var carried=scroll(previous,root,radius);
+        int prior=0;
+        if (carried.size()>1) for (var tile:previous) prior|=borders(tile,radius);
+        var pending=new Frontier();
         var parts=new ArrayDeque<Seed>();
         var seen=new HashSet<Patch>();
         var occupied=new HashSet<Cell>();
@@ -338,10 +366,11 @@ public final class SurfaceGeometry {
         boolean joining=false;
         int borders=0;
         var result=new ArrayList<FoldMap.Tile>();
-        pending.offer(root);
         int limit=4*(radius+1)*(radius+1)+256;
         while (result.size()<limit) {
-            var tile=pending.next();
+            boolean retained=!carried.isEmpty();
+            boolean extending=prior==15 && !pending.direct.isEmpty();
+            var tile=retained?carried.removeFirst():pending.next();
             if (tile==null) {
                 // Going around a bump and going over it have different lengths.
                 // Join leftover seams only on an open sheet. A closed pocket
@@ -355,7 +384,7 @@ public final class SurfaceGeometry {
             var slot=new Cell(q(tile.x()),q(tile.y()),q(tile.halfX()),q(tile.halfY()));
             if (occupied.contains(slot)) continue;
             var patch=Patch.of(tile);
-            if (!joining && seen.contains(patch)) {
+            if (!retained && !extending && !joining && seen.contains(patch)) {
                 joins.addLast(tile);
                 continue;
             }
@@ -366,10 +395,7 @@ public final class SurfaceGeometry {
             if (!coverage.add(tile)) continue;
             seen.add(patch);
             result.add(tile);
-            if (tile.x()-tile.halfX()<=-radius+EPS) borders|=1;
-            if (tile.x()+tile.halfX()>= radius-EPS) borders|=2;
-            if (tile.y()-tile.halfY()<=-radius+EPS) borders|=4;
-            if (tile.y()+tile.halfY()>= radius-EPS) borders|=8;
+            borders|=borders(tile,radius);
             boolean cube=tile.halfX()==.5 && tile.halfY()==.5 && !detailed(tile.block())
                     && !detailed(tile.block().relative(tile.face()));
             for (int i=0;i<4;i++) {
@@ -389,12 +415,12 @@ public final class SurfaceGeometry {
                         var to=step.face();
                         var target=new FoldMap.Tile(step.block(),to,turn(tile.u(),tile.face(),to),
                                 turn(tile.v(),tile.face(),to),tile.x()+dx,tile.y()+dy);
-                        pending.offer(target);
+                        pending.offer(target,dx,dy);
                         continue;
                     }
                 }
                 spread(tile,dx,dy,parts,links,radius);
-                while (!parts.isEmpty()) pending.offer(rectangle(parts.removeFirst()));
+                while (!parts.isEmpty()) pending.offer(rectangle(parts.removeFirst()),dx,dy);
             }
         }
         return new Sheet(result,coverage.visible);
@@ -453,25 +479,18 @@ public final class SurfaceGeometry {
         else out.add(new FoldMap.Tile(tile.block(),tile.face(),tile.u(),tile.v(),x,y,w,h,tile.world(x,y,0)));
     }
 
-    // An obstacle can unfold along either axis. Give both straight paths
-    // through the player precedence over a stale approach from another side.
+    // Straight paths get first choice only where the sheet has no owner yet.
     private static final class Frontier {
-        private final Map<Patch,Cell> old;
-        private final ArrayDeque<FoldMap.Tile> direct=new ArrayDeque<>(),
-                kept=new ArrayDeque<>(),fresh=new ArrayDeque<>();
-        Frontier(Map<Patch,Cell> old) { this.old=old; }
-        void offer(FoldMap.Tile t) {
-            if (Math.abs(t.x())<t.halfX()+EPS || Math.abs(t.y())<t.halfY()+EPS) {
-                direct.addLast(t);
-                return;
-            }
-            var cell=old.get(Patch.of(t));
-            boolean retain=cell!=null && cell.x==q(t.x()) && cell.y==q(t.y());
-            (retain?kept:fresh).addLast(t);
+        private final ArrayDeque<FoldMap.Tile> direct=new ArrayDeque<>(),fresh=new ArrayDeque<>();
+        void offer(FoldMap.Tile t) { offer(t,0,0); }
+        void offer(FoldMap.Tile t,int dx,int dy) {
+            // Extend a straight lane from its own end, not from a side lane
+            // that happens to reach its empty slot first at the viewport edge.
+            boolean axis=dx==0 && Math.abs(t.x())<t.halfX()-EPS || dy==0 && Math.abs(t.y())<t.halfY()-EPS;
+            (axis?direct:fresh).addLast(t);
         }
         FoldMap.Tile next() {
-            if (!direct.isEmpty()) return direct.removeFirst();
-            return !kept.isEmpty()?kept.removeFirst():fresh.pollFirst();
+            return !direct.isEmpty()?direct.removeFirst():fresh.pollFirst();
         }
     }
 

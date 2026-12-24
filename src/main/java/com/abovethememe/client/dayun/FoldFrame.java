@@ -4,9 +4,11 @@ import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.core.dayun.FoldMap;
 import com.abovethememe.core.dayun.SurfaceGrid;
 import com.abovethememe.core.dayun.SurfaceMotion;
+import com.abovethememe.entity.DayunFlatEntity;
 import com.abovethememe.network.SyncFlat2dPacket;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayDeque;
@@ -130,15 +132,47 @@ public record FoldFrame(Point point,Vec3 head,boolean around) {
             STEPS.remove(p);
             return current;
         }
+        return interpolate(p.level(),step,path.fraction(now));
+    }
+
+    /** The local driver's window follows the contact, not the displaced
+     * vanilla passenger seat. Use the walking clock even on a wall. */
+    static final class Ride {
+        private final DayunFlatEntity truck;
+        private Timeline<Step> path=new Timeline<>();
+        private FoldFrame last;
+
+        Ride(DayunFlatEntity truck) { this.truck=truck; }
+
+        FoldFrame sample() {
+            var pose=truck.drivePose();
+            var face=truck.getAttachedFace();
+            var current=new FoldFrame(pose.point(truck.getSupportPos(),face),pose.head(face),false);
+            long now=System.nanoTime();
+            if (last!=null && !last.equals(current)) {
+                var from=last.point.face();
+                var delta=current.point.world().subtract(last.point.world());
+                if (delta.lengthSqr()>2.25 || from==face.getOpposite()
+                        || turn(last.head,from,face).dot(current.head)<.999)
+                    path=new Timeline<>();
+                else path.append(new Step(last,unfoldDelta(delta,from,face),current),now);
+            }
+            last=current;
+            var step=path.advance(now);
+            return step==null?current:interpolate(truck.level(),step,path.fraction(now));
+        }
+    }
+
+    private static FoldFrame interpolate(Level level,Step step,double fraction) {
         var old=step.before;
-        var travel=step.travel.scale(path.fraction(now));
+        var travel=step.travel.scale(fraction);
         if (old.point.face()==step.after.point.face() && old.point.block().equals(step.after.point.block())
                 && old.head.dot(step.after.head)>.99999 && old.point.offset().add(step.travel)
                 .distanceToSqr(step.after.point.offset())<1e-9) {
             return new FoldFrame(new Point(old.point.block(),old.point.face(),old.point.offset().add(travel)),old.head,old.around);
         }
-        var geometry=com.abovethememe.core.dayun.SurfaceGeometry.of(p.level(),old.around?old.point.block():null);
-        var result=geometry.walk(old.point,travel,edge->SurfaceMotion.adjacent(p.level(),edge,old.around),old.head);
+        var geometry=com.abovethememe.core.dayun.SurfaceGeometry.of(level,old.around?old.point.block():null);
+        var result=geometry.walk(old.point,travel,edge->SurfaceMotion.adjacent(level,edge,old.around),old.head);
         return new FoldFrame(result.point(),result.head(),old.around);
     }
 
