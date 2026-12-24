@@ -123,6 +123,7 @@
     "ArcaneExecutionMixin",
     "LivingEntityMixin",
     "BrushArrowMixin",
+    "SurfaceProjectileMixin",
     "BrushWoundMixin",
     "BrushBlastMixin",
     "BrushVillagerMixin",

@@ -12,6 +12,37 @@ import static com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode.*
 import static org.junit.jupiter.api.Assertions.*;
 
 class SyncFlat2dPacketTest {
+    @Test void foldedStairThenInventoryRideAndBoatKeepIndependentPayloads() {
+        var cap=new Flat2dCapabilityImpl();
+        cap.set2d(true);
+        cap.setSurfaceMode(SURFACE_CLING);
+        cap.setFold(new FoldMap.Pose(-.42f,.2f,.51f,false,false,-.5f));
+        var path=new net.minecraft.world.phys.Vec3(-.16,0,.14);
+        var buf=new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            SyncFlat2dPacket.encode(SyncFlat2dPacket.from(4,cap).route(path),buf);
+            cap.setSurfaceMode(STANDING_PAPER);
+            cap.setCarrier(3,900);
+            SyncFlat2dPacket.encode(SyncFlat2dPacket.from(4,cap),buf);
+            var rejoin=new Flat2dCapabilityImpl();
+            rejoin.deserializeNBT(cap.serializeNBT());
+            assertFalse(rejoin.ridingSurface());
+            cap.setCarrier(0,-1);
+            cap.setOrigami(1);
+            SyncFlat2dPacket.encode(SyncFlat2dPacket.from(4,cap),buf);
+            var step=SyncFlat2dPacket.decode(buf);
+            assertEquals(-.5f,step.fold().depth());
+            assertEquals(0,step.path().distanceTo(path),.0002);
+            var riding=SyncFlat2dPacket.decode(buf);
+            assertEquals(3,riding.carrierKind());
+            assertEquals(900,riding.carrierId());
+            assertNull(riding.fold());
+            var boat=SyncFlat2dPacket.decode(buf);
+            assertEquals(0,boat.carrierKind());
+            assertEquals(1,boat.origami());
+            assertEquals(0,buf.readableBytes());
+        } finally {buf.release();}
+    }
     @Test void freeRoamKeepsTheOldStandingPacketLengthAndResetsOnAttachment() {
         var cap=new Flat2dCapabilityImpl();
         cap.set2d(true);

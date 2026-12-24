@@ -278,6 +278,7 @@ public final class ClientHooks {
                 com.abovethememe.client.dayun.FoldFrame.receive(living,cap,pkt);
                 boolean was2d = cap.is2d();
                 boolean wasFree=cap.isFreeRoam();
+                int wasCarrier=cap.carrierKind();
                 IFlat2dCapability.SurfaceMode prevMode = cap.getSurfaceMode();
                 net.minecraft.core.Direction prevFace = cap.getAttachedFace();
                 cap.set2d(pkt.is2d());
@@ -291,8 +292,10 @@ public final class ClientHooks {
                 cap.setCharTicks(pkt.charTicks());
                 cap.setFacingPlaneYaw(pkt.facingPlaneYaw());
                 cap.setFold(pkt.fold());
-                if (living==mc.player && wasFree!=pkt.freeRoam())
-                    com.abovethememe.client.dayun.Flat2dView.freeChanged(mc,pkt.freeRoam());
+                cap.setCarrier(pkt.carrierKind(),pkt.carrierId());
+                cap.setOrigami(pkt.origami());
+                if (living==mc.player && (wasFree || wasCarrier!=0)!=(pkt.freeRoam() || pkt.carrierKind()!=0))
+                    com.abovethememe.client.dayun.Flat2dView.freeChanged(mc,pkt.freeRoam() || pkt.carrierKind()!=0);
                 cap.setFreeRoam(pkt.freeRoam());
                 cap.setFlattenedByMech(pkt.flattenedByMech());
                 if (living == mc.player && pkt.feet() != null && !living.isPassenger()) {
@@ -300,7 +303,7 @@ public final class ClientHooks {
                     living.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
                     living.fallDistance = 0;
                 }
-                if (was2d != cap.is2d() || prevMode != cap.getSurfaceMode() || prevFace != cap.getAttachedFace()) {
+                if (wasCarrier!=cap.carrierKind() || was2d != cap.is2d() || prevMode != cap.getSurfaceMode() || prevFace != cap.getAttachedFace()) {
                     living.refreshDimensions();
                 }
                 if (!cap.is2d()) {

@@ -112,6 +112,13 @@ public final class Flat2dPhysicsHandler {
         PaperWater.floatAt(living,PaperWater.surface(living));
     }
 
+    @SubscribeEvent(priority=net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void surfaceExplosion(net.neoforged.neoforge.event.level.ExplosionEvent.Detonate event) {
+        var blast=event.getExplosion();
+        if (event.getLevel() instanceof ServerLevel level)
+            SurfaceCombat.detonate(level,blast.getDirectSourceEntity(),blast.radius(),event.getAffectedEntities());
+    }
+
     private static void clearDiveState(LivingEntity living) {
         living.getPersistentData().remove(TAG_PAPER_DIVE_ACTIVE);
         living.getPersistentData().remove(TAG_PAPER_DIVE_TICKS);
@@ -166,8 +173,21 @@ public final class Flat2dPhysicsHandler {
     public static void stepPlanes(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
         for (var p:event.getServer().getPlayerList().getPlayers()) {
             var cap=Flat2dCapabilityProvider.existing(p);
-            if (cap!=null && cap.inSection()) SectionPlay.tick(p,cap);
+            if (cap!=null && cap.ridingSurface()) SurfaceCarrier.tick(p,cap);
+            else if (cap!=null && cap.inSection()) SectionPlay.tick(p,cap);
             else if (cap!=null && cap.is2d()) {
+                if (cap.getSurfaceMode()==SurfaceMode.STANDING_PAPER) {
+                    long time=p.serverLevel().getGameTime();
+                    long glide=Math.max(p.getPersistentData().getLong("abovethememe:f2d_last_glide_tick"),
+                            p.getPersistentData().getLong(TAG_PAPER_DIVE_TICK_STAMP));
+                    int origami=p.isPassenger()?0:onPaperWater(p)?1:
+                            !p.onGround() && (glide>0 && time>=glide && time-glide<=8 ||
+                            p.getAbilities().flying && p.getDeltaMovement().horizontalDistanceSqr()>.02)?2:0;
+                    if (origami!=cap.origami()) {
+                        cap.setOrigami(origami);
+                        Flat2dCapabilityEvents.syncToClient(p);
+                    }
+                }
                 SurfaceMotion.stepPlayer(p,cap);
                 SurfaceSpace.collect(p);
             }
@@ -196,6 +216,15 @@ public final class Flat2dPhysicsHandler {
             return;
         }
         if (sp.isPassenger()) return;
+        if (cap.ridingSurface()) {
+            if (pkt.action()==Flat2dInputPacket.Action.TOUCH || pkt.action()==Flat2dInputPacket.Action.TOGGLE_FREE_ROAM)
+                SurfaceCarrier.leave(sp,cap,pkt.action()==Flat2dInputPacket.Action.TOGGLE_FREE_ROAM);
+            return;
+        }
+        if (pkt.action()==Flat2dInputPacket.Action.TOUCH) {
+            SurfaceCarrier.touch(sp,cap,pkt.targetId());
+            return;
+        }
         if (SectionPlay.input(sp,cap,pkt)) return;
         if (pkt.action() == Flat2dInputPacket.Action.DETACH_JUMP) {
             // The old jump impulse now runs along the surface. It cannot clear a closed contour.
@@ -372,6 +401,22 @@ public final class Flat2dPhysicsHandler {
         cap.setFold(null);
         cap.setAttachedFace(face);
         cap.setAttachedBlockPos(supportPos);
+        var shape=SurfaceGeometry.of(sp.level(),null);
+        if (shape.detailed(supportPos)) {
+            var origin=sp.position().add(0,face.getAxis().isHorizontal()?.88:0,0);
+            var point=shape.snap(supportPos,face,origin);
+            var head=face.getAxis().isHorizontal()?FoldMap.vertical(face):Vec3.directionFromRotation(0,sp.getYRot());
+            cap.setFold(FoldMap.Pose.at(point,head));
+            setManagedNoGravity(sp,face!=Direction.UP);
+            sp.refreshDimensions();
+            var feet=SurfaceMotion.feet(sp.serverLevel(),sp,point);
+            sp.setDeltaMovement(Vec3.ZERO);
+            sp.fallDistance=0;
+            SurfaceMotion.place(sp,point,feet);
+            Flat2dCapabilityEvents.syncToClient(sp);
+            if (syncTeleport && sp.connection!=null) sp.teleportTo(feet.x,feet.y,feet.z);
+            return;
+        }
         // Sync shrunk dimensions to client BEFORE teleporting so client collision doesn't eject from ceiling/wall
         sp.refreshDimensions();
         Flat2dCapabilityEvents.syncToClient(sp);
@@ -496,7 +541,7 @@ public final class Flat2dPhysicsHandler {
             return;
         }
         if (living instanceof net.minecraft.world.entity.player.Player) {
-            if (cap.getSurfaceMode() == SurfaceMode.BOUND_BOOK) {
+            if (cap.ridingSurface() || cap.getSurfaceMode() == SurfaceMode.BOUND_BOOK) {
                 event.setNewSize(EntityDimensions.scalable(.14f, .23f));
                 event.setNewSize(event.getNewSize().withEyeHeight(.18f));
                 return;
@@ -547,7 +592,8 @@ public final class Flat2dPhysicsHandler {
             return;
         }
 
-        if (living instanceof ServerPlayer && cap.inSection()) return;
+        if (living instanceof ServerPlayer && (cap.inSection() || cap.ridingSurface())) return;
+        if (living instanceof ServerPlayer walker && MovingSupport.track(walker,cap)) return;
         int detachGrace = living.getPersistentData().getInt(TAG_DETACH_GRACE);
         if (detachGrace > 0) {
             living.getPersistentData().putInt(TAG_DETACH_GRACE, detachGrace - 1);
@@ -766,8 +812,8 @@ public final class Flat2dPhysicsHandler {
                 } else if (ceilingHit != null && hasClearClingSpace(sl, ceilingHit, Direction.DOWN)) {
                     enterSurfaceCling(sp, cap, ceilingHit, Direction.DOWN, true);
                     sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.45f, 1.25f);
-                } else if (sp.onGround() && Flat2dSurfaceMatrix.isAttachableSurface(sl, sp.blockPosition().below())) {
-                    BlockPos floorPos = sp.blockPosition().below();
+                } else if (sp.onGround() && Flat2dSurfaceMatrix.isAttachableSurface(sl, BlockPos.containing(sp.position().add(0,-.04,0)))) {
+                    BlockPos floorPos = BlockPos.containing(sp.position().add(0,-.04,0));
                     enterSurfaceCling(sp, cap, floorPos, Direction.UP, true);
                     sl.playSound(null, sp.blockPosition(), SoundEvents.BOOK_PAGE_TURN, SoundSource.PLAYERS, 0.45f, 1.4f);
                 }

@@ -47,8 +47,8 @@ public final class SurfaceMesh implements AutoCloseable {
         sin=(float)Math.sin(fold.angle());
         cos=(float)Math.cos(fold.angle());
         width=p.isShiftKeyDown()?.24f:1f;
-        tiles=FoldMap.tiles(pivot,1.38,edge -> FoldBridgeRenderer.cut(edge)? null
-                :SurfaceMotion.adjacent(p.level(),edge,fold.around()));
+        tiles=com.abovethememe.core.dayun.SurfaceGeometry.skin(p.level(),pivot,1.38,edge -> FoldBridgeRenderer.cut(edge)? null
+                :SurfaceMotion.adjacent(p.level(),edge,fold.around()),fold.around());
         CURRENT.set(this);
     }
 
@@ -104,11 +104,11 @@ public final class SurfaceMesh implements AutoCloseable {
         }
         Vec3 w=tile.world(c.x(),c.y(),c.z()).subtract(origin);
         double dx=c.x()-tile.x(),dy=c.y()-tile.y();
-        if (Math.abs(dx)>.499999 || Math.abs(dy)>.499999) {
+        if (Math.abs(dx)>=tile.halfX()-1e-6 || Math.abs(dy)>=tile.halfY()-1e-6) {
             for (var next:tiles) {
                 if (next.face()==tile.face()) continue;
-                double a=next.x()-tile.x(),b=next.y()-tile.y();
-                if (Math.abs(a)+Math.abs(b)>1.001 || a*dx+b*dy<.499999) continue;
+                if (!next.contains(c.x(),c.y())) continue;
+                if (next.world(c.x(),c.y(),0).distanceToSqr(tile.world(c.x(),c.y(),0))>1e-8) continue;
                 w=w.add(SurfaceGrid.normal(next.face()).scale(c.z()));
             }
         }
@@ -146,12 +146,12 @@ public final class SurfaceMesh implements AutoCloseable {
         }
         var out=new ArrayList<ClipVertex[]>(2);
         for (var tile:tiles) {
-            float x=(float)tile.x(), y=(float)tile.y();
-            if (xmax<x-.5f || xmin>x+.5f || ymax<y-.5f || ymin>y+.5f) continue;
-            int k=clip(quad,4,b,true,x-.5f,1);
-            k=clip(b,k,a,true,x+.5f,-1);
-            k=clip(a,k,b,false,y-.5f,1);
-            k=clip(b,k,a,false,y+.5f,-1);
+            float x=(float)tile.x(), y=(float)tile.y(),rx=(float)tile.halfX(),ry=(float)tile.halfY();
+            if (xmax<x-rx || xmin>x+rx || ymax<y-ry || ymin>y+ry) continue;
+            int k=clip(quad,4,b,true,x-rx,1);
+            k=clip(b,k,a,true,x+rx,-1);
+            k=clip(a,k,b,false,y-ry,1);
+            k=clip(b,k,a,false,y+ry,-1);
             if (k<3) continue;
             Vec3 normal=SurfaceGrid.normal(tile.face());
             var n=base.transformDirection(new Vector3f((float)normal.x,(float)normal.y,(float)normal.z)).normalize();

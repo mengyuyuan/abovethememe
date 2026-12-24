@@ -12,6 +12,20 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
     @Override public FoldMap.Pose getFold() { return fold; }
     @Override public void setFold(FoldMap.Pose pose) { fold=pose; }
 
+    private int origami;
+    @Override public int origami() { return origami; }
+    @Override public void setOrigami(int shape) {
+        origami=is2d && !ridingSurface() && surfaceMode==SurfaceMode.STANDING_PAPER && (shape==1 || shape==2)?shape:0;
+    }
+    private int carrierKind,carrierId=-1;
+    @Override public int carrierKind() { return carrierKind; }
+    @Override public int carrierId() { return carrierId; }
+    @Override public void setCarrier(int kind,int entity) {
+        carrierKind=is2d && kind>=1 && kind<=5?kind:0;
+        carrierId=carrierKind!=0?entity:-1;
+        if (carrierKind!=0) origami=0;
+    }
+
     private boolean freeRoam;
     @Override public boolean isFreeRoam() { return freeRoam; }
     @Override public void setFreeRoam(boolean enabled) {
@@ -48,6 +62,7 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
 
     @Override
     public void setSurfaceMode(SurfaceMode mode) {
+        if (mode!=surfaceMode) { setCarrier(0,-1); origami=0; }
         if (mode!=SurfaceMode.SURFACE_CLING) fold=null;
         if (mode!=SurfaceMode.STANDING_PAPER) freeRoam=false;
         this.surfaceMode = mode != null ? mode : SurfaceMode.STANDING_PAPER;
@@ -125,6 +140,8 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
 
     @Override
     public void resetTo3d() {
+        setCarrier(0,-1);
+        origami=0;
         this.fold = null;
         this.is2d = false;
         this.freeRoam = false;
@@ -162,6 +179,7 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
             tag.putFloat("foldX",fold.x());
             tag.putFloat("foldY",fold.y());
             tag.putFloat("foldAngle",fold.angle());
+            if (fold.depth()!=0) tag.putFloat("foldDepth",fold.depth());
             tag.putBoolean("section",fold.section());
             tag.putBoolean("around",fold.around());
         }
@@ -174,6 +192,8 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
             resetTo3d();
             return;
         }
+        setCarrier(0,-1);
+        origami=0;
         this.is2d = tag.getBoolean("is2d");
         this.surfaceMode = SurfaceMode.fromOrdinal(tag.getInt("surfaceMode"));
         setFreeRoam(tag.getBoolean("freeRoam"));
@@ -181,7 +201,7 @@ public class Flat2dCapabilityImpl implements IFlat2dCapability {
         this.attachedBlockPos = BlockPos.of(tag.getLong("attachedBlockPos"));
         fold=surfaceMode==SurfaceMode.SURFACE_CLING && tag.contains("foldAngle") ?
                 new FoldMap.Pose(tag.getFloat("foldX"),tag.getFloat("foldY"),tag.getFloat("foldAngle"),
-                        tag.getBoolean("section"),tag.getBoolean("around")) : null;
+                        tag.getBoolean("section"),tag.getBoolean("around"),tag.getFloat("foldDepth")) : null;
         setWetTicks(tag.getInt("wetTicks"));
         setSplatTicks(tag.getInt("splatTicks"));
         setCharTicks(tag.getInt("charTicks"));

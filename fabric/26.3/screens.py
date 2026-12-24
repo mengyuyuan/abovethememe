@@ -3,7 +3,7 @@ import re
 UI = 'com.abovethememe.fabric.client.Ui26.'
 MC = 'net.minecraft.client.Minecraft.getInstance().'
 IC = 'com.mojang.blaze3d.platform.InputConstants.'
-KEYS = dict(LEFT_ALT='LALT',LEFT_SHIFT='LSHIFT',LEFT_BRACKET='LBRACKET',RIGHT_BRACKET='RBRACKET',
+KEYS = dict(GRAVE_ACCENT='GRAVE',LEFT_ALT='LALT',LEFT_SHIFT='LSHIFT',LEFT_BRACKET='LBRACKET',RIGHT_BRACKET='RBRACKET',
             ENTER='RETURN',KP_ENTER='NUMPADENTER',PAGE_UP='PAGEUP',PAGE_DOWN='PAGEDOWN')
 KEY = re.compile(r'(?:org.lwjgl.glfw.)?GLFW\.GLFW_KEY_(\w+)')
 TEXT = re.compile(r'\.(drawString|drawCenteredString)\(')

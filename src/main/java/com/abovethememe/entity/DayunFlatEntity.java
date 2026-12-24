@@ -82,6 +82,7 @@ public class DayunFlatEntity extends Entity {
     private int nextBuckAt = 34;
     private boolean steadyPulseThisBuck = false;
     private float passiveProgressCarry = 0.0f;
+    private final com.abovethememe.core.dayun.SurfaceDrive drive=new com.abovethememe.core.dayun.SurfaceDrive();
     private float swimHeading = 0.0f;
     private int boostTicks = 0;
     private int boostCooldownTicks = 0;
@@ -127,6 +128,8 @@ public class DayunFlatEntity extends Entity {
         this.entityData.set(DATA_FACE_3D, (face != null ? face : Direction.UP).get3DDataValue());
         this.entityData.set(DATA_TAME_PROGRESS, Mth.clamp(tameProgress, 0, 100));
         this.entityData.set(DATA_TAMED, tamed);
+        drive.reset();
+        this.setXRot(0);
         this.swimHeading = yaw;
         this.setYRot(yaw);
     }
@@ -334,6 +337,7 @@ public class DayunFlatEntity extends Entity {
         }
 
         Entity passenger = this.getPassengers().isEmpty() ? null : this.getPassengers().get(0);
+        if (passenger==null || !isTamed()) drive.reset();
         if (passenger instanceof ServerPlayer rider) {
             if (!Flat2dCapabilityProvider.get(rider).map(IFlat2dCapability::is2d).orElse(false)) {
                 this.boostTicks = 0;
@@ -407,9 +411,12 @@ public class DayunFlatEntity extends Entity {
             sl.sendParticles(ParticleTypes.FLAME, this.getX(), this.getY() + 0.2, this.getZ(),
                     2, 0.2, 0.1, 0.2, 0.02);
         }
-        if (Math.abs(rider.zza) > 0.05f || boosting) {
-            this.swimHeading = rider.getYRot() + (rider.zza < -0.05f ? 180.0f : 0.0f);
-            glideAlongSurface(sl, boosting ? 0.92f : 0.48f);
+        Vec3 velocity=drive.steer(getAttachedFace(),rider.getYRot(),rider.getXRot(),rider.zza,rider.xxa,boosting);
+        this.swimHeading=drive.yaw(this.swimHeading);
+        this.setYRot(this.swimHeading);
+        this.setXRot(drive.pitch());
+        if (velocity.lengthSqr()>.0001) {
+            glideAlongSurface(sl, (float)velocity.length(),velocity);
             for (Entity raw : sl.getEntities(this, this.getBoundingBox().inflate(1.35), Entity::isAlive)) {
                 LivingEntity bumped = com.abovethememe.util.EntityUtils.unwrapLiving(raw);
                 if (bumped != null && bumped.isAlive() && bumped != rider && !bumped.isSpectator()
@@ -449,6 +456,10 @@ public class DayunFlatEntity extends Entity {
     }
 
     private void glideAlongSurface(ServerLevel sl, float baseSpeed) {
+        glideAlongSurface(sl,baseSpeed,null);
+    }
+
+    private void glideAlongSurface(ServerLevel sl, float baseSpeed, @Nullable Vec3 wheel) {
         BlockPos support = getSupportPos();
         Direction face = getAttachedFace();
         if (!Flat2dSurfaceMatrix.isAttachableSurface(sl, support)) {
@@ -471,16 +482,11 @@ public class DayunFlatEntity extends Entity {
         Vec3 rawDir = new Vec3(-Math.sin(rad), Math.cos(rad) * (face.getAxis() != Direction.Axis.Y ? 0.35 : 0.0), Math.cos(rad));
         Vec3 n = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
         Vec3 tangent = rawDir.subtract(n.scale(rawDir.dot(n)));
-        if (face.getAxis().isHorizontal() && isTamed() && getFirstPassenger() instanceof ServerPlayer driver
-                && Math.abs(driver.getXRot()) >= 35) {
-            tangent = new Vec3(0, (driver.getXRot() < 0 ? 1 : -1) * (driver.zza < -.05f ? -1 : 1), 0);
-        }
-        if (tangent.lengthSqr() < 1e-4) {
-            tangent = new Vec3(0, 0, 1);
-        }
+        if (wheel!=null) tangent=wheel;
+        if (tangent.lengthSqr() < 1e-4) tangent=com.abovethememe.core.dayun.FoldMap.vertical(face);
         tangent = tangent.normalize().scale(speed);
 
-        var result=SurfaceMotion.trace(sl,this,support,face,tangent);
+        var result=SurfaceMotion.trace(sl,this,support,face,tangent,wheel==null?null:drive.nose());
         if (result.portal()!=null && SurfaceSeams.crossTruck(sl,this,result.portal())) return;
         var contact=result.point();
         var destination=SurfaceMotion.feet(sl,this,contact);
@@ -491,6 +497,11 @@ public class DayunFlatEntity extends Entity {
         this.entityData.set(DATA_SUPPORT_POS,contact.block().immutable());
         this.entityData.set(DATA_FACE_3D,face.get3DDataValue());
         SurfaceMotion.place(this,contact,destination);
+        if (wheel!=null) {
+            drive.arrive(result);
+            this.swimHeading=drive.yaw(this.swimHeading);
+            this.setXRot(drive.pitch());
+        }
         if (result.blocked() && !this.isVehicle()) this.swimHeading=(this.swimHeading+90.0f)%360;
         this.setYRot(this.swimHeading);
 
@@ -498,8 +509,7 @@ public class DayunFlatEntity extends Entity {
             // Tracks need the in-plane angle. On a wall both side wheels share one contact line.
             float trailAngle = this.swimHeading;
             if (face.getAxis().isHorizontal()) {
-                trailAngle = isTamed() && getFirstPassenger() instanceof ServerPlayer driver
-                        && Math.abs(driver.getXRot()) >= 35 ? Math.copySign(90f, driver.getXRot()) : 0;
+                trailAngle = isTamed()?getXRot():0;
             }
             SyncDayunTrailPacket trail = new SyncDayunTrailPacket(
                     (float) this.getX(), (float) this.getY(), (float) this.getZ(),

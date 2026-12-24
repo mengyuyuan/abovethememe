@@ -160,6 +160,13 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
         }
     }
 
+    // Keep the support behind thin attachments. Otherwise projecting a
+    // lever replaces the entire stone square with sky.
+    private static boolean handle(net.minecraft.world.level.block.state.BlockState state) {
+        return state.getBlock() instanceof net.minecraft.world.level.block.LeverBlock
+                || state.getBlock() instanceof net.minecraft.world.level.block.ButtonBlock;
+    }
+
     // Cast along this face normal for the visible terrain. A distant hill
     // changes the picture but never decides which block the walker steps on.
     private BlockPos exposed(Minecraft mc,BlockPos cell) {
@@ -169,7 +176,7 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
         for (int k=0;k<=16;k++,cell=cell.relative(search)) {
             if (!mc.level.isLoaded(cell)) break;
             var state=mc.level.getBlockState(cell);
-            if (state.isAir() || state.getRenderShape()==RenderShape.INVISIBLE) {
+            if (state.isAir() || state.getRenderShape()==RenderShape.INVISIBLE || best!=null && handle(state)) {
                 if (best!=null) return best;
             } else {
                 best=cell;
@@ -249,6 +256,92 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
         }
     }
 
+    // The thin terrain directly under the player is unfolded at its actual
+    // scale. Map the same rectangles back to block hits in SurfaceCursor.
+    private record Detail(WeakReference<net.minecraft.world.level.Level> level,long tick,
+                          SurfaceGrid.Point point,List<FoldMap.Tile> tiles) {}
+    private static Detail lastDetail;
+
+    static List<FoldMap.Tile> detail(net.minecraft.world.level.Level level,SurfaceGrid.Point point) {
+        long now=level.getGameTime();
+        if (lastDetail!=null && lastDetail.tick==now && lastDetail.point.equals(point)
+                && lastDetail.level.get()==level) return lastDetail.tiles;
+        var geometry=com.abovethememe.core.dayun.SurfaceGeometry.of(level,null);
+        boolean shaped=geometry.detailed(point.block());
+        if (!shaped) for (var direction:Direction.values()) {
+            if (geometry.detailed(point.block().relative(direction))) { shaped=true; break; }
+        }
+        List<FoldMap.Tile> tiles=shaped ? geometry.tiles(point,1.45,
+                e->FoldBridgeRenderer.cut(e)?null:SurfaceMotion.adjacent(level,e,false)):List.of();
+        lastDetail=new Detail(new WeakReference<>(level),now,point,tiles);
+        return tiles;
+    }
+
+    private void drawDetail(Minecraft mc,PoseStack stack,MultiBufferSource out,Vec3 u,Vec3 v,Vec3 n) {
+        if (frame==null) return;
+        var tiles=detail(mc.level,frame.point());
+        if (tiles.isEmpty()) return;
+        var brush=out.getBuffer(RenderType.entityCutoutNoCull(TextureAtlas.LOCATION_BLOCKS));
+        for (int k=tiles.size()-1;k>=0;k--) {
+            var tile=tiles.get(k);
+            var state=mc.level.getBlockState(tile.block());
+            if (state.isAir() || state.getRenderShape()==RenderShape.INVISIBLE) continue;
+            var sprite=mc.getBlockRenderer().getBlockModel(state).getParticleIcon();
+            int light=tile.face()==face?0xffffff:tile.face()==face.getOpposite()?0x999fa7:0xc8cbd1;
+            for (int i=0;i<4;i++) {
+                double a=tile.x()+tile.halfX()*(i==1||i==2?1:-1);
+                double b=tile.y()+tile.halfY()*(i<2?-1:1);
+                var at=u.scale(a).add(v.scale(b)).add(n.scale(.016-k*.00003));
+                var local=tile.world(a,b,0).subtract(Vec3.atCenterOf(tile.block()));
+                float tx=(float)(.5+local.dot(tile.u())),ty=(float)(.5-local.dot(tile.v()));
+                DayunFlatRenderer.point(brush,stack.last(),(float)at.x,(float)at.y,(float)at.z,
+                        sprite.getU0()+(sprite.getU1()-sprite.getU0())*tx,
+                        sprite.getV0()+(sprite.getV1()-sprite.getV0())*ty,light,255);
+            }
+        }
+    }
+
+    /** A real switch on the adjoining face is flattened with its original
+     * wall, even if that wall is perpendicular to the camera. Draw only the
+     * switch under the paper. Its indicator sits just beyond the shoulder. */
+    private void controls(Minecraft mc,PoseStack stack,MultiBufferSource out,Vec3 u,Vec3 v,Vec3 n) {
+        if (frame==null) return;
+        var tiles=detail(mc.level,frame.point());
+        if (tiles.isEmpty()) tiles=FoldMap.tiles(frame.point(),1.06,
+                e->FoldBridgeRenderer.cut(e)?null:SurfaceMotion.adjacent(mc.level,e,false));
+        java.util.HashSet<BlockPos> used=null;
+        for (var tile:tiles) {
+            var pos=tile.block().relative(tile.face());
+            if (!mc.level.isLoaded(pos)) continue;
+            var state=mc.level.getBlockState(pos);
+            if (!handle(state)) continue;
+            var mount=state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.ATTACH_FACE);
+            var side=switch (mount) {
+                case CEILING -> Direction.DOWN;
+                case FLOOR -> Direction.UP;
+                case WALL -> state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING);
+            };
+            if (side!=tile.face()) continue;
+            if (used==null) used=new java.util.HashSet<>();
+            if (!used.add(pos)) continue;
+            var delta=Vec3.atCenterOf(tile.block()).subtract(tile.center());
+            var center=u.scale(tile.x()+delta.dot(tile.u())).add(v.scale(tile.y()+delta.dot(tile.v())));
+            var axis=SurfaceGrid.normal(side);
+            var rot=axes(u,v,n).mul(axes(tile.u(),tile.v(),axis).conjugate());
+            stack.pushPose();
+            try {
+                stack.translate(center.x,center.y,center.z);
+                stack.mulPose(rot);
+                block(mc,stack,out,pos,focus.subtract(Vec3.atCenterOf(pos)).add(axis.scale(.095)),0xf000f0,true,1,side);
+            } finally { stack.popPose(); }
+            boolean on=state.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.POWERED);
+            var brush=out.getBuffer(RenderType.entityCutoutNoCull(WHITE));
+            var light=center.add(n.scale(.17)).add(u.scale(.415));
+            rect(brush,stack.last(),light,u.add(v).scale(.036),v.subtract(u).scale(.036),
+                    on?0xc32429:0x342934,on?0xffcb85:0xaf9f87);
+        }
+    }
+
     private void projection(Minecraft mc,PoseStack stack,MultiBufferSource out,float partial,
                             Vec3 u,Vec3 v,Vec3 n,SurfaceSpace space) {
         var cap=Flat2dCapabilityProvider.existing(mc.player);
@@ -281,6 +374,7 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
             if (cell.flow.wet())
                 film(mc,stack,out,cell,c.add(shift).subtract(focus).add(n.scale(.045)),u,v,n);
         }
+        drawDetail(mc,stack,out,u,v,n);
         // Reuse the real severed and stitched banks. Only include edges of
         // the current surface, never a severed floor behind the rendered one.
         var edges=FoldBridgeRenderer.banks();
@@ -310,6 +404,7 @@ public record SurfaceWindow(Vec3 focus, Vec3 back, float yaw, float pitch, doubl
             }
         }
         actor(mc,stack,out,mc.player,partial);
+        controls(mc,stack,out,u,v,n);
         SurfaceCursor.draw(stack,out,focus,false);
     }
 

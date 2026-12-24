@@ -122,6 +122,7 @@
     "LivingEntityMixin",
     "BlastSourceAccess",
     "BrushArrowMixin",
+    "SurfaceProjectileMixin",
     "BrushWoundMixin",
     "BrushBlastMixin",
     "BrushVillagerMixin",

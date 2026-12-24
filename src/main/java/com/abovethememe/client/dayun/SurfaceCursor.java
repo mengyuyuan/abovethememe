@@ -21,6 +21,14 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
 
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.network.chat.Component;
+import com.abovethememe.client.ClientSetup;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
 import static com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode.SURFACE_CLING;
 
 /** Map the mouse directly into the active plane. Vanilla still owns reach checks,
@@ -34,7 +42,42 @@ public final class SurfaceCursor {
     private static boolean entity;
     private static Vec3 at,u,v,n;
 
-    static void clear() { selected=null; marked=null; x=1.45; y=-.32; }
+    private record Candidate(int id,EntityHitResult hit,double score) {}
+    private static final int BLOCK=-1, NONE=-2;
+    private static int locked=NONE,picked=NONE,cycle;
+    private static FoldMap.Tile detail;
+    private static Component label;
+    static Component label() { return label; }
+    static void cycle() { cycle++; }
+    static void clear() {
+        selected=null; marked=null; x=1.45; y=-.32;
+        picked=locked=NONE; cycle=0; label=null; detail=null;
+    }
+
+    /** Cycling only affects the cursor. An item is a valid carrier, never a
+     * vanilla attack target (the server rejects attempts to attack drops). */
+    static int choose(List<Integer> ids,int lock,int steps) {
+        if (ids.isEmpty()) return NONE;
+        int start=Math.max(0,ids.indexOf(lock));
+        return ids.get(Math.floorMod(start+steps,ids.size()));
+    }
+
+    static int touchTarget(Minecraft mc) {
+        if (active(mc.player)!=null) return picked;
+        if (mc.hitResult instanceof EntityHitResult hit) return hit.getEntity().getId();
+        var eye=mc.player.getEyePosition();
+        double len=Flat2dCameraHandler.reach(mc.player,false);
+        if (mc.hitResult!=null) len=Math.min(len,eye.distanceTo(mc.hitResult.getLocation()));
+        var end=eye.add(mc.player.getLookAngle().scale(len));
+        int id=BLOCK;
+        for (var drop:mc.level.getEntitiesOfClass(ItemEntity.class,new AABB(eye,end).inflate(.25))) {
+            var hit=drop.getBoundingBox().inflate(.16).clip(eye,end);
+            if (hit.isPresent() && hit.get().distanceTo(eye)<=len) {
+                len=hit.get().distanceTo(eye); id=drop.getId();
+            }
+        }
+        return id;
+    }
 
     private static IFlat2dCapability active(Player p) {
         var mc=Minecraft.getInstance();
@@ -65,8 +108,8 @@ public final class SurfaceCursor {
         var cap=active(p);
         selected=null;
         marked=null;
-        entity=false;
-        if (cap==null) return;
+        entity=false; label=null; detail=null; picked=NONE;
+        if (cap==null) { locked=NONE; cycle=0; return; }
         boolean side=cap.inSection();
         var frame=side?null:FoldFrame.sample(p,cap);
         Direction face=side?cap.getAttachedFace():frame.point().face();
@@ -82,6 +125,13 @@ public final class SurfaceCursor {
         double len=ray.length();
         if (len>Math.max(reach,attack)) end=start.add(ray.scale(Math.max(reach,attack)/len));
         var hand=p.getMainHandItem();
+        // The camera looks along the surface normal, so its direction cannot
+        // aim an arrow. Keep the vanilla view vector pointing along the cursor
+        // in the *latest* contact frame, even while a turn is interpolating.
+        if (!side && (!hand.isEmpty() || !p.getOffhandItem().isEmpty())) {
+            var current=SurfaceMotion.pose(p,cap).head(cap.getAttachedFace());
+            faceCursor(p,current.scale(y).add(current.cross(SurfaceGrid.normal(cap.getAttachedFace())).scale(x)));
+        }
         var mode=hand.is(Items.BUCKET) ? ClipContext.Fluid.SOURCE_ONLY : ClipContext.Fluid.NONE;
         BlockHitResult block=p.level().clip(new ClipContext(start,end,ClipContext.Block.OUTLINE,mode,p));
         if (block.getType()==HitResult.Type.MISS && !side && eye.distanceTo(cursor)<=reach) {
@@ -95,8 +145,17 @@ public final class SurfaceCursor {
         if (!side && window!=null && window.face()==face && window.support().equals(frame.point().block())
                 && !hand.is(Items.BUCKET) && !hand.is(Items.WATER_BUCKET) && !hand.is(Items.LAVA_BUCKET)) {
             var cell=BlockPos.containing(cursor.subtract(n.scale(.01)));
+            var top=FoldMap.vertical(face);
+            Vec3 offset=cursor.subtract(at);
+            double a=offset.dot(top.cross(n)), b=offset.dot(top);
+            for (var piece:SurfaceWindow.detail(p.level(),frame.point())) {
+                if (piece.contains(a,b)) { detail=piece; break; }
+            }
             var tile=window.turnAt(cell);
-            if (tile!=null) {
+            if (detail!=null) {
+                block=new BlockHitResult(detail.world(a,b,0),detail.face(),detail.block(),false);
+                chart=cell;
+            } else if (tile!=null) {
                 Vec3 d=cursor.subtract(Vec3.atCenterOf(window.support()));
                 Vec3 up=FoldMap.vertical(face);
                 Vec3 point=tile.world(d.dot(up.cross(n)),d.dot(up),0);
@@ -108,23 +167,23 @@ public final class SurfaceCursor {
         double distance=hit?block.getLocation().distanceTo(start):start.distanceTo(end)+.0001;
         Vec3 endpoint=end;
         EntityHitResult target=null;
+        var options=new ArrayList<Candidate>();
         var space=side?null:new SurfaceSpace(at,face);
         if (space!=null) {
             // The drawn projection is the target. An overlapping animal at the
             // waist must not swallow every click aimed at something farther out.
-            double best=Double.POSITIVE_INFINITY;
-            for (var e:p.level().getEntities(p,space.column(Math.min(attack,len)+1),t->t.isPickable())) {
+            for (var e:p.level().getEntities(p,space.column(Math.min(attack,len)+1),t->t.isPickable() || t instanceof ItemEntity)) {
                 if (!space.visible(p,e)) continue;
                 var physical=e.getBoundingBox();
                 var projected=space.onto(physical);
                 if (projected.distanceToSqr(at)>attack*attack || projected.distanceToSqr(cursor)>.045*.045) continue;
                 Vec3 center=physical.getCenter();
                 double score=projected.getCenter().distanceToSqr(cursor)+center.distanceToSqr(at)*1e-8;
-                if (score>=best) continue;
-                best=score;
+                if (e instanceof ItemEntity) score+=.25;
                 Vec3 hitAt=cursor.add(center.subtract(projected.getCenter()));
-                target=new EntityHitResult(e,new Vec3(Mth.clamp(hitAt.x,physical.minX,physical.maxX),
+                var candidate=new EntityHitResult(e,new Vec3(Mth.clamp(hitAt.x,physical.minX,physical.maxX),
                         Mth.clamp(hitAt.y,physical.minY,physical.maxY),Mth.clamp(hitAt.z,physical.minZ,physical.maxZ)));
+                options.add(new Candidate(e.getId(),candidate,score));
             }
         }
         var depth=face.getAxis();
@@ -141,6 +200,37 @@ public final class SurfaceCursor {
         }
         selected=cursor;
         mc.crosshairPickEntity=null;
+        if (space!=null) {
+            options.sort(Comparator.comparingDouble(Candidate::score).thenComparingInt(Candidate::id));
+            if (hit) options.add(new Candidate(BLOCK,null,Double.MAX_VALUE));
+            var ids=options.stream().map(Candidate::id).toList();
+            boolean cycling=cycle!=0;
+            picked=choose(ids,locked,cycle);
+            if (cycling) locked=picked;
+            if (!ids.contains(locked) || ids.size()<2) locked=NONE;
+            cycle=0;
+            if (picked!=NONE) {
+                target=options.get(ids.indexOf(picked)).hit;
+                var chosen=target==null?null:target.getEntity();
+                if (ids.size()>1) {
+                    Component name=chosen==null?p.level().getBlockState(block.getBlockPos()).getBlock().getName()
+                            :chosen instanceof ItemEntity drop?drop.getItem().getHoverName():chosen.getDisplayName();
+                    label=Component.translatable("hint.abovethememe.plane_target",name,ids.indexOf(picked)+1,ids.size(),
+                            ClientSetup.PLANE_SELECT.getTranslatedKeyMessage());
+                }
+                if (chosen instanceof ItemEntity || chosen instanceof net.minecraft.world.entity.LivingEntity living
+                        && !living.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).isEmpty()) {
+                    var key=Component.translatable("hint.abovethememe.plane_key",ClientSetup.PLANE_TOUCH.getTranslatedKeyMessage(),
+                            Component.translatable(chosen instanceof ItemEntity?"hint.abovethememe.plane_hide":"hint.abovethememe.plane_armor"));
+                    label=label==null?key:label.copy().append("   ").append(key);
+                }
+                if (chosen instanceof ItemEntity) {
+                    mc.hitResult=BlockHitResult.miss(cursor,face,BlockPos.containing(cursor));
+                    entity=true;
+                    return;
+                }
+            }
+        }
         if (target!=null) {
             mc.crosshairPickEntity=target.getEntity();
             if (side) faceCursor(p,target.getLocation().subtract(eye));
@@ -202,9 +292,14 @@ public final class SurfaceCursor {
             c=c.add(n.scale(front+at.subtract(center).dot(n)-c.dot(n)));
             var right=side?u:FoldMap.vertical(shown.face()).cross(n);
             var up=n.cross(right);
+            double rx=.5,ry=.5;
+            if (!side && detail!=null) {
+                c=right.scale(detail.x()).add(up.scale(detail.y())).add(n.scale(front));
+                rx=detail.halfX(); ry=detail.halfY();
+            }
             for (int sign:new int[]{-1,1}) {
-                SurfaceWindow.rect(brush,pose,c.add(right.scale(.49*sign)),up.scale(.50),right.scale(.012),0xffdb90,0xfff9e0);
-                SurfaceWindow.rect(brush,pose,c.add(up.scale(.49*sign)),right.scale(.50),up.scale(.012),0xffdb90,0xfff9e0);
+                SurfaceWindow.rect(brush,pose,c.add(right.scale((rx-.01)*sign)),up.scale(ry),right.scale(.012),0xffdb90,0xfff9e0);
+                SurfaceWindow.rect(brush,pose,c.add(up.scale((ry-.01)*sign)),right.scale(rx),up.scale(.012),0xffdb90,0xfff9e0);
             }
         }
         Vec3 c=(side?selected.subtract(center):u.scale(x).add(v.scale(y))).add(n.scale(front+.015));

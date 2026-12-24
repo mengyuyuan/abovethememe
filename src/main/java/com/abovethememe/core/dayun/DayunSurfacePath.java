@@ -12,27 +12,33 @@ import net.minecraft.world.phys.Vec3;
 import javax.annotation.Nullable;
 import java.util.*;
 
-/** An approach stays on exposed faces in the street's storey. A wall joins the
- * pavement at its foot. Parallel walls never connect through the block between them. */
+/** The wild approach takes the same two-tile-wide turns as a ridden truck,
+ * including convex roof edges, vertical walls and the underside of a bridge. */
 final class DayunSurfacePath {
     private DayunSurfacePath() {}
     private static final Direction[] SIDES = {Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
+    private static final Direction[] ALL=Direction.values();
     private static final int BUDGET = 480;
     private static final int MAX_STEPS = 36;
 
     record Tile(BlockPos air, Direction face) {
         BlockPos support() { return air.relative(face.getOpposite()); }
         boolean floor() { return face == Direction.UP; }
-        Vec3 foot() { return Vec3.atBottomCenterOf(air).add(0, .022, 0); }
         Vec3 point() {
-            return floor() ? foot() : foot().add(-.478 * face.getStepX(), 1.04, -.478 * face.getStepZ());
+            return Vec3.atCenterOf(air).subtract(SurfaceGrid.normal(face).scale(.478));
+        }
+        Direction towards(Tile next) {
+            if (face!=next.face) return support().equals(next.support())?next.face:next.face.getOpposite();
+            return Direction.getNearest(next.air.getX()-air.getX(),next.air.getY()-air.getY(),next.air.getZ()-air.getZ());
+        }
+        Vec3 crease(Tile next) {
+            return point().add(SurfaceGrid.normal(towards(next)).scale(support().equals(next.support())?.522:.478));
         }
         boolean valid(ServerLevel level) {
             BlockPos solid = support();
             if (!level.hasChunksAt(air,solid) || !level.getWorldBorder().isWithinBounds(air)
                     || !level.getWorldBorder().isWithinBounds(solid)) return false;
-            return open(level,air) && open(level,air.above()) && sturdy(level,solid,face)
-                    && (floor() || sturdy(level,solid.above(),face));
+            return open(level,air) && sturdy(level,solid,face);
         }
         private static boolean open(ServerLevel level, BlockPos p) {
             var state = level.getBlockState(p);
@@ -87,8 +93,7 @@ final class DayunSurfacePath {
     }
 
     static boolean connected(ServerLevel level, Tile a, Tile b) {
-        Direction out = a.face!=b.face ? b.face.getOpposite()
-                : Direction.getNearest(b.air.getX()-a.air.getX(),b.air.getY()-a.air.getY(),b.air.getZ()-a.air.getZ());
+        Direction out=a.towards(b);
         return SurfaceMotion.road(level,a.support(),a.face,out,b.support(),b.face);
     }
 
@@ -97,7 +102,7 @@ final class DayunSurfacePath {
     /** Bounded A* on the loaded faces only. Cheaper wall travel keeps the stripe
      * sliding along the facade until the corner instead of immediately dropping. */
     static List<Tile> route(ServerLevel level, Tile start, Tile end, BlockPos target) {
-        if (start.air.getY()!=end.air.getY() || start.air.distManhattan(end.air)>MAX_STEPS
+        if (start.air.distManhattan(end.air)>MAX_STEPS
                 || !start.valid(level) || !end.valid(level)) return List.of();
         PriorityQueue<Node> open = new PriorityQueue<>(Comparator.comparingInt(Node::estimate)
                 .thenComparingInt(n -> -n.distance));
@@ -113,18 +118,11 @@ final class DayunSurfacePath {
                 for (Node n=here; n!=null; n=n.previous) path.addFirst(n.tile);
                 return path.size()<=MAX_STEPS+1 ? List.copyOf(path) : List.of();
             }
-            List<Tile> next = new ArrayList<>(8);
-            if (tile.floor()) {
-                for (Direction side : SIDES) {
-                    next.add(new Tile(tile.air.relative(side),Direction.UP));
-                    next.add(new Tile(tile.air,side));
-                }
-            } else {
-                next.add(new Tile(tile.air,Direction.UP));
-                next.add(new Tile(tile.air.relative(tile.face.getClockWise()),tile.face));
-                next.add(new Tile(tile.air.relative(tile.face.getCounterClockWise()),tile.face));
-            }
-            for (Tile to : next) {
+            for (var out:ALL) {
+                if (out.getAxis()==tile.face.getAxis()) continue;
+                var entry=SurfaceMotion.neighbor(level,new SurfaceGrid.Edge(tile.support(),tile.face,out));
+                if (entry==null) continue;
+                Tile to=new Tile(entry.block().relative(entry.face()),entry.face());
                 int distance = here.distance + (tile.face!=to.face ? 6 : to.floor() ? 4 : 3);
                 if (distance>=best.getOrDefault(to,Integer.MAX_VALUE) || to.air.distSqr(target)<4
                         || !to.valid(level) || !connected(level,tile,to)) continue;

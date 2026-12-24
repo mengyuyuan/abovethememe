@@ -60,16 +60,13 @@ public final class DayunPlane {
         };
         pose.mulPose(Axis.YP.rotationDegrees(wall));
         pose.mulPose(Axis.XP.rotationDegrees(90));
-        if (Math.abs(pitch) >= 35) {
-            pose.mulPose(Axis.YP.rotationDegrees(pitch < 0 ? -90 : 90));
-            return false;
-        }
-        return Mth.sin((yaw + wall) * ((float)Math.PI / 180)) < -.001f;
+        boolean mirror=Mth.sin((yaw + wall) * ((float)Math.PI / 180)) < -.001f;
+        if (Math.abs(pitch)>.01) pose.mulPose(Axis.YP.rotationDegrees(mirror?-pitch:pitch));
+        return mirror;
     }
 
     private static float pitch(DayunFlatEntity truck, float partial) {
-        return truck != null && truck.isTamed() && truck.getFirstPassenger() instanceof AbstractClientPlayer driver
-                ? driver.getViewXRot(partial) : 0;
+        return truck!=null && (truck.isTamed() || truck.isApproaching()) ? Mth.lerp(partial,truck.xRotO,truck.getXRot()) : 0;
     }
 
     public static void seat(PoseStack pose, AbstractClientPlayer driver, DayunFlatEntity truck, float partial) {

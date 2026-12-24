@@ -25,6 +25,9 @@ def translate(name,s,calls):
         s=re.sub(r'(?m)^[ \t]*(?:(?:mc\.getEntityRenderDispatcher\(\)|dispatcher)\.setRenderShadow\([^\n]+|boolean prevShadow = mc\.options\.entityShadows\(\)\.get\(\);)\n','',s)
         s=calls(s,re.compile(r'(?:mc\.getEntityRenderDispatcher\(\)|dispatcher)\.render\('),
                 lambda _,a:R+'entity('+', '.join(a)+', '+str(name=='Viewer').lower()+')')
+    if name=='SurfaceWindow':
+        s=s.replace('mc.getBlockRenderer().getBlockModel(state).getParticleIcon()',
+                    'mc.getModelManager().getBlockStateModelSet().get(state).particleMaterial().sprite()')
     if name=='CalligraphyEntityDissolveRenderer':
         s=s.replace('renderer.getTextureLocation(entity)',R+'texture(renderer,entity,pt)')
     if name=='ActorSurface':

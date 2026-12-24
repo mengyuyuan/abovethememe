@@ -125,8 +125,14 @@ public final class SurfaceMotion {
     }
 
     public static boolean buried(LivingEntity actor,IFlat2dCapability cap) {
-        return cap.getSurfaceMode()==SURFACE_CLING && !cap.inSection()
-                && buried(actor.level(),cap.getAttachedBlockPos(),cap.getAttachedFace());
+        if (cap.getSurfaceMode()!=SURFACE_CLING || cap.inSection()) return false;
+        var level=actor.level();
+        var block=cap.getAttachedBlockPos();
+        var face=cap.getAttachedFace();
+        if (cap.getFold()!=null && cap.getFold().depth()<-.00001f) return false;
+        if (!buried(level,block,face)) return false;
+        var geometry=SurfaceGeometry.of(level,null);
+        return !geometry.detailed(block.relative(face)) || geometry.buried(pose(actor,cap).point(block,face));
     }
 
     public static boolean wrapping(IFlat2dCapability cap) {
@@ -144,7 +150,7 @@ public final class SurfaceMotion {
         if (cap.getFold()!=null) return cap.getFold();
         Direction face=cap.getAttachedFace();
         boolean wall=face.getAxis().isHorizontal();
-        Point p=Point.project(cap.getAttachedBlockPos(),face,actor.position().add(0,wall?pivot(actor):0,0));
+        Point p=SurfaceGeometry.of(actor.level(),null).snap(cap.getAttachedBlockPos(),face,actor.position().add(0,wall?pivot(actor):0,0));
         return FoldMap.Pose.at(p,wall?FoldMap.vertical(face):Vec3.directionFromRotation(0,actor.getYRot()));
     }
 
@@ -179,6 +185,10 @@ public final class SurfaceMotion {
     }
 
     public static SurfaceGrid.Result trace(ServerLevel level, Entity e, BlockPos block, Direction face, Vec3 delta) {
+        return trace(level,e,block,face,delta,null);
+    }
+
+    public static SurfaceGrid.Result trace(ServerLevel level,Entity e,BlockPos block,Direction face,Vec3 delta,Vec3 heading) {
         Last saved = LAST.get(e);
         Point p = saved!=null && saved.at.block().equals(block) && saved.at.face()==face
                 && saved.feet.distanceToSqr(e.position())<1e-6 ? saved.at :
@@ -196,12 +206,16 @@ public final class SurfaceMotion {
         }
         var cap=e instanceof LivingEntity living ? Flat2dCapabilityProvider.existing(living) : null;
         boolean around=wrapping(cap);
-        Vec3 head=cap!=null && e instanceof LivingEntity living ? pose(living,cap).head(face) : null;
-        var result=SurfaceGrid.walk(p,limited,edge -> {
+        Vec3 head=cap!=null && e instanceof LivingEntity living ? pose(living,cap).head(face) : heading;
+        var geometry=SurfaceGeometry.of(level,around?block:null);
+        if (geometry.detailed(block)) p=geometry.snap(block,face,p.world());
+        boolean inside=e instanceof Player && geometry.buried(p);
+        SurfaceGrid.Connections links=edge -> {
             if (e instanceof Player && (around || buried(level,edge.block(),edge.face())))
                 return adjacent(level,edge,around);
             return through(level,edge,truck,truck || e instanceof ServerPlayer);
-        },head);
+        };
+        var result=inside && !around?SurfaceGrid.walk(p,limited,links,head):geometry.walk(p,limited,links,head);
         return limited==delta ? result : new SurfaceGrid.Result(result.point(),true,result.portal(),result.head());
     }
 
@@ -240,7 +254,8 @@ public final class SurfaceMotion {
                 : p.face()==Direction.DOWN ? (truck ? .12 : .38) : (truck ? .02 : .01);
         Vec3 pos = p.world().add(SurfaceGrid.normal(p.face()).scale(inset));
         BlockPos air = p.block().relative(p.face());
-        if (e instanceof Player && buried(level,p.block(),p.face())) {
+        if (SurfaceGeometry.of(level,null).detailed(p.block())
+                || e instanceof Player && buried(level,p.block(),p.face())) {
             return wall ? pos.add(0,-pivot(e),0) : pos;
         }
         if (wall) {
@@ -307,20 +322,23 @@ public final class SurfaceMotion {
         if (e instanceof Player) e.setDeltaMovement(Vec3.ZERO);
         // An elbow can cross a crease while the vanilla eye box is stationary.
         // All observers use the same contact, including on the last step before stopping.
+        if (e instanceof ServerPlayer walker) MovingSupport.remember(walker,cap);
         if (e instanceof ServerPlayer sp && sp.connection!=null) {
             if (changed) {
                 com.abovethememe.photo.PhotoFold.changed(e);
                 Flat2dCapabilityProvider.syncToPersistentData(e,cap);
             }
             if (changed || !java.util.Objects.equals(cap.getFold(),previous) || feet.distanceToSqr(old)>1e-12)
-                ModNetwork.sendToTracking(sp,SyncFlat2dPacket.motion(sp,cap));
+                ModNetwork.sendToTracking(sp,SyncFlat2dPacket.motion(sp,cap).route(
+                        !result.blocked() && (face!=at.face() || previous!=null && previous.depth()!=cap.getFold().depth())
+                                ? step:null));
         } else if (changed) Flat2dCapabilityEvents.syncToClient(e);
     }
 
     public static boolean controlled(Player player) {
         if (player==null || player.isPassenger() || !player.isAlive() || player.isSpectator()) return false;
         var cap=Flat2dCapabilityProvider.existing(player);
-        return cap!=null && cap.is2d() && cap.getSurfaceMode()==SURFACE_CLING;
+        return cap!=null && cap.is2d() && (cap.getSurfaceMode()==SURFACE_CLING || cap.ridingSurface());
     }
 
     /** The normal travel code must not add a second WASD step or a jump after the surface input. */
@@ -328,7 +346,13 @@ public final class SurfaceMotion {
         if (kind==MoverType.SELF && actor.level() instanceof ServerLevel sl && SurfaceLoot.move(sl,actor,motion)) return true;
         if (!(actor instanceof LivingEntity e) || e.isPassenger() || !e.isAlive() || e.isSpectator()) return false;
         var cap = Flat2dCapabilityProvider.existing(e);
-        if (cap==null || !cap.is2d() || cap.getSurfaceMode()!=SURFACE_CLING) return false;
+        if (cap==null || !cap.is2d()) return false;
+        if (cap.ridingSurface()) {
+            e.setDeltaMovement(Vec3.ZERO);
+            e.fallDistance=0;
+            return true;
+        }
+        if (cap.getSurfaceMode()!=SURFACE_CLING) return false;
         if (e instanceof Player) {
             if (kind==MoverType.SELF || kind==MoverType.PLAYER) {
                 e.setDeltaMovement(Vec3.ZERO);
