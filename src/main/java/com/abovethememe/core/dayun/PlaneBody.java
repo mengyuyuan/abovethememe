@@ -64,7 +64,7 @@ public final class PlaneBody {
     public record Patch(Body body,FoldMap.Tile tile) {
         private double enter(Vec3 from,Vec3 to) {
             Vec3 a=from.subtract(tile.world(0,0,.04)),d=to.subtract(from);
-            return new Rect(tile.x()-.5,tile.x()+.5,tile.y()-.5,tile.y()+.5)
+            return new Rect(tile.x()-tile.halfX(),tile.x()+tile.halfX(),tile.y()-tile.halfY(),tile.y()+tile.halfY())
                     .along(a.dot(tile.u()),a.dot(tile.v()),d.dot(tile.u()),d.dot(tile.v()));
         }
         Optional<Vec3> clip(Vec3 start,Vec3 end) {
@@ -75,8 +75,8 @@ public final class PlaneBody {
             return body.clip(start.lerp(end,lo),start.lerp(end,hi));
         }
         AABB bounds() {
-            return new AABB(tile.world(tile.x()-.5,tile.y()-.5,.04),
-                    tile.world(tile.x()+.5,tile.y()+.5,.04)).inflate(EPS);
+            return new AABB(tile.world(tile.x()-tile.halfX(),tile.y()-tile.halfY(),.04),
+                    tile.world(tile.x()+tile.halfX(),tile.y()+tile.halfY(),.04)).inflate(EPS);
         }
     }
 
@@ -176,6 +176,10 @@ public final class PlaneBody {
     }
 
     static Body folded(SurfaceGrid.Point p,FoldMap.Pose pose,boolean edgeOn,SurfaceGrid.Connections links) {
+        return folded(p,pose,edgeOn,FoldMap.tiles(p,1.1,links));
+    }
+
+    private static Body folded(SurfaceGrid.Point p,FoldMap.Pose pose,boolean edgeOn,List<FoldMap.Tile> tiles) {
         var parts=HUMAN;
         if (edgeOn) {
             parts=new Rect[HUMAN.length];
@@ -186,7 +190,7 @@ public final class PlaneBody {
         }
         var patches=new java.util.ArrayList<Patch>();
         double sin=Math.sin(pose.angle()),cos=Math.cos(pose.angle());
-        for (var tile:FoldMap.tiles(p,1.1,links)) {
+        for (var tile:tiles) {
             Vec3 dir=tile.u().scale(sin).add(tile.v().scale(cos));
             var body=new Body(tile.world(0,0,.04),SurfaceGrid.normal(tile.face()),dir,parts);
             var patch=new Patch(body,tile);
@@ -201,8 +205,9 @@ public final class PlaneBody {
         Vec3 n=SurfaceGrid.normal(face);
         Vec3 up;
         if (face.getAxis().isHorizontal()) {
-            up=t.isTamed() && t.getFirstPassenger() instanceof Player driver && Math.abs(driver.getXRot())>=35
-                    ? UP.cross(n) : UP;
+            Vec3 raw=Vec3.directionFromRotation(t.getXRot(),t.getYRot());
+            Vec3 axis=raw.subtract(n.scale(raw.dot(n)));
+            up=t.isTamed() && axis.lengthSqr()>.001?n.cross(axis).normalize():UP;
         } else up=Vec3.directionFromRotation(0,t.getYRot()+90);
         return new Body(t.position().add(n.scale(.02)),n,up,TRUCK);
     }
@@ -223,11 +228,12 @@ public final class PlaneBody {
         if (living instanceof Player && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING) {
             if (cap.inSection()) return player(living.position().add(0,.94,0),face,0);
             var pose=SurfaceMotion.pose(living,cap);
-            return folded(pose.point(cap.getAttachedBlockPos(),face),pose,living.isShiftKeyDown(),
-                    edge->SurfaceMotion.adjacent(living.level(),edge,pose.around()));
+            var p=pose.point(cap.getAttachedBlockPos(),face);
+            return folded(p,pose,living.isShiftKeyDown(),SurfaceGeometry.skin(living.level(),p,1.1,
+                    edge->SurfaceMotion.adjacent(living.level(),edge,pose.around()),pose.around()));
         }
         Vec3 n=SurfaceGrid.normal(face);
-        Vec3 anchor=Vec3.atCenterOf(cap.getAttachedBlockPos()).add(n.scale(.54));
+        Vec3 anchor=SurfaceMotion.pose(living,cap).point(cap.getAttachedBlockPos(),face).world().add(n.scale(.04));
         Vec3 center=living.position().add(n.scale(anchor.subtract(living.position()).dot(n)));
         if (living instanceof Player)
             return player(wall ? center.add(0,.94,0) : center,face,living.getYRot());

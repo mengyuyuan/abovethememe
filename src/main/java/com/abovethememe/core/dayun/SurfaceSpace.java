@@ -18,7 +18,7 @@ public record SurfaceSpace(Vec3 origin, Direction face) {
     public static SurfaceSpace of(Player p) {
         if (!SurfaceMotion.controlled(p)) return null;
         var cap=Flat2dCapabilityProvider.existing(p);
-        if (cap.inSection() || SurfaceMotion.wrapping(cap) || SurfaceMotion.buried(p,cap)) return null;
+        if (cap.ridingSurface() || cap.inSection() || SurfaceMotion.wrapping(cap) || SurfaceMotion.buried(p,cap)) return null;
         var point=SurfaceMotion.pose(p,cap).point(cap.getAttachedBlockPos(),cap.getAttachedFace());
         return new SurfaceSpace(point.world(),point.face());
     }
@@ -56,7 +56,7 @@ public record SurfaceSpace(Vec3 origin, Direction face) {
         if (other==observer || !other.isAlive() || other.isSpectator() || other.level()!=observer.level()
                 || other.isInvisibleTo(observer) || !other.level().isLoaded(other.blockPosition())) return false;
         if (other instanceof LivingEntity || other instanceof ItemEntity
-                || other instanceof ExperienceOrb || other.isPickable()) {
+                || other instanceof ExperienceOrb || other instanceof net.minecraft.world.entity.projectile.Projectile || other.isPickable()) {
             double distance=other.getType().clientTrackingRange()*16.0;
             if (observer instanceof ServerPlayer sp) {
                 var server=sp.serverLevel().getServer();
@@ -80,7 +80,7 @@ public record SurfaceSpace(Vec3 origin, Direction face) {
         for (var patch:body.patches()) {
             var tile=patch.tile();
             Vec3 c=body.center().add(u.scale(tile.x())).add(v.scale(tile.y()));
-            Vec3 diagonal=u.add(v).scale(.5);
+            Vec3 diagonal=u.scale(tile.halfX()).add(v.scale(tile.halfY()));
             AABB area=new AABB(c.subtract(diagonal),c.add(diagonal)).inflate(1e-7);
             if (area.intersects(flat) && outline.touches(area.intersect(flat))) return true;
         }

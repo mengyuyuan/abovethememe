@@ -80,7 +80,7 @@ final class SurfaceRoute {
             return SurfaceMotion.buried(living,cap)?null:onFace(living,cap);
         var floor=BlockPos.containing(living.position().add(0,-.08,0));
         if (Flat2dSurfaceMatrix.isAttachableSurface(living.level(),floor))
-            return Point.project(floor,Direction.UP,living.position());
+            return SurfaceGeometry.of(living.level(),null).snap(floor,Direction.UP,living.position());
         return null;
     }
 
@@ -148,7 +148,7 @@ final class SurfaceRoute {
         mob.setDeltaMovement(Vec3.ZERO);
         var speed=Math.min(.4,Math.max(0,mob.getAttributeValue(Attributes.MOVEMENT_SPEED)*.55));
         boolean close=here.face()==goal.face() && here.world().distanceToSqr(goal.world())<.46;
-        if (!close) {
+        if (!SurfaceCombat.engage(level,mob,target,here,goal) && !close) {
             var step=direction(level,mob,here,goal,speed);
             if (step.lengthSqr()>1e-9) SurfaceMotion.advance(level,mob,cap,step);
         }

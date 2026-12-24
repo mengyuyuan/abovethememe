@@ -26,13 +26,15 @@ public final class DayunAmbush {
     private static final int PATIENCE = 120;
     private static final int TIMEOUT = 240;
     private final LivingEntity target;
-    private final Tile exit;
+    private Tile exit;
+    private BlockPos lastTarget;
     private List<Tile> path;
     private int index, age, repairs;
     private boolean centered;
 
     private DayunAmbush(LivingEntity target, List<Tile> path) {
         this.target = target;
+        this.lastTarget=target.blockPosition();
         this.exit = path.get(path.size()-1);
         this.path = path;
     }
@@ -85,7 +87,7 @@ public final class DayunAmbush {
             path = DayunSurfacePath.enter(level,target,exit);
         } else {
             Tile start = DayunSurfacePath.under(prior);
-            if (start.face()==Direction.DOWN || prior.position().distanceToSqr(start.point())>2.25) return false;
+            if (prior.position().distanceToSqr(start.point())>2.25) return false;
             path = DayunSurfacePath.route(level,start,exit,target.blockPosition());
         }
         if (path.size()<3) return false;
@@ -117,8 +119,24 @@ public final class DayunAmbush {
                 || data.getFlatTameProgress()>0 || protectedBody(flat)
                 || ServerConfig.SPEC.isLoaded() && !ServerConfig.ENABLE_DAYUN_ANOMALY.get()) return false;
         Tile here = path.get(index);
+        if (!here.valid(level)) return false;
+        // Replan only from a reached square, never turn in mid-air or teleport
+        // a stalking truck behind the player when the exit has moved.
+        if (flat.position().distanceToSqr(here.point())<.001 && target.blockPosition().distSqr(lastTarget)>=16) {
+            lastTarget=target.blockPosition();
+            var spot=DayunHunt.choose(level,target,true);
+            if (spot!=null && canOpen(level,target,spot)) {
+                Tile candidate=new Tile(BlockPos.containing(spot),Direction.UP);
+                var revised=DayunSurfacePath.route(level,here,candidate,lastTarget);
+                if (!revised.isEmpty()) {
+                    exit=candidate;
+                    path=revised;
+                    index=0;
+                }
+            }
+        }
         Vec3 base = Vec3.atBottomCenterOf(exit.air());
-        if (!here.valid(level) || target.position().distanceToSqr(base)>23*23) return false;
+        if (target.position().distanceToSqr(base)>23*23) return false;
         if (age==NOISE_AFTER || age>NOISE_AFTER && (age-NOISE_AFTER)%17==0 && !here.equals(exit)) {
             level.playSound(null,flat.getX(),flat.getY(),flat.getZ(),ModSounds.DAYUN_TIRES.get(),
                     SoundSource.HOSTILE,1.22f,.84f+.23f*index/(path.size()-1));
@@ -139,8 +157,7 @@ public final class DayunAmbush {
             }
             if (here.face()!=next.face()) {
                 // Turn at the crease instead of cutting diagonally through the air.
-                Tile wall = here.floor() ? next : here;
-                Vec3 crease = wall.point().subtract(0,1.04,0);
+                Vec3 crease = here.crease(next);
                 if (flat.getAttachedFace()==here.face()) {
                     if (slide(flat,here,crease)) flat.attachToSurface(next.support(),next.face(),flat.getYRot(),0,false);
                     return true;
@@ -164,9 +181,9 @@ public final class DayunAmbush {
         Vec3 delta = destination.subtract(flat.position());
         double distance = delta.length();
         float yaw = flat.getYRot();
-        if (!tile.floor()) yaw = tile.face().getAxis()==Direction.Axis.X ? 0 : 90;
-        else if (delta.horizontalDistanceSqr()>.00001) yaw = (float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+        if (delta.horizontalDistanceSqr()>.00001) yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
         flat.attachToSurface(tile.support(),tile.face(),yaw,0,false);
+        if (tile.face().getAxis().isHorizontal()) flat.setXRot((float)Math.toDegrees(Math.atan2(-delta.y,delta.horizontalDistance())));
         flat.setPos(distance<=.235 ? destination : flat.position().add(delta.scale(.235/distance)));
         return distance<=.235;
     }

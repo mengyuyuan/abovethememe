@@ -17,7 +17,24 @@ import java.util.function.Supplier;
 public class SyncFlat2dPacket {
     // Motion packets carry the proxy position and a compact surface contact. Ordinary snapshots keep
     // their previous byte layout. Local coordinates retain precision near the world border.
-    private static final int CONTACT = 0x40;
+    private static final int CONTACT = 0x40, DETAIL=0x80;
+    private static final int CARRIER=4;
+    // Reserve the high bit for a path. A multiple of 512 keeps slab,
+    // stair and thin panel planes exact on both sides of an edge.
+    private static final int DEPTH_SCALE=63*512;
+    private int origami;
+    public int origami() { return origami; }
+    private int carrierKind,carrierId=-1;
+    public int carrierKind() { return carrierKind; }
+    public int carrierId() { return carrierId; }
+    private Vec3 path;
+    public Vec3 path() { return path; }
+    /** Send the unfolded displacement only for turns. Endpoints alone
+     * cannot distinguish a diagonal double turn from a straight step. */
+    public SyncFlat2dPacket route(Vec3 step) {
+        if (fold!=null && step!=null && step.lengthSqr()<=4) path=step;
+        return this;
+    }
     private static final int FOLD = 0x20, SECTION = 0x10, AROUND = 8;
     // Without a contact, the old AROUND flag is unused. Legacy readers already
     // mask it off and will still render a standing, gliding or floating player.
@@ -82,6 +99,9 @@ public class SyncFlat2dPacket {
         );
         packet.freeRoam=cap.isFreeRoam();
         packet.fold=cap.getFold();
+        packet.carrierKind=cap.carrierKind();
+        packet.origami=cap.origami();
+        packet.carrierId=cap.carrierId();
         return packet;
     }
 
@@ -132,7 +152,8 @@ public class SyncFlat2dPacket {
     public static void encode(SyncFlat2dPacket msg, FriendlyByteBuf buf) {
         buf.writeVarInt(msg.entityId);
         buf.writeBoolean(msg.is2d);
-        buf.writeByte(msg.surfaceModeOrdinal | (msg.feet == null ? 0 : CONTACT)
+        boolean detail=msg.fold!=null && (msg.fold.depth()!=0 || msg.path!=null);
+        buf.writeByte(msg.surfaceModeOrdinal | (msg.carrierKind==0 && msg.origami==0?0:CARRIER) | (detail?DETAIL:0) | (msg.feet == null ? 0 : CONTACT)
                 | (msg.fold==null ? (msg.freeRoam?AROUND:0) : FOLD | (msg.fold.section()?SECTION:0) | (msg.fold.around()?AROUND:0)));
         buf.writeByte(msg.attachedFace3d);
         buf.writeBlockPos(msg.attachedBlockPos);
@@ -141,10 +162,22 @@ public class SyncFlat2dPacket {
         buf.writeVarInt(msg.charTicks);
         buf.writeFloat(msg.facingPlaneYaw);
         buf.writeBoolean(msg.flattenedByMech);
+        if (msg.carrierKind!=0 || msg.origami!=0) {
+            buf.writeByte(msg.carrierKind | (msg.origami<<4));
+            if (msg.carrierKind!=0) buf.writeVarInt(msg.carrierId);
+        }
         if (msg.fold!=null) {
             buf.writeShort(Math.round(msg.fold.x()*65534));
             buf.writeShort(Math.round(msg.fold.y()*65534));
             buf.writeShort(Math.round(msg.fold.angle()*(32767f/(float)Math.PI)));
+            if (detail) {
+                buf.writeShort(Math.round(-msg.fold.depth()*DEPTH_SCALE) | (msg.path==null?0:0x8000));
+                if (msg.path!=null) {
+                    buf.writeShort((int)Math.round(msg.path.x*16383));
+                    buf.writeShort((int)Math.round(msg.path.y*16383));
+                    buf.writeShort((int)Math.round(msg.path.z*16383));
+                }
+            }
         }
         if (msg.feet != null) {
             Vec3 offset = msg.feet.subtract(Vec3.atCenterOf(msg.attachedBlockPos));
@@ -161,7 +194,7 @@ public class SyncFlat2dPacket {
         var packet = new SyncFlat2dPacket(
                 entity,
                 flat,
-                mode & ~(CONTACT|FOLD|SECTION|AROUND),
+                mode & ~(CONTACT|FOLD|SECTION|AROUND|DETAIL|CARRIER),
                 buf.readByte(),
                 buf.readBlockPos(),
                 buf.readVarInt(),
@@ -170,10 +203,22 @@ public class SyncFlat2dPacket {
                 buf.readFloat(),
                 buf.readBoolean()
         );
+        if ((mode&CARRIER)!=0) {
+            int detail=buf.readUnsignedByte();
+            packet.origami=detail>>4;
+            packet.carrierKind=detail&15;
+            if (packet.carrierKind!=0) packet.carrierId=buf.readVarInt();
+        }
         packet.freeRoam=flat && packet.surfaceModeOrdinal==IFlat2dCapability.SurfaceMode.STANDING_PAPER.ordinal()
                 && (mode&(FOLD|AROUND))==AROUND;
         if ((mode&FOLD)!=0) packet.fold=new FoldMap.Pose(buf.readShort()/65534f,buf.readShort()/65534f,
                 buf.readShort()*((float)Math.PI/32767f),(mode&SECTION)!=0,(mode&AROUND)!=0);
+        if ((mode&DETAIL)!=0 && packet.fold!=null) {
+            var f=packet.fold;
+            int value=buf.readUnsignedShort();
+            packet.fold=new FoldMap.Pose(f.x(),f.y(),f.angle(),f.section(),f.around(),-(value&32767)/(float)DEPTH_SCALE);
+            if ((value&0x8000)!=0) packet.path=new Vec3(buf.readShort()/16383.0,buf.readShort()/16383.0,buf.readShort()/16383.0);
+        }
         if ((mode & CONTACT) != 0) {
             packet.feet = Vec3.atCenterOf(packet.attachedBlockPos).add(buf.readFloat(),buf.readFloat(),buf.readFloat());
         }

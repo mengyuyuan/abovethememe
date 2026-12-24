@@ -50,6 +50,18 @@ class FoldFrameTest {
         assertNull(track.advance(166*MS));
     }
 
+    @Test void displayedStopOnALateTurnResumesImmediatelyWithoutSkippingTheCorner() {
+        var track=new FoldFrame.Timeline<String>();
+        track.append("floor",0);
+        assertNull(track.advance(71*MS));
+        track.append("wall",82*MS);
+        assertEquals(0,track.fraction(82*MS));
+        track.append("ceiling",100*MS);
+        assertEquals("wall",track.advance(107*MS));
+        assertEquals(.5,track.fraction(107*MS),1e-9);
+        assertEquals("ceiling",track.advance(132*MS));
+    }
+
     @Test void staleInputCannotAccumulateDuringAPause() {
         var track=new FoldFrame.Timeline<Integer>();
         for (int i=0;i<24;i++) track.append(i,0);

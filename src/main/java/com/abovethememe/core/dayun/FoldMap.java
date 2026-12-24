@@ -26,10 +26,12 @@ public final class FoldMap {
     }
 
     /** x and y are relative to the centre of the support, angle is measured from vertical. */
-    public record Pose(float x, float y, float angle, boolean section, boolean around) {
+    public record Pose(float x, float y, float angle, boolean section, boolean around,float depth) {
+        public Pose(float x,float y,float angle,boolean section,boolean around) { this(x,y,angle,section,around,0); }
         public Pose(float x,float y,float angle,boolean section) { this(x,y,angle,section,false); }
-        public Pose around(boolean active) { return new Pose(x,y,angle,section,active); }
+        public Pose around(boolean active) { return new Pose(x,y,angle,section,active,depth); }
         public Pose {
+            depth=Float.isFinite(depth)?Math.max(-1,Math.min(0,depth)):0;
             x=clamp(x);
             y=clamp(y);
             if (!Float.isFinite(angle)) angle=0;
@@ -38,7 +40,7 @@ public final class FoldMap {
 
         public Point point(BlockPos block,Direction face) {
             Vec3 v=vertical(face);
-            return new Point(block,face,v.cross(normal(face)).scale(x).add(v.scale(y)));
+            return new Point(block,face,v.cross(normal(face)).scale(x).add(v.scale(y)).add(normal(face).scale(depth)));
         }
         public Vec3 head(Direction face) {
             Vec3 v=vertical(face);
@@ -47,17 +49,20 @@ public final class FoldMap {
         public static Pose at(Point p,Vec3 head) {
             Vec3 v=vertical(p.face()), u=v.cross(normal(p.face()));
             return new Pose((float)p.offset().dot(u),(float)p.offset().dot(v),
-                    (float)Math.atan2(head.dot(u),head.dot(v)),false);
+                    (float)Math.atan2(head.dot(u),head.dot(v)),false,false,(float)p.offset().dot(normal(p.face())));
         }
     }
 
-    public record Tile(BlockPos block, Direction face, Vec3 u, Vec3 v, double x, double y) {
+    public record Tile(BlockPos block, Direction face, Vec3 u, Vec3 v, double x, double y, double halfX,double halfY,Vec3 center) {
+        public Tile(BlockPos block,Direction face,Vec3 u,Vec3 v,double x,double y) {
+            this(block,face,u,v,x,y,.5,.5,Vec3.atCenterOf(block).add(normal(face).scale(.5)));
+        }
         public Vec3 world(double a,double b,double height) {
-            return Vec3.atCenterOf(block).add(normal(face).scale(.5+height))
+            return center.add(normal(face).scale(height))
                     .add(u.scale(a-x)).add(v.scale(b-y));
         }
         public boolean contains(double a,double b) {
-            return Math.abs(a-x)<=.5000001 && Math.abs(b-y)<=.5000001;
+            return Math.abs(a-x)<=halfX+1e-7 && Math.abs(b-y)<=halfY+1e-7;
         }
         private Tile cross(int dx,int dy,Connections links) {
             Vec3 step=dx!=0?u.scale(dx):v.scale(dy);

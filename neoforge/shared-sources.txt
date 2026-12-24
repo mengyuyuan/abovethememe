@@ -672,3 +672,9 @@ com/abovethememe/client/gui/HandoverScreen.java
 com/abovethememe/client/yulong/PatientScan.java
 com/abovethememe/photo/ThreadGlass.java
 com/abovethememe/core/authorbrush/TerrainTrace.java
+com/abovethememe/core/dayun/SurfaceGeometry.java
+com/abovethememe/core/dayun/SurfaceCarrier.java
+com/abovethememe/core/dayun/MovingSupport.java
+com/abovethememe/client/dayun/PaperMotion.java
+com/abovethememe/core/dayun/SurfaceCombat.java
+com/abovethememe/core/dayun/SurfaceDrive.java

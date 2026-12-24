@@ -43,13 +43,12 @@ public final class Flat2dPaperAirplaneRenderer {
         if (player == null || player.isSpectator() || player.isPassenger()) return Fold.NONE;
         var cap = Flat2dCapabilityProvider.get(player).orElse(null);
         if (cap == null || !cap.is2d() || cap.getSurfaceMode() != SurfaceMode.STANDING_PAPER) return Fold.NONE;
+        if (cap.ridingSurface()) return Fold.NONE;
+        if (player!=Minecraft.getInstance().player)
+            return cap.origami()==1?Fold.BOAT:cap.origami()==2?Fold.PLANE:Fold.NONE;
         if (Flat2dPhysicsHandler.onPaperWater(player)) return Fold.BOAT;
         if (player.onGround()) return Fold.NONE;
-        if (player == Minecraft.getInstance().player)
-            return Flat2dCameraHandler.isLocalPaperAirplaneActive() ? Fold.PLANE : Fold.NONE;
-        double dx = player.getX() - player.xo;
-        double dz = player.getZ() - player.zo;
-        return dx*dx + dz*dz > .045 ? Fold.PLANE : Fold.NONE;
+        return Flat2dCameraHandler.isLocalPaperAirplaneActive()?Fold.PLANE:Fold.NONE;
     }
 
     public static boolean isPaperAirplaneActive(Player player) {
@@ -65,6 +64,26 @@ public final class Flat2dPaperAirplaneRenderer {
         if (com.abovethememe.client.gui.TraitSeverScreen.isRenderingEntityPreview()) return;
         Player player = event.getEntity();
         Fold shape = fold(player);
+        var flat=Flat2dCapabilityProvider.existing(player);
+        if (flat!=null && flat.is2d() && player instanceof AbstractClientPlayer clientPlayer
+                && !player.isSpectator() && !player.isPassenger()
+                && com.abovethememe.photo.Viewer.origami(player)<0) {
+            if (flat.ridingSurface()) {
+                PaperMotion.clear(player);
+                event.setCanceled(true);
+                if (flat.carrierKind()!=com.abovethememe.core.dayun.SurfaceCarrier.PACK)
+                    folding(clientPlayer,event.getPoseStack(),event.getMultiBufferSource(),
+                            event.getPartialTick(),event.getPackedLight(),flat,null);
+                return;
+            }
+            var blend=PaperMotion.sample(player,shape.ordinal(),event.getPartialTick());
+            if (blend.folded()>.0001 && blend.boat()<.9999 && blend.plane()<.9999) {
+                event.setCanceled(true);
+                folding(clientPlayer,event.getPoseStack(),event.getMultiBufferSource(),
+                        event.getPartialTick(),event.getPackedLight(),flat,blend);
+                return;
+            }
+        } else PaperMotion.clear(player);
         if (shape == Fold.BOAT) {
             event.setCanceled(true);
             renderOrigamiPaperBoat(player, event.getPoseStack(), event.getMultiBufferSource(),
@@ -276,6 +295,63 @@ public final class Flat2dPaperAirplaneRenderer {
         } finally {
             poseStack.popPose();
         }
+    }
+
+    private static void folding(AbstractClientPlayer acp,PoseStack stack,MultiBufferSource out,
+                                float partial,int light,com.abovethememe.capability.flat2d.IFlat2dCapability cap,
+                                PaperMotion.Blend w) {
+        stack.pushPose();
+        try {
+            var vc=out.getBuffer(RenderType.entitySolid(acp.getSkinTextureLocation()));
+            var pose=stack.last();
+            PaperMotion.Sheet sheet=(a,b,c,d,u0,v0,u1,v1)->{
+                var normal=b.subtract(a).cross(d.subtract(a)).normalize();
+                if (normal.lengthSqr()<.5) normal=c.subtract(b).cross(a.subtract(b)).normalize();
+                if (normal.lengthSqr()<.5) return;
+                quadDoubleSided(vc,pose,(float)a.x,(float)a.y,(float)a.z,(float)b.x,(float)b.y,(float)b.z,
+                        (float)c.x,(float)c.y,(float)c.z,(float)d.x,(float)d.y,(float)d.z,
+                        u0/64f,v0/64f,u1/64f,v1/64f,u0/64f,v0/64f,u1/64f,v1/64f,
+                        (float)normal.x,(float)normal.y,(float)normal.z,255,255,255,224,226,235,light);
+            };
+            if (w==null) {
+                var host=acp.level().getEntity(cap.carrierId());
+                if (cap.carrierKind()==com.abovethememe.core.dayun.SurfaceCarrier.ARMOUR && host instanceof net.minecraft.world.entity.LivingEntity wearer) {
+                    var delta=wearer.getPosition(partial).subtract(acp.getPosition(partial));
+                    stack.translate(delta.x,delta.y+wearer.getBbHeight()*.62,delta.z);
+                    stack.mulPose(Axis.YP.rotationDegrees(180-Mth.rotLerp(partial,wearer.yBodyRotO,wearer.yBodyRot)));
+                    if (wearer.isCrouching()) stack.mulPose(Axis.XP.rotationDegrees(-26));
+                    stack.translate(0,0,wearer.getBbWidth()*.39);
+                    stack.mulPose(Axis.XP.rotationDegrees(90));
+                    stack.scale(.28f,.28f,.28f);
+                } else if (cap.carrierKind()==com.abovethememe.core.dayun.SurfaceCarrier.DROP && host instanceof net.minecraft.world.entity.item.ItemEntity drop) {
+                    var delta=drop.getPosition(partial).subtract(acp.getPosition(partial));
+                    float age=drop.tickCount+partial;
+                    stack.translate(delta.x,delta.y+.23+Math.sin(age*.1)*.065,delta.z);
+                    stack.mulPose(Axis.YP.rotationDegrees(age*2.865f));
+                    stack.translate(0,0,.045);
+                    stack.mulPose(Axis.XP.rotationDegrees(90));
+                    stack.scale(.14f,.14f,.14f);
+                } else {
+                    var face=cap.getAttachedFace();
+                    stack.mulPose(face.getRotation());
+                    stack.scale(.52f,.52f,.52f);
+                }
+                PaperMotion.figure(sheet);
+                return;
+            }
+            double vel=acp==Minecraft.getInstance().player?acp.getDeltaMovement().y:acp.getY()-acp.yo;
+            float yaw=Mth.rotLerp(partial,acp.yRotO,acp.getYRot());
+            float tilt=Mth.clamp(-Mth.wrapDegrees(acp.getYRot()-acp.yRotO)*2.4f,-32,32);
+            float age=acp.tickCount+partial;
+            boolean resting=cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING;
+            double h=(resting?.035:.94)*w.sheet()+(.11+Math.sin(age*.16)*.035)*w.boat()+.56*w.plane();
+            stack.translate(0,h,0);
+            stack.mulPose(Axis.YP.rotationDegrees(180-yaw));
+            stack.mulPose(Axis.XP.rotationDegrees((float)((resting?0:90)*w.sheet()+Mth.clamp(vel*55,-20,22)*w.plane())));
+            stack.mulPose(Axis.ZP.rotationDegrees((float)((tilt+Math.sin(age*.35)*2)*w.plane()
+                    +Math.cos(age*.13)*3.2*w.boat())));
+            PaperMotion.fold(w,sheet);
+        } finally { stack.popPose(); }
     }
 
     private static void quadDoubleSided(VertexConsumer vc, PoseStack.Pose p,

@@ -157,6 +157,10 @@ public class Flat2dCameraHandler {
         }
         Minecraft mc = Minecraft.getInstance();
         Flat2dView.tick(mc);
+        boolean touch=false;
+        while (com.abovethememe.client.ClientSetup.PLANE_SELECT.consumeClick())
+            if (mc.screen==null && Flat2dView.selected(mc.player)) SurfaceCursor.cycle();
+        while (com.abovethememe.client.ClientSetup.PLANE_TOUCH.consumeClick()) touch=true;
         boolean freeToggle=false;
         while (com.abovethememe.client.ClientSetup.FREE_ROAM.consumeClick()) freeToggle=true;
         boolean sectionToggle=false;
@@ -211,6 +215,11 @@ public class Flat2dCameraHandler {
         if (cap.getSurfaceMode() != SurfaceMode.STANDING_PAPER || mc.player.isPassenger()
                 || mc.player.onGround() || mc.player.getAbilities().flying) landing = null;
         if (cap.getSurfaceMode() == SurfaceMode.BOUND_BOOK) return;
+        if (touch && !mc.player.isPassenger()) {
+            ModNetwork.CHANNEL.sendToServer(Flat2dInputPacket.touch(SurfaceCursor.touchTarget(mc)));
+            return;
+        }
+        if (cap.ridingSurface() && !freeToggle) return;
         if (freeToggle && cap.getSurfaceMode()!=SurfaceMode.WALL_SPLAT && !mc.player.isPassenger()) {
             ModNetwork.CHANNEL.sendToServer(new Flat2dInputPacket(Flat2dInputPacket.Action.TOGGLE_FREE_ROAM,
                     cap.getAttachedFace().get3DDataValue(),cap.getAttachedBlockPos(),0,0,0,0,0,mc.player.getYRot()));
@@ -508,6 +517,16 @@ public class Flat2dCameraHandler {
         if (cap == null || !cap.is2d()) {
             return;
         }
+        if (cap.ridingSurface()) {
+            var exit=Component.translatable("hint.abovethememe.plane_key",
+                    com.abovethememe.client.ClientSetup.PLANE_TOUCH.getTranslatedKeyMessage(),
+                    Component.translatable("hint.abovethememe.plane_leave"));
+            if (AnomalyHud.full() || AnomalyHud.Hint.FLAT.show(50+cap.carrierKind()))
+                gg.drawCenteredString(mc.font,exit,w/2,h-56,0xc7eee3);
+            return;
+        }
+        if (SurfaceCursor.label()!=null && SurfaceCursor.replacesReticle())
+            gg.drawCenteredString(mc.font,SurfaceCursor.label(),w/2,h-73,0xffebbc);
         if (!AnomalyHud.full()) {
             if (!hasTool) return;
             boolean boat = Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player);

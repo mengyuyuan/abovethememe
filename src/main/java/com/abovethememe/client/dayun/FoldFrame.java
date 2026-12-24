@@ -28,6 +28,7 @@ public record FoldFrame(Point point,Vec3 head,boolean around) {
         private static final long TICK=50_000_000L, BUFFER=16_000_000L;
         private final ArrayDeque<T> queue=new ArrayDeque<>(3);
         private long start;
+        private boolean initialized;
 
         T tail() { return queue.peekLast(); }
 
@@ -37,10 +38,15 @@ public record FoldFrame(Point point,Vec3 head,boolean around) {
             // tick forward instead of freezing the image for another buffer.
             boolean running=!queue.isEmpty();
             advance(now);
-            if (!running || (queue.isEmpty() && now-start>=TICK) || queue.size()>=3) {
+            if (!initialized || (queue.isEmpty() && now-start>=TICK) || queue.size()>=3) {
                 // Bound the delay after a long stall or a packet burst.
                 queue.clear();
                 start=now+BUFFER;
+                initialized=true;
+            } else if (!running) {
+                // The renderer has already displayed the last contact. Resume
+                // right here without adding a second buffer or skipping a leg.
+                start=now;
             }
             queue.addLast(step);
         }
@@ -77,12 +83,14 @@ public record FoldFrame(Point point,Vec3 head,boolean around) {
             STEPS.remove(p);
             return;
         }
-        if (turn(previous.head,a.face(),b.face()).dot(nextFrame.head)<.999) {
+        if (packet.path()!=null) {
+            delta=packet.path();
+        } else if (turn(previous.head,a.face(),b.face()).dot(nextFrame.head)<.999) {
             // A double turn around a vertex has no single adjoining edge.
             STEPS.remove(p);
             return;
         }
-        if (a.face()!=b.face()) {
+        if (packet.path()==null && a.face()!=b.face()) {
             Edge via=null,back=null;
             for (var d:Direction.values()) {
                 if (d.getAxis()==a.face().getAxis()) continue;
@@ -117,21 +125,33 @@ public record FoldFrame(Point point,Vec3 head,boolean around) {
         var step=path.advance(now);
         // Wetness, heat and other state changes resend the same pose with a
         // new Java identity. Compare the complete contact, including its block.
-        if (step==null || !current.equals(path.tail().after)) {
+        if (step==null) return current;
+        if (!current.equals(path.tail().after)) {
             STEPS.remove(p);
             return current;
         }
         var old=step.before;
-        var at=walk(old.point,step.travel.scale(path.fraction(now)),
-                edge->SurfaceMotion.adjacent(p.level(),edge,old.around)).point();
-        return new FoldFrame(at,turn(old.head,old.point.face(),at.face()),old.around);
+        var travel=step.travel.scale(path.fraction(now));
+        if (old.point.face()==step.after.point.face() && old.point.block().equals(step.after.point.block())
+                && old.head.dot(step.after.head)>.99999 && old.point.offset().add(step.travel)
+                .distanceToSqr(step.after.point.offset())<1e-9) {
+            return new FoldFrame(new Point(old.point.block(),old.point.face(),old.point.offset().add(travel)),old.head,old.around);
+        }
+        var geometry=com.abovethememe.core.dayun.SurfaceGeometry.of(p.level(),old.around?old.point.block():null);
+        var result=geometry.walk(old.point,travel,edge->SurfaceMotion.adjacent(p.level(),edge,old.around),old.head);
+        return new FoldFrame(result.point(),result.head(),old.around);
     }
 
     public FoldMap.Pose pose() { return FoldMap.Pose.at(point,head).around(around); }
 
     /** The eye rolls with the skin. Project the same head and right axes onto
      * a sphere around the cube to keep the edges of adjacent charts continuous. */
-    public Vec3 radial() { return normal(point.face()).scale(.5).add(point.offset()).normalize(); }
+    public Vec3 radial() {
+        // A slab or the underside of a stair can pass through the block
+        // centre. Use the tangent offsets so the view never collapses there.
+        var n=normal(point.face());
+        return n.scale(.5-point.offset().dot(n)).add(point.offset()).normalize();
+    }
     public Vec3 up() {
         Vec3 r=radial();
         return head.subtract(r.scale(head.dot(r))).normalize();

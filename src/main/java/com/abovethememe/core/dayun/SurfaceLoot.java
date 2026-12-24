@@ -33,7 +33,7 @@ public final class SurfaceLoot {
             double d=player.distanceToSqr(e);
             if (d>nearest || !SurfaceMotion.controlled(player)) continue;
             var cap=Flat2dCapabilityProvider.existing(player);
-            if (cap.inSection() || SurfaceMotion.buried(player,cap)) continue;
+            if (cap.ridingSurface() || cap.inSection() || SurfaceMotion.buried(player,cap)) continue;
             nearest=d;
             chosen=player;
         }
@@ -51,7 +51,7 @@ public final class SurfaceLoot {
             if (inward<-.001) continue;
             var block=BlockPos.containing(mid.subtract(n.scale(reach+Math.min(.8,inward))));
             if (!Flat2dSurfaceMatrix.isAttachableSurface(level,block) || SurfaceMotion.buried(level,block,face)) continue;
-            var hit=Point.project(block,face,mid);
+            var hit=SurfaceGeometry.of(level,null).snap(block,face,mid);
             double gap=mid.subtract(hit.world()).dot(n);
             if (gap<-.01 || gap>reach+inward || gap>=best) continue;
             best=gap;
@@ -82,7 +82,7 @@ public final class SurfaceLoot {
         var current=SurfaceFlow.at(level,at);
         if (current.wet()) v=v.scale(.65).add(current.drift());
         if (v.lengthSqr()>.65*.65) v=v.normalize().scale(.65);
-        var result=walk(at,v,edge->SurfaceMotion.adjacent(level,edge,false),v);
+        var result=SurfaceGeometry.of(level,null).walk(at,v,edge->SurfaceMotion.adjacent(level,edge,false),v);
         var end=result.point();
         Vec3 pos=end.world().add(normal(end.face()).scale(.018+e.getBbWidth()*.5)).add(0,-e.getBbHeight()*.5,0);
         e.setPos(pos);

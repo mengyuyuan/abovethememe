@@ -15,6 +15,8 @@ def remap(text):
     return re.sub(r",\s*remap\s*=\s*false","",text)
 
 def adapt(name,t,modern):
+    if name=="SurfaceProjectileMixin":
+        t=t.replace("Hooks.onProjectileImpact(this,hit)","com.abovethememe.fabric.Impacts.skip(this,hit)")
     if name=="FurnacePartsMixin":
         t=t.replace("@Shadow private boolean burn(","@Shadow private static boolean burn(")
         t=t.replace("int limit, AbstractFurnaceBlockEntity furnace)","int limit)")

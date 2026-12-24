@@ -44,6 +44,15 @@ public interface IFlat2dCapability {
     }
 
     /** Unfold into the world without restoring thickness or automatically sticking on landing. */
+    // A carrier is a live relation. Never persist entity ids into a save.
+    /** 0 flat, 1 floating, 2 airborne. Synced to observers, never saved. */
+    int origami();
+    void setOrigami(int shape);
+    int carrierKind();
+    int carrierId();
+    void setCarrier(int kind,int entity);
+    default boolean ridingSurface() { return carrierKind()!=0; }
+
     boolean isFreeRoam();
     void setFreeRoam(boolean enabled);
 

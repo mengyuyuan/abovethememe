@@ -150,4 +150,14 @@ public abstract class ItemEntityMixin {
         }
         return original.call(item, source);
     }
+
+    @Inject(method="playerTouch",at=@At("HEAD"),cancellable=true)
+    private void above$beforeCarrierPickup(net.minecraft.world.entity.player.Player player,CallbackInfo ci) {
+        if (com.abovethememe.core.dayun.SurfaceCarrier.beforePickup((ItemEntity)(Object)this,player)) ci.cancel();
+    }
+
+    @Inject(method="playerTouch",at=@At("RETURN"))
+    private void above$afterCarrierPickup(net.minecraft.world.entity.player.Player player,CallbackInfo ci) {
+        com.abovethememe.core.dayun.SurfaceCarrier.afterPickup((ItemEntity)(Object)this,player);
+    }
 }

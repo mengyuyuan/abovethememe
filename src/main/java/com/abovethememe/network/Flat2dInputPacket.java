@@ -23,7 +23,8 @@ public class Flat2dInputPacket {
         TOGGLE_SECTION,
         SECTION_MOVE,
         PLANE_MOVE,
-        TOGGLE_FREE_ROAM;
+        TOGGLE_FREE_ROAM,
+        TOUCH;
 
         public static Action fromOrdinal(int ord) {
             Action[] vals = values();
@@ -34,6 +35,14 @@ public class Flat2dInputPacket {
         }
     }
 
+    // Existing action ordinals and payloads stay unchanged.
+    private int targetId=-1;
+    public static Flat2dInputPacket touch(int id) {
+        var packet=new Flat2dInputPacket(Action.TOUCH,0,BlockPos.ZERO,0,0,0,0,0,0);
+        packet.targetId=id;
+        return packet;
+    }
+    public int targetId() { return targetId; }
     private final Action action;
     private final int face3d;
     private final BlockPos supportPos;
@@ -111,10 +120,11 @@ public class Flat2dInputPacket {
         buf.writeFloat(msg.strafe);
         buf.writeFloat(msg.forward);
         buf.writeFloat(msg.planeYaw);
+        if (msg.action==Action.TOUCH) buf.writeVarInt(msg.targetId);
     }
 
     public static Flat2dInputPacket decode(FriendlyByteBuf buf) {
-        return new Flat2dInputPacket(
+        var result=new Flat2dInputPacket(
                 Action.fromOrdinal(buf.readByte()),
                 buf.readByte(),
                 buf.readBlockPos(),
@@ -125,6 +135,8 @@ public class Flat2dInputPacket {
                 buf.readFloat(),
                 buf.readFloat()
         );
+        if (result.action==Action.TOUCH) result.targetId=buf.readVarInt();
+        return result;
     }
 
     public static void handle(Flat2dInputPacket msg, Supplier<NetworkEvent.Context> ctx) {
