@@ -80,6 +80,17 @@ public class TraitSeverScreen extends Screen {
 
     public static boolean isRenderingEntityPreview() { return renderingEntityPreview; }
 
+    /** Deferred renderers submit the portrait after drawPortrait has returned. */
+    public static void submitPortrait(Runnable submit) {
+        boolean previous = renderingEntityPreview;
+        renderingEntityPreview = true;
+        try {
+            submit.run();
+        } finally {
+            renderingEntityPreview = previous;
+        }
+    }
+
     public static boolean showsCutAt(double x, double y, double z) {
         return Minecraft.getInstance().screen instanceof TraitSeverScreen view && view.threads.hasLocalCutAt(x,y,z);
     }

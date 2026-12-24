@@ -10,6 +10,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ThreadGestureTest {
     @Test
+    void openLiveStatesFirstThenInstalledGraftsOnTheirHosts() {
+        for (int mode : new int[]{MODE_SELF, MODE_ENTITY}) {
+            assertSame(INFECTION, ConceptThreads.openingBranch(mode, INFECTION.bit() | GRAFT.bit() | TRAIT.bit()));
+            assertSame(GRAFT, ConceptThreads.openingBranch(mode, GRAFT.bit() | TRAIT.bit()));
+            assertNull(ConceptThreads.openingBranch(mode, TRAIT.bit()));
+        }
+        assertSame(GRAFT, ConceptThreads.openingBranch(MODE_BLOCK, GRAFT.bit() | LAW.bit()));
+        assertSame(LAW, ConceptThreads.openingBranch(MODE_WORLD, LAW.bit()));
+        assertNull(ConceptThreads.openingBranch(MODE_CONTAINER_SLOT, GRAFT.bit()));
+    }
+
+    @Test
     void cameraProjectsBothViewDirectionsWithoutFallingBackToTheCentre() {
         var up = new Vector3f(0, 1, 0);
         for (int facing : new int[]{-1, 1}) {
