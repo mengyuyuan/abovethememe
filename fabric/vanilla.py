@@ -30,6 +30,14 @@ def item_hooks(t, modern):
 
 def adapt(name, t, modern):
     if name == "ItemCallbacks": t=item_hooks(t,modern)
+    if name in ("BlockAmbience", "ContactBehavior"):
+        visitor = "scan" if name == "BlockAmbience" else "audit"
+        t = t.replace("reader.accept("+visitor+",", "reader.accept("+FAB+"BlockCallbackNames.inspect("+visitor+"),")
+    if name == "BlockUiGraftManager":
+        # Reflection on production 1.20.1 / 1.21.1. Keep the parameter checks.
+        t = t.replace('"m_6227_"', '"method_9534"')
+        for hook, alias in (("useWithoutItem", "method_55766"), ("useItemOn", "method_55765")):
+            t = t.replace(f'name.equals("{hook}")', f'(name.equals("{hook}") || name.equals("{alias}"))')
     t=re.sub(r"(?:net\.minecraft\.world\.entity\.player\.)?Player\.PERSISTED_NBT_TAG",'"PlayerPersisted"',t)
     t=t.replace("event.getOrb().value","event.getOrb().getValue()")
     t=t.replace("import "+FAB+"FakePlayers;\n","")

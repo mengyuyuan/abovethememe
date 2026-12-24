@@ -109,24 +109,45 @@ public final class DirectionRules implements RuleLayer {
         }
         for (var part:parts(f)) {
             if (!part.detachable || part.value==MISSING || !key.equals(part.split())) continue;
-            var loose=paper(part.kind,"方向 · "+part.name(),"接入缺少方向的"+part.kindLabel()+"。");
-            write(ConceptRules.write(loose),AXIS,part.value);
+            var loose=directionPaper(part);
             part.set.accept(MISSING);
             return loose;
         }
         return ItemStack.EMPTY;
     }
 
+    private ItemStack directionPaper(Part part) {
+        var loose=paper(part.kind,"方向 · "+part.name(),"接入缺少方向的"+part.kindLabel()+"。");
+        write(ConceptRules.write(loose),AXIS,part.value);
+        return loose;
+    }
+
+    static ItemStack vertical(int direction) {
+        var paper=ConceptRules.paper(PREFIX+"vertical","方向 · "+axisName("vertical",direction),"右键接入重力方向。");
+        write(ConceptRules.write(paper),AXIS,direction);
+        return paper;
+    }
+
     @Override public boolean apply(Focus f,ItemStack paper,String key) {
         int value=state(ConceptRules.data(paper));
         if (value==MISSING) return false;
+        Part swap=null;
         for (var part:parts(f)) {
-            if (part.detachable && part.kind.equals(key) && part.value==MISSING) {
+            if (!part.detachable || !part.kind.equals(key)) continue;
+            if (part.value==MISSING) {
                 part.set.accept(value);
                 return true;
             }
+            if ("vertical".equals(key) && part.value==value && f.target() instanceof net.minecraft.server.level.ServerPlayer player)
+                return PlayerMeasures.learnDirection(player,paper,value);
+            if (f.target() instanceof net.minecraft.server.level.ServerPlayer && part.value!=value && swap==null)
+                swap=part;
         }
-        return false;
+        if (swap==null) return false;
+        var previous=directionPaper(swap);
+        swap.set.accept(value);
+        ConceptKnifeDispatcher.giveOrDrop(f.level(),f.actor(),f.actor(),previous);
+        return true;
     }
 
     private static List<Part> parts(Focus f) {

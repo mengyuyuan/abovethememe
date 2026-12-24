@@ -40,7 +40,7 @@ public class SyncBlockUiGraftPacket {
         this.remoteLink = remoteLink;
         this.hasBlockEntity = hasBlockEntity;
         this.sourceStateTag = sourceStateTag == null ? new CompoundTag() : sourceStateTag.copy();
-        this.beNbt = beNbt == null ? new CompoundTag() : beNbt.copy();
+        this.beNbt = com.abovethememe.core.conceptknife.PaperCargo.preview(beNbt);
         this.hudSummary = hudSummary == null ? "" : hudSummary;
         this.dimId = dimId == null ? "" : dimId;
         this.clearAll = clearAll;

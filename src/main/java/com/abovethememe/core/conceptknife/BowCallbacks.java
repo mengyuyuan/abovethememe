@@ -128,7 +128,8 @@ public final class BowCallbacks {
 
     public static ItemStack ammo(Player player,ItemStack bow,ItemStack real) {
         var draw=ACTIVE.get();
-        return draw!=null && draw.player==player && draw.bow==bow ? draw.source(real) : real;
+        var source=ArrowRules.fallback(player,bow,real);
+        return draw!=null && draw.player==player && draw.bow==bow ? draw.source(source) : source;
     }
 
     static void shot(Entity entity) {

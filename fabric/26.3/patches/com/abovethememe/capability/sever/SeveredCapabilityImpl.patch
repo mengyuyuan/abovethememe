@@ -1,0 +1,15 @@
+--- a/com/abovethememe/capability/sever/SeveredCapabilityImpl.java
++++ b/com/abovethememe/capability/sever/SeveredCapabilityImpl.java
+@@ -1052,5 +1052,11 @@
+                 double val = attrTag.getDoubleOr(k, 0d);
+                 if (Double.isFinite(val)) {
+-                    borrowedCustomAttributes.put(k, val);
++                    // Pre-26 item traits used the legacy generic.* ids. Keep a modern
++                    // entry if both forms exist, irrespective of the NBT iteration order.
++                    int start = k.startsWith("op1|") || k.startsWith("op2|") ? 4 : 0;
++                    if (k.startsWith("minecraft:generic.",start)) {
++                        String id = k.substring(0,start)+"minecraft:"+k.substring(start+"minecraft:generic.".length());
++                        borrowedCustomAttributes.putIfAbsent(id,val);
++                    } else borrowedCustomAttributes.put(k,val);
+                 }
+             }

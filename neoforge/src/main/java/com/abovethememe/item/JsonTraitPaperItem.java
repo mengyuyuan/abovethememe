@@ -870,6 +870,16 @@ public class JsonTraitPaperItem extends Item {
                 || "climate_nether".equals(keyId) || "climate_cold".equals(keyId);
     }
 
+    private static int coreBit(@Nullable CompoundTag tag) {
+        if (tag==null) return 0;
+        int bit=tag.getInt(TAG_TRAIT_BIT);
+        if (!tag.contains(TAG_TRAIT_BIT)) {
+            String key=tag.getString(TAG_KEY_ID);
+            if ("physics_zero_g".equals(key) || "physics_gravity".equals(key)) return ISeveredCapability.TRAIT_PHYSICS;
+        }
+        return bit>0 && bit<=ISeveredCapability.TRAIT_BLOCK_SPECIAL && Integer.bitCount(bit)==1 ? bit : 0;
+    }
+
     private static boolean isBlockOnlyRuleKey(String keyId) {
         return keyId != null && (keyId.startsWith("gravity:")
                 || "portal_pair".equals(keyId)
@@ -1101,8 +1111,9 @@ public class JsonTraitPaperItem extends Item {
         if (ConceptRules.special(player.getItemInHand(hand))) return ConceptRules.use(player,hand);
         ItemStack stack = player.getItemInHand(hand);
         CompoundTag tag = StackData.getTag(stack);
-        if (tag == null) {
-            return InteractionResultHolder.pass(stack);
+        if (tag == null || tag.isEmpty()) {
+            if (player instanceof ServerPlayer sp) ConceptRules.missed(sp,stack);
+            return InteractionResultHolder.fail(stack);
         }
         int traitBit = tag.getInt(TAG_TRAIT_BIT);
         String kind = tag.getString(TAG_PAPER_KIND);
@@ -1152,7 +1163,8 @@ public class JsonTraitPaperItem extends Item {
                 finishUse(sl, sp, stack);
                 return InteractionResultHolder.success(stack);
             }
-            return InteractionResultHolder.pass(stack);
+            ConceptRules.missed(sp,stack);
+            return InteractionResultHolder.fail(stack);
         }
 
         if (KIND_BLOCK_UI.equals(kind)) {
@@ -1167,7 +1179,8 @@ public class JsonTraitPaperItem extends Item {
                     finishUse(sl, sp, stack);
                     return InteractionResultHolder.success(stack);
                 }
-                return InteractionResultHolder.pass(stack);
+                ConceptRules.missed(sp,stack);
+                return InteractionResultHolder.fail(stack);
             }
             var hit = getPlayerPOVHitResult(level, player, net.minecraft.world.level.ClipContext.Fluid.NONE);
             if (hit.getType() != net.minecraft.world.phys.HitResult.Type.MISS) {
@@ -1275,7 +1288,8 @@ public class JsonTraitPaperItem extends Item {
                 finishUse(sl, sp, stack);
                 return InteractionResultHolder.success(stack);
             }
-            return InteractionResultHolder.pass(stack);
+            ConceptRules.missed(sp,stack);
+            return InteractionResultHolder.fail(stack);
         }
 
         if (level.isClientSide || !(level instanceof ServerLevel sl) || !(player instanceof ServerPlayer sp)) {
@@ -1308,7 +1322,8 @@ public class JsonTraitPaperItem extends Item {
         if (KIND_ITEM_ENCH.equals(kind))
             sp.displayClientMessage(Component.literal("附魔已存在、已满或未加载。可先从自身面板切回原附魔。")
                     .withStyle(ChatFormatting.YELLOW),true);
-        return InteractionResultHolder.pass(stack);
+        else ConceptRules.missed(sp,stack);
+        return InteractionResultHolder.fail(stack);
     }
 
     public static boolean isBeneficialOrCooperativePaper(ItemStack stack) {
@@ -1404,7 +1419,7 @@ public class JsonTraitPaperItem extends Item {
         if (!target.isAlive() || (target instanceof Player tp && tp.isSpectator())) {
             return InteractionResult.CONSUME;
         }
-        if (com.abovethememe.core.conceptknife.WorldContagionRuleHandler.KEY_WORLD_PARASITISM.equals(keyId)) {
+        if (!(target instanceof Player) && com.abovethememe.core.conceptknife.WorldContagionRuleHandler.KEY_WORLD_PARASITISM.equals(keyId)) {
             return InteractionResult.PASS;
         }
         if ("respawn_bind".equals(keyId)) {
@@ -1449,7 +1464,8 @@ public class JsonTraitPaperItem extends Item {
             if (KIND_ITEM_ENCH.equals(kind))
                 player.displayClientMessage(Component.literal("目标附魔已存在、已满或未加载，保留原纸。")
                         .withStyle(ChatFormatting.YELLOW),true);
-            return InteractionResult.CONSUME;
+            else ConceptRules.missed(player,stack);
+            return InteractionResult.FAIL;
         }
 
         GraftWeave.graft(player,target,stack);
@@ -1706,29 +1722,39 @@ public class JsonTraitPaperItem extends Item {
                 && isEntityMappedRuleKey(tag.getString(TAG_KEY_ID)))) {
             String ruleKey = tag.getString(TAG_KEY_ID);
             if (EntityConceptRulesHandler.BIO_SCALE.equals(ruleKey)) {
-                SeveredCapabilityProvider.get(target).ifPresent(cap -> {
-                    if (cap.getSeveredKeys().remove("bio:" + EntityConceptRulesHandler.BIO_SCALE)) {
-                        SeveredCapabilityProvider.syncToPersistentData(target, cap);
-                    }
-                });
+                var size=SeveredCapabilityProvider.get(target).orElse(null);
+                if (size==null) return null;
                 float factor = tag.contains(TAG_SCALE_FACTOR) ? tag.getFloat(TAG_SCALE_FACTOR) : 1.55f;
                 if (tag.contains(TAG_TARGET_HEIGHT) && tag.getFloat(TAG_TARGET_HEIGHT) > 0.1f) {
                     factor = EntityConceptRulesHandler.computeScaleFactorForHeight(
                             tag.getFloat(TAG_TARGET_HEIGHT),
                             EntityConceptRulesHandler.getUnscaledHeight(target));
                 }
+                if (!Float.isFinite(factor) || factor<=0) return null;
+                float before=size.getCustomScaleFactor();
+                String slot="bio:"+EntityConceptRulesHandler.BIO_SCALE;
+                if (!size.hasSeveredKey(slot) && Math.abs(before-factor)<.0001f) {
+                    if (target instanceof ServerPlayer player && Math.abs(factor-1f)<.0001f
+                            && com.abovethememe.core.conceptknife.PlayerMeasures.rememberHeight(player,tag))
+                        return Component.literal("标准身高 · V 选择，G 恢复");
+                    return null;
+                }
                 EntityConceptRulesHandler.applyCustomScale(target, factor);
+                if (size.getCustomScaleFactor()==before && Math.abs(before-factor)>=.0001f) return null;
+                if (size.getSeveredKeys().remove(slot)) ConceptKnifeDispatcher.syncAndPersist(target,size);
                 return Component.literal(tag.getString(TAG_DISPLAY_LABEL));
             }
             if ("block_opaque".equals(ruleKey)) {
+                var body=SeveredCapabilityProvider.get(target).orElse(null);
+                if (body==null || body.getBorrowedBioPassives().contains(PlayerUniversalTraitHandler.BIO_OPAQUE)) return null;
                 target.removeEffect(net.minecraft.world.effect.MobEffects.INVISIBILITY);
                 target.setInvisible(false);
-                SeveredCapabilityProvider.get(target).ifPresent(cap -> {
-                    cap.removeBorrowedBioPassive(EntityConceptRulesHandler.BIO_TRANSPARENT_BODY);
-                    SeveredCapabilityProvider.syncToPersistentData(target, cap);
-                    ConceptKnifeDispatcher.syncSever(target);
-                });
-                return Component.literal("不透明遮光性（实体显形）");
+                body.removeBorrowedBioPassive(EntityConceptRulesHandler.BIO_TRANSPARENT_BODY);
+                EntityReturn.lend(body,"bio:"+PlayerUniversalTraitHandler.BIO_OPAQUE,tag);
+                body.addBorrowedBioPassive(PlayerUniversalTraitHandler.BIO_OPAQUE);
+                SeveredCapabilityProvider.syncToPersistentData(target,body);
+                ConceptKnifeDispatcher.syncSever(target);
+                return Component.literal("不透明遮光性（持续显形）");
             }
             if ("physics_gravity".equals(ruleKey)) {
                 int gravityAxis = com.abovethememe.core.conceptknife.DirectionRules.state(tag);
@@ -1813,6 +1839,8 @@ public class JsonTraitPaperItem extends Item {
             if (!mappedBio.isEmpty()) {
                 SeveredCapabilityProvider.get(target).ifPresent(cap -> {
                     EntityReturn.lend(cap, "bio:" + mappedBio, tag);
+                    if (EntityConceptRulesHandler.BIO_TRANSPARENT_BODY.equals(mappedBio))
+                        cap.removeBorrowedBioPassive(PlayerUniversalTraitHandler.BIO_OPAQUE);
                     cap.addBorrowedBioPassive(mappedBio);
                     SeveredCapabilityProvider.syncToPersistentData(target, cap);
                     ConceptKnifeDispatcher.syncSever(target);
@@ -1972,7 +2000,9 @@ public class JsonTraitPaperItem extends Item {
             return com.abovethememe.core.conceptknife.LivingEnchantments.give(target, paper, returnable);
 
         // 7. Standard Trait Bit (Core JSON, Universal Mod Mechanic Laws, Block Mechanics)
-        int traitBit = tag.contains(TAG_TRAIT_BIT) ? tag.getInt(TAG_TRAIT_BIT) : ISeveredCapability.TRAIT_PHYSICS;
+        // Only older physical sheets with an explicit key may omit the bit.
+        int traitBit = coreBit(tag);
+        if (traitBit==0) return null;
         String disguiseId = traitBit == ISeveredCapability.TRAIT_MODEL_TEXTURE
                 ? (tag.contains(TAG_ENTITY_TYPE) && !tag.getString(TAG_ENTITY_TYPE).isEmpty()
                 ? tag.getString(TAG_ENTITY_TYPE) : "minecraft:pig")
@@ -2527,11 +2557,14 @@ public class JsonTraitPaperItem extends Item {
             tooltip.add(Component.literal(tag.getString(TAG_DISPLAY_LABEL) + " " + number).withStyle(ChatFormatting.AQUA));
             tooltip.add(Component.literal("可贴物品或生物，潜行右键贴方块，站上生效").withStyle(ChatFormatting.GRAY));
         } else {
-            int traitBit = tag != null && tag.contains(TAG_TRAIT_BIT)
-                    ? tag.getInt(TAG_TRAIT_BIT)
-                    : ISeveredCapability.TRAIT_PHYSICS;
-            tooltip.add(Component.translatable("tooltip." + AboveTheMemeMod.MOD_ID + ".json_paper.trait",
-                    getTraitDisplayKey(traitBit)).withStyle(ChatFormatting.YELLOW));
+            int traitBit = coreBit(tag);
+            if (traitBit==0 && (tag==null || (kind.isEmpty() && tag.getString(TAG_KEY_ID).isEmpty()) || KIND_CORE.equals(kind))) {
+                tooltip.add(Component.literal("空白或残缺的纸 · 未携带有效特性").withStyle(ChatFormatting.GRAY));
+                return;
+            }
+            if (traitBit!=0)
+                tooltip.add(Component.translatable("tooltip." + AboveTheMemeMod.MOD_ID + ".json_paper.trait",
+                        getTraitDisplayKey(traitBit)).withStyle(ChatFormatting.YELLOW));
             if (tag != null && traitBit == ISeveredCapability.TRAIT_ATTRIBUTES && tag.contains(TAG_STEAL_ATK)) {
                 tooltip.add(Component.literal(String.format(Locale.ROOT,
                                 "ATK +%.1f | ARMOR +%.1f | SPD +%.2f",
@@ -2617,14 +2650,19 @@ public class JsonTraitPaperItem extends Item {
             } else if (com.abovethememe.core.conceptknife.ArmorShell.paper(tag)) {
                 tooltip.add(Component.literal("持纸点物品或生物 · 右键自身 · 潜行右键方块").withStyle(ChatFormatting.LIGHT_PURPLE));
             } else if (com.abovethememe.core.conceptknife.IngredientPower.paper(tag)) {
-                tooltip.add(Component.literal("背包中持纸右键物品，或潜行右键方块，挖回原方块后生效")
+                tooltip.add(Component.literal("右键自己或玩家 · V 选择，G 给主手一件物品加印记 · 也可贴给物品或方块")
                         .withStyle(ChatFormatting.LIGHT_PURPLE));
             } else if (isItemOnlyPaper(kind, kId)) {
-                tooltip.add(Component.literal("背包里左键拿起纸，右键要赋予的物品。")
+                tooltip.add(Component.literal("对空右键贴自己，点玩家贴对方。背包里拿起纸，右键贴给物品。")
                         .withStyle(ChatFormatting.LIGHT_PURPLE));
             } else if (isBlockOnlyRuleKey(kId)) {
-                tooltip.add(Component.literal("方块限定：潜行右键世界任意方块生效（时停纸可直接右键展开结界）")
+                tooltip.add(Component.literal("world:time_stop".equals(kId)
+                        ? "右键学习时停，点玩家让对方学会。潜行对空右键立即展开力场。"
+                        : "对空贴自己，点玩家贴对方，也可潜行右键方块。")
                         .withStyle(ChatFormatting.GRAY));
+            } else if (WorldConceptHandler.isWorldRulePaperKey(kId)) {
+                tooltip.add(Component.literal("贴给自己 · 副手留空，平视或看向下方，潜行右键。点玩家贴对方。")
+                        .withStyle(ChatFormatting.LIGHT_PURPLE));
             } else if ("respawn_bind".equals(kId)) {
                 tooltip.add(Component.literal("生物绑定：手持对着任意存活生物右键，将其设为你的移动重生锚")
                         .withStyle(ChatFormatting.LIGHT_PURPLE));

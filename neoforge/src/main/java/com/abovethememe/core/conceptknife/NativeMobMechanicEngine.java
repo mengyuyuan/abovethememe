@@ -600,6 +600,9 @@ public final class NativeMobMechanicEngine {
     }
 
     public static String describeBioPassiveTitle(String passiveSpec) {
+        if (MiningException.IMMUNE.equals(passiveSpec)) return "[已嫁接] 普通采掘豁免";
+        if (ArrowRules.INNATE.equals(passiveSpec)) return "[已嫁接] 空弦造箭";
+        if (PlayerUniversalTraitHandler.BIO_OPAQUE.equals(passiveSpec)) return "[已嫁接] 不透明 · 持续显形";
         if (BIO_FLIGHT.equals(passiveSpec)) return "[真实生理] 生存自由飞行 (Flight)";
         if (BIO_WALL_CLIMB.equals(passiveSpec)) return "[真实生理] 蛛网岩壁攀爬 (Wall Climb)";
         if (BIO_ARROW_DODGE.equals(passiveSpec)) return "[真实生理] 末影弹幕闪烁免疫 (Arrow Dodge)";
@@ -683,6 +686,9 @@ public final class NativeMobMechanicEngine {
     }
 
     public static String describeBioPassiveDetail(String passiveSpec) {
+        if (ArrowRules.INNATE.equals(passiveSpec)) return "弓在没有备用箭时生成普通箭，优先使用实物箭。";
+        if (MiningException.IMMUNE.equals(passiveSpec)) return "免疫镐、锹的直接挖击。方块化时无法被普通挖掘。";
+        if (PlayerUniversalTraitHandler.BIO_OPAQUE.equals(passiveSpec)) return "持续清除隐身效果，切下可恢复隐身。";
         if (BIO_FLIGHT.equals(passiveSpec)) return "生存模式直接解锁真正自由飞行（双击空格起飞）";
         if (BIO_WALL_CLIMB.equals(passiveSpec)) return "面向任意墙体自动向上攀爬，免疫攀爬摔落";
         if (BIO_ARROW_DODGE.equals(passiveSpec)) return "免疫弹射物伤害并自动瞬移闪避";
@@ -1321,6 +1327,9 @@ public final class NativeMobMechanicEngine {
         if (UseGrants.skill(spec)) return UseGrants.cast(player,spec);
         if (ActionRoutes.skill(spec)) return ActionRoutes.cast(player,spec);
         if (SignalGrants.skill(spec)) return SignalGrants.cast(player,spec);
+        if (PlayerProcesses.GROWTH.equals(spec)) return PlayerProcesses.grow(player);
+        if (PlayerMeasures.skill(spec)) return PlayerMeasures.cast(player,spec);
+        if (PlayerMaterials.skill(spec)) return PlayerMaterials.cast(player,spec);
         if (PistonDrive.skill(spec)) return PistonDrive.cast(player,spec);
         if (spec == null || spec.isEmpty()) {
             return false;

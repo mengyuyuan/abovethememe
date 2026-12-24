@@ -167,6 +167,16 @@ final class FollowGameTestCases {
             h.assertTrue(loose.getDeltaMovement().z>.05 && Math.abs(loose.getDeltaMovement().x)<.01,"Chased the wrong player");
             give(h,f,again(h,apple));
             h.assertTrue(!FollowRules.blind(original.getGoal()) && owner.getUUID().equals(wolf.getOwnerUUID()),"Failed to restore");
+            var toOwner=take(h,f,"native/all/owner/");
+            var own=ConceptRules.self(owner);
+            give(h,own,toOwner);
+            owner.tickCount=6;
+            owner.setDeltaMovement(0,0,0);
+            FollowMotion.living(owner);
+            h.assertTrue(owner.getDeltaMovement().dot(other.position().subtract(owner.position()))>0,
+                    "own trail did not follow the other player");
+            give(h,f,again(h,own));
+            h.assertTrue(owner.getUUID().equals(wolf.getOwnerUUID()),"player graft changed pet owner");
             System.out.println("FOLLOW_PET wolf owner=kept dropped_apple=owner nearer_stranger=ignored");
         } finally { remove(h,owner); remove(h,other); }
         h.succeed();

@@ -30,7 +30,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 public final class ConceptRules {
     private static final String HINT = "abovethememe:rule_hint";
     private static final List<RuleLayer> LAYERS = List.of(new ActionRoutes(), new SharedActions(), new ActionInheritance(), new ActionLinks(), new PowerLinks(), new WaveCues(), new BatchRules(), new PaperAssembly(), new DirectionRules(), new ArrowRules(), new MiningException(), new ToolRatings(), new ItemLooks(), new FollowRules(), new LivingGate(), new PistonParts(), new Adhesion(), new CircuitParts(), new MachineWait(), new BrewProgress(), new RelationCuts(), new TraitParts(), new TraitReactions(),
-            new ProcessCuts(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
+            new ProcessCuts(), new PaperCargo(), new BladeRules(), new SkillChannels(), new com.abovethememe.core.impostor.ImpostorRoute(),
             new com.abovethememe.core.dayun.SurfaceSeams(), new com.abovethememe.core.kindness.DevotionRules(),
             new com.abovethememe.core.anomaly.Loan(), new com.abovethememe.core.bitter.GriefRules(),
             new com.abovethememe.photo.PhotoCuts(), new com.abovethememe.core.aimu.AimuCuts(),
@@ -110,6 +110,8 @@ public final class ConceptRules {
             return;
         }
         tooltip.add(Component.literal(stack.getTag().getString(HINT)).withStyle(ChatFormatting.AQUA));
+        if (key(stack).equals("machine:retrieve") || key(stack).equals("process:rain")
+                || key(stack).equals("process:growth") || key(stack).equals("process:arrival")) return;
         if (key(stack).startsWith(ToolRatings.PREFIX) || key(stack).startsWith(ItemLooks.PREFIX) || key(stack).startsWith(FollowRules.PREFIX)
                 || key(stack).startsWith(Adhesion.PREFIX)) {
             String wear=ItemLooks.hint(stack);
@@ -118,10 +120,12 @@ public final class ConceptRules {
             return;
         }
         if (key(stack).startsWith(MiningException.PREFIX)) {
-            tooltip.add(Component.literal("直接右键目标方块。取回时选择「普通采掘豁免」。").withStyle(ChatFormatting.GRAY));
+            tooltip.add(Component.literal("对空贴自己，或右键玩家、方块。取回时选择「普通采掘豁免」。").withStyle(ChatFormatting.GRAY));
             return;
         }
         if (key(stack).startsWith(ArrowRules.PREFIX)) {
+            if (key(stack).equals(ArrowRules.PREFIX+"create"))
+                tooltip.add(Component.literal("也可贴给自己或玩家，弓无箭时自动补箭。").withStyle(ChatFormatting.GOLD));
             tooltip.add(Component.literal("右键骷髅，或在背包贴给弓、弓的权能纸和已嫁接的物品。").withStyle(ChatFormatting.GRAY));
             return;
         }
@@ -137,7 +141,9 @@ public final class ConceptRules {
             return;
         }
         if (key(stack).startsWith(DirectionRules.PREFIX)) {
-            tooltip.add(Component.literal("持刀解构本纸可翻面。右键缺少方向的目标，或在背包贴回物品。").withStyle(ChatFormatting.GRAY));
+            tooltip.add(Component.literal("持刀解构本纸可翻面。贴给玩家可交换不同的方向，原方向退回。").withStyle(ChatFormatting.GRAY));
+            if (key(stack).equals(DirectionRules.PREFIX+"vertical"))
+                tooltip.add(Component.literal("重力方向相同时学会翻面 · V 选择，G 切换上下。").withStyle(ChatFormatting.GOLD));
             return;
         }
         if (key(stack).startsWith(PowerLinks.PREFIX)) {
@@ -254,16 +260,46 @@ public final class ConceptRules {
         return clicked == null ? self(player) : block(player,clicked);
     }
 
+    public static void missed(Player user, ItemStack sheet) {
+        String id=key(sheet);
+        // These paths already show a specific reason at the point of failure.
+        if (id.equals("machine:retrieve")) return;
+        var tag=data(sheet);
+        String hint;
+        if (tag==null || tag.isEmpty()) hint="这张纸是空白的";
+        else if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(tag.getString(JsonTraitPaperItem.TAG_PAPER_KIND)))
+            hint="先关闭随身界面，或切回已接上的界面";
+        else if (id.startsWith(IngredientPower.KEY)) hint="检查是否已学会这种配方印记，或材料是否已加载";
+        else if ("process:rain".equals(id)) hint="检查余雨时间和目标身上已有的雨";
+        else if ("process:growth".equals(id)) hint="检查建筑顶部、树苗阶段或已有的生长技能";
+        else if (id.startsWith("process:")) hint="检查原目标、接续纸和已有的预切";
+        else if (id.startsWith("direction:")) hint="检查当前重力方向和已学会的翻面";
+        else if (id.equals(EntityConceptRulesHandler.BIO_SCALE)) hint="检查头顶空间和已有的身高特性";
+        else if (id.startsWith("part:") || id.startsWith("wait:") || id.startsWith("brew:"))
+            hint="需要匹配的机器或互补的部件";
+        else if (id.startsWith("relation:")) hint="检查关系两端是否在场";
+        else hint="检查目标是否匹配或已有相同特性";
+        ConceptSight.tell(user,Component.literal("纸已保留 · "+hint).withStyle(ChatFormatting.GRAY),true);
+    }
+
     public static InteractionResult place(UseOnContext context) {
         var stack=context.getItemInHand();
-        if (context.getPlayer() instanceof ServerPlayer sp && apply(paperTarget(sp,stack,context.getClickedPos()).on(context.getClickedFace()),stack)
-                && stack.isEmpty() && sp.getItemInHand(context.getHand())==stack)
-            sp.setItemInHand(context.getHand(),ItemStack.EMPTY);
+        if (context.getPlayer() instanceof ServerPlayer sp) {
+            if (!apply(paperTarget(sp,stack,context.getClickedPos()).on(context.getClickedFace()),stack)) {
+                missed(sp,stack);
+                return InteractionResult.FAIL;
+            }
+            if (stack.isEmpty() && sp.getItemInHand(context.getHand())==stack)
+                sp.setItemInHand(context.getHand(),ItemStack.EMPTY);
+        }
         return InteractionResult.sidedSuccess(context.getLevel().isClientSide);
     }
 
     public static InteractionResult touch(Player player, ItemStack stack, LivingEntity target) {
-        if (player instanceof ServerPlayer sp) apply(entity(sp,target),stack);
+        if (player instanceof ServerPlayer sp && !apply(entity(sp,target),stack)) {
+            missed(sp,stack);
+            return InteractionResult.FAIL;
+        }
         return InteractionResult.sidedSuccess(player.level().isClientSide);
     }
 
@@ -278,7 +314,11 @@ public final class ConceptRules {
                 return InteractionResultHolder.sidedSuccess(stack,false);
             int ink=toItem ? GraftWeave.itemInk(stack,offhand) : 0;
             boolean used = toItem ? attachToItem(sp,MODE_OFFHAND_ITEM,offhand,stack) : apply(paperTarget(sp,stack,null),stack);
-            if (used && stack.isEmpty() && sp.getItemInHand(hand) == stack) sp.setItemInHand(hand,ItemStack.EMPTY);
+            if (!used) {
+                missed(sp,stack);
+                return InteractionResultHolder.fail(stack);
+            }
+            if (stack.isEmpty() && sp.getItemInHand(hand) == stack) sp.setItemInHand(hand,ItemStack.EMPTY);
             if (used && toItem) {
                 GraftWeave.inventory(sp,-1,ink);
                 sp.containerMenu.broadcastChanges();

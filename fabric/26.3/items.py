@@ -2,6 +2,8 @@
 import re
 FAB = 'com.abovethememe.fabric.'
 def translate(name,s,calls):
+    if name in {"PlayerUniversalTraitHandler", "JsonTraitPaperItem", "ConceptItemGrafting"}:
+        s = s.replace('"minecraft:generic.', '"minecraft:')
     if name == "Port":
         s = s.replace("inst.save()", "MobEffectInstance.CODEC.encodeStart(registries().createSerializationContext(NbtOps.INSTANCE),inst).getOrThrow()")
         s = s.replace("return e.saveWithId(registries());", """var out = net.minecraft.world.level.storage.TagValueOutput.createWithContext(net.minecraft.util.ProblemReporter.DISCARDING,registries());

@@ -17,10 +17,58 @@
                  if (h.step > 0) state.getBlock().stepOn(level,pos,state,player);
 -                else state.entityInside(level,pos,player);
 +                else {
-+                var effects = new net.minecraft.world.entity.InsideBlockEffectApplier.StepBasedCollector();
-+                effects.advanceStep(0);
-+                state.entityInside(level, pos, player, effects, true);
-+                effects.applyAndClear(player);
-+            }
++                    var effects = new net.minecraft.world.entity.InsideBlockEffectApplier.StepBasedCollector();
++                    effects.advanceStep(0);
++                    state.entityInside(level, pos, player, effects, true);
++                    effects.applyAndClear(player);
++                }
              }
          } catch (RuntimeException | LinkageError incompatible) {
+@@ -253,5 +263,7 @@
+             PROPERTY = WORLD+"level/block/state/properties/", REGISTRY = "net/neoforged/neoforge/registries/HolderRef";
+     private static final String STEP = "(L"+LEVEL+";L"+POS+";L"+STATE+";L"+ENTITY+";)V";
+-    private static final String INSIDE = "(L"+STATE+";L"+LEVEL+";L"+POS+";L"+ENTITY+";)V";
++    private static final String SERVER_LEVEL = "net/minecraft/server/level/ServerLevel";
++    private static final String INSIDE = "(L"+STATE+";L"+LEVEL+";L"+POS+";L"+ENTITY
++            +";L"+WORLD+"entity/InsideBlockEffectApplier;Z)V";
+     private static final String SPORE = "com/Harbinger/Spore/", SPORE_HELPERS = SPORE+"ExtremelySusThings/";
+     private static final Set<String> SPORE_TARGETS = Set.of(SPORE+"Sblocks/Tar",
+@@ -341,5 +353,5 @@
+                 if ((owner.equals(audit.owner) || owner.equals(PROPERTY+"BlockStateProperties"))
+                         && desc.startsWith("L"+PROPERTY) && desc.endsWith("Property;")) return;
+-                if (owner.equals(ENTITY+"Type") && desc.equals("L"+ENTITY+"Type;")) return;
++                if (owner.equals(ENTITY+"Types") && desc.equals("L"+ENTITY+"Type;")) return;
+                 if (owner.equals(WORLD+"Difficulty") && name.equals("PEACEFUL")
+                         && desc.equals("L"+WORLD+"Difficulty;")) return;
+@@ -375,5 +387,9 @@
+         if (ENTITY.equals(owner) || LIVING.equals(owner)) {
+             return switch (name) {
+-                case "hurt","m_6469_" -> desc.equals("(L"+SOURCE+";F)Z") ? DAMAGE : REJECT;
++                case "hurt" -> desc.equals("(L"+SOURCE+";F)V") ? DAMAGE : REJECT;
++                case "hurtServer" -> desc.equals("(L"+SERVER_LEVEL+";L"+SOURCE+";F)Z") ? DAMAGE : REJECT;
++                case "getKnownMovement","oldPosition","position" -> desc.equals("()L"+VEC+";") ? NONE : REJECT;
++                case "isClientAuthoritative" -> desc.equals("()Z") ? NONE : REJECT;
++                case "is" -> desc.equals("(Ljava/lang/Object;)Z") ? NONE : REJECT;
+                 case "knockback","m_147240_" -> desc.equals("(DDD)V") ? KNOCKBACK : REJECT;
+                 case "makeStuckInBlock","m_7601_" -> desc.equals("(L"+STATE+";L"+VEC+";)V") ? STICK : REJECT;
+@@ -388,5 +404,5 @@
+                 case "getType","m_6095_" -> desc.equals("()L"+ENTITY+"Type;") ? NONE : REJECT;
+                 case "isSteppingCarefully","m_20161_" -> desc.equals("()Z") ? NONE : REJECT;
+-                case "isInvulnerableTo","m_6673_" -> desc.equals("(L"+SOURCE+";)Z") ? NONE : REJECT;
++                case "isInvulnerableTo" -> desc.equals("(L"+SERVER_LEVEL+";L"+SOURCE+";)Z") ? NONE : REJECT;
+                 case "damageSources","m_269291_" -> desc.equals("()L"+SOURCES+";") ? NONE : REJECT;
+                 default -> REJECT;
+@@ -408,4 +424,6 @@
+             case VEC -> switch (name) {
+                 case "<init>" -> desc.equals("(DDD)V") ? NONE : REJECT;
++                case "subtract" -> desc.equals("(L"+VEC+";)L"+VEC+";") ? NONE : REJECT;
++                case "horizontalDistanceSqr","x","z" -> desc.equals("()D") ? NONE : REJECT;
+                 case "scale","m_82490_" -> desc.equals("(D)L"+VEC+";") ? NONE : REJECT;
+                 case "multiply","m_82542_" -> desc.equals("(DDD)L"+VEC+";") ? NONE : REJECT;
+@@ -416,4 +434,6 @@
+             case WORLD+"item/enchantment/EnchantmentHelper" -> ("hasFrostWalker".equals(name) || "m_44938_".equals(name))
+                     && desc.equals("(L"+LIVING+";)Z") ? NONE : REJECT;
++            case WORLD+"level/block/WitherRoseBlock" -> name.equals("getBeeInteractionEffect")
++                    && desc.equals("()L"+DOSE+";") ? NONE : REJECT;
+             case REGISTRY -> name.equals("get") && desc.equals("()Ljava/lang/Object;") ? NONE : REJECT;
+             case DOSE -> name.equals("<init>") && (desc.equals("(L"+HOLDER+";II)V")

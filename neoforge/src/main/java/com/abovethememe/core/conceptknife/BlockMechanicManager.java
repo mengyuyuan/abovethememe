@@ -2447,10 +2447,10 @@ public final class BlockMechanicManager {
                     : "summon_ally|minecraft:zombie|刷怪笼召唤:zombie";
             paper = JsonTraitPaperItem.createNativeSkillPaper(spec, blockName);
         } else if (blockFlag == BLOCK_UI) {
-            paper = MachineTransfer.cut(level,pos,state,blockName,existing);
+            paper = MachineTransfer.cut(level,pos,state,blockName,existing,cut);
             if (paper.isEmpty()) {
                 if (receiver != null) receiver.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                        "无法完整转移机器数据，请检查内部库存、能量和流体接口。"),true);
+                        "机器数据过大或无法完整转移。请先取出大件物品，再检查能量和流体接口。"),true);
                 return false;
             }
             BlockSeverSavedData.get(level).returns.add(pos.asLong(), cut.id, BLOCK_UI);
@@ -2509,7 +2509,7 @@ public final class BlockMechanicManager {
                 StackData.getOrCreateTag(paper).putInt(JsonTraitPaperItem.TAG_BLOCK_LIGHT, realLight);
             }
         }
-        cut.stamp(level, pos, state, blockFlag, paper);
+        if (blockFlag != BLOCK_UI) cut.stamp(level, pos, state, blockFlag, paper);
         if (receiver != null) com.abovethememe.yulong.FieldLog.cut(receiver);
         if (receiver != null) {
             if (!receiver.getInventory().add(paper.copy())) {

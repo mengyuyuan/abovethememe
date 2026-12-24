@@ -59,11 +59,14 @@ public final class FollowMotion {
     static Player nearest(ServerLevel level,Vec3 position,Entity self,Profile profile,Piece p) {
         double range=p.slot().owner() ? Math.max(32,profile.start) : 10;
         double best=range*range;
+        // The cutting player can also be the recorded owner. They cannot follow
+        // themselves. Keep the real binding for pets, items and other recipients.
+        boolean ownTrail=self instanceof Player && p.slot().owner() && self.getUUID().equals(p.owner());
         Player found=null;
         for (var next:level.players()) {
             if (self==next || !next.isAlive() || next.isSpectator()) continue;
             double distance=position.distanceToSqr(next.position());
-            if (distance<=best && accepts(profile,p,next)) {
+            if (distance<=best && (ownTrail || accepts(profile,p,next))) {
                 found=next;
                 best=distance;
             }

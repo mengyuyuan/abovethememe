@@ -86,7 +86,7 @@ public class OpenTraitSeverScreenPacket {
         this.targetMode = targetMode;
         this.entityId = entityId;
         this.targetPos = targetPos == null ? BlockPos.ZERO : targetPos;
-        this.previewItem = previewItem == null ? ItemStack.EMPTY : previewItem.copy();
+        this.previewItem = com.abovethememe.core.conceptknife.PaperCargo.thumbnail(previewItem);
         this.entityName = entityName == null ? "" : entityName;
         this.modNamespace = modNamespace == null ? "minecraft" : modNamespace;
         this.currentHp = currentHp;

@@ -1,0 +1,49 @@
+--- a/com/abovethememe/core/conceptknife/NativeMeal.java
++++ b/com/abovethememe/core/conceptknife/NativeMeal.java
+@@ -29,6 +29,24 @@
+     public static boolean paper(CompoundTag tag) { return SOURCE.paper(tag); }
+ 
++    // Some buckets expose FOOD without a use action. Serve the fish via its own
++    // consumable, leaving the original item identity on the sheet for restoration.
++    private static ItemStack serving(ItemStack stack) {
++        if (stack.isEmpty() || !StackData.isEdible(stack)) return ItemStack.EMPTY;
++        if (stack.has(net.minecraft.core.component.DataComponents.CONSUMABLE)) return stack;
++        if (!(stack.getItem() instanceof net.minecraft.world.item.MobBucketItem))
++            return stack.getUseDuration(null)>0 ? stack : ItemStack.EMPTY;
++        var registry=net.minecraft.core.registries.BuiltInRegistries.ITEM;
++        var id=registry.getKey(stack.getItem());
++        if (id==null || !id.getPath().endsWith("_bucket")) return ItemStack.EMPTY;
++        String fish=id.getPath().substring(0,id.getPath().length()-7);
++        var foodId=net.minecraft.resources.Identifier.tryParse(id.getNamespace()+":"+fish);
++        if (foodId==null) return ItemStack.EMPTY;
++        var meal=registry.getOptional(foodId).map(item -> item.getDefaultInstance()).orElse(ItemStack.EMPTY);
++        return StackData.isEdible(meal) && meal.has(net.minecraft.core.component.DataComponents.CONSUMABLE)
++                ? meal : ItemStack.EMPTY;
++    }
++
+     private static boolean food(ItemStack stack) {
+-        return stack.getCount()==1 && StackData.isEdible(stack) && stack.get(net.minecraft.core.component.DataComponents.FOOD)!=null;
++        return stack.getCount()==1 && !serving(stack).isEmpty();
+     }
+ 
+@@ -41,5 +59,5 @@
+         if (has(stack) || ConceptItemGrafting.hasGraftedFood(stack)) return "already_grafted";
+         try {
+-            if (!StackData.isEdible(stack) || stack.get(net.minecraft.core.component.DataComponents.FOOD)==null) return "not_edible";
++            if (serving(stack).isEmpty()) return "not_edible";
+             if (!InheritanceEngine.canTransfer(stack)) return "unsafe_nbt";
+             if (!ItemPowerActivation.portable(StackData.serializeNBT(stack).getCompoundOrEmpty("abovethememe:traits"))) return "unsafe_caps";
+@@ -76,5 +94,5 @@
+ 
+     static CompoundTag sanitize(CompoundTag tag) { return SOURCE.sanitize(tag); }
+-    static ItemStack proxy(CompoundTag tag) { return SOURCE.proxy(tag); }
++    static ItemStack proxy(CompoundTag tag) { return serving(SOURCE.proxy(tag)); }
+ 
+     static boolean remember(CompoundTag tag,ItemStack returned) {
+@@ -97,5 +115,5 @@
+     static CompoundTag row(ItemStack host) { return SOURCE.row(host); }
+     public static boolean has(ItemStack host) { return SOURCE.has(host); }
+-    public static ItemStack preview(ItemStack host) { return SOURCE.preview(host); }
++    public static ItemStack preview(ItemStack host) { return serving(SOURCE.preview(host)); }
+ 
+     static boolean canAttach(ItemStack host,CompoundTag tag) {

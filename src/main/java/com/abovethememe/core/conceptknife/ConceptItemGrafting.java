@@ -1,5 +1,6 @@
 package com.abovethememe.core.conceptknife;
 
+import net.minecraftforge.server.ServerLifecycleHooks;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.sever.ISeveredCapability;
 import com.abovethememe.item.ConceptKnifeItem;
@@ -338,6 +339,8 @@ public final class ConceptItemGrafting {
         if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(kind)) {
             if (target.getCount() != 1) return false;
             recordGraftedDescriptor(target,kind,0,"block_ui",pTag.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL),"","",pTag);
+            var level=machineLevel();
+            if (level!=null) PaperCargo.archive(level,target);
             return true;
         }
         if (BlockEssence.isPaper(pTag)) {
@@ -896,6 +899,16 @@ public final class ConceptItemGrafting {
 
     @javax.annotation.Nullable
     public static CompoundTag getGraftedBlockUiPaperTag(@javax.annotation.Nullable ItemStack stack) {
+        var raw=rawBlockUi(stack);
+        return PaperCargo.backed(raw) ? PaperCargo.resolve(machineLevel(),raw) : raw;
+    }
+
+    private static ServerLevel machineLevel() {
+        var server=ServerLifecycleHooks.getCurrentServer();
+        return server!=null && server.isSameThread() ? server.overworld() : null;
+    }
+
+    static CompoundTag rawBlockUi(@javax.annotation.Nullable ItemStack stack) {
         if (stack == null || stack.isEmpty() || !stack.hasTag()) {
             return null;
         }
@@ -914,15 +927,8 @@ public final class ConceptItemGrafting {
         if (hostStack == null || hostStack.isEmpty() || !hostStack.hasTag() || updatedBeNbt == null) {
             return;
         }
-        ListTag list = getGraftedTraitsTag(hostStack);
-        for (int i = 0; i < list.size(); i++) {
-            CompoundTag c = list.getCompound(i);
-            if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(c.getString("graftKind"))
-                    && c.contains("paperTag", Tag.TAG_COMPOUND)) {
-                c.getCompound("paperTag").put(JsonTraitPaperItem.TAG_UI_BE_NBT, updatedBeNbt.copy());
-                return;
-            }
-        }
+        var raw=rawBlockUi(hostStack);
+        if (raw!=null) PaperCargo.update(machineLevel(),hostStack,raw,updatedBeNbt);
     }
 
     public static String getGraftedGravityKind(@javax.annotation.Nullable ItemStack stack) {
@@ -1305,6 +1311,9 @@ public final class ConceptItemGrafting {
         }
 
         if (removed.contains("paperTag", Tag.TAG_COMPOUND)) {
+            var stored=removed.getCompound("paperTag");
+            if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(removed.getString("graftKind")) && PaperCargo.backed(stored))
+                return PaperCargo.detach(stored);
             ItemStack paper = new ItemStack(com.abovethememe.registry.ModItems.JSON_TRAIT_PAPER.get());
             paper.setTag(removed.getCompound("paperTag").copy());
             return paper;
@@ -3435,6 +3444,7 @@ public final class ConceptItemGrafting {
         if (!canViewerSeeItemModifications(event.getEntity())) {
             return;
         }
+        PlayerMaterials.describe(stack,event.getToolTip());
         DeathMeal.describe(stack,event.getToolTip());
         CompoundTag tag = stack.getTag();
         if (UpgradePart.cut(stack))
