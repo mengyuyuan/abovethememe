@@ -12,6 +12,34 @@ import static com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode.*
 import static org.junit.jupiter.api.Assertions.*;
 
 class SyncFlat2dPacketTest {
+    @Test void freeRoamKeepsTheOldStandingPacketLengthAndResetsOnAttachment() {
+        var cap=new Flat2dCapabilityImpl();
+        cap.set2d(true);
+        var buf=new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            SyncFlat2dPacket.encode(SyncFlat2dPacket.from(7,cap),buf);
+            int size=buf.readableBytes();
+            cap.setFreeRoam(true);
+            SyncFlat2dPacket.encode(SyncFlat2dPacket.from(7,cap),buf);
+            assertEquals(2*size,buf.readableBytes());
+            assertFalse(SyncFlat2dPacket.decode(buf).freeRoam());
+            var packet=SyncFlat2dPacket.decode(buf);
+            assertTrue(packet.freeRoam());
+            assertNull(packet.fold());
+            assertEquals(STANDING_PAPER.ordinal(),packet.surfaceModeOrdinal());
+            assertEquals(0,buf.readableBytes());
+            var saved=new Flat2dCapabilityImpl();
+            saved.deserializeNBT(cap.serializeNBT());
+            assertTrue(saved.isFreeRoam());
+            saved.setSurfaceMode(SURFACE_CLING);
+            assertFalse(saved.isFreeRoam());
+            saved.setFreeRoam(true);
+            assertFalse(saved.isFreeRoam());
+            cap.resetTo3d();
+            assertFalse(cap.isFreeRoam());
+        } finally { buf.release(); }
+    }
+
     @Test void oldSnapshotsAndFoldedContactsCanFollowOneAnother() {
         var cap=new Flat2dCapabilityImpl();
         cap.set2d(true);
@@ -33,6 +61,7 @@ class SyncFlat2dPacketTest {
                 assertEquals(7,packet.entityId());
                 assertEquals(SURFACE_CLING.ordinal(),packet.surfaceModeOrdinal());
                 assertEquals(cap.getAttachedBlockPos(),packet.attachedBlockPos());
+                assertFalse(packet.freeRoam());
                 assertEquals(section,packet.fold().section());
                 assertEquals(!section,packet.fold().around());
                 assertEquals(-.5,packet.fold().x(),1e-6);

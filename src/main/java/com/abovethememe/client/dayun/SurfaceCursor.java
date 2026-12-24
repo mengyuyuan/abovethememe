@@ -67,12 +67,13 @@ public final class SurfaceCursor {
         marked=null;
         entity=false;
         if (cap==null) return;
-        Direction face=cap.getAttachedFace();
-        n=SurfaceGrid.normal(face);
         boolean side=cap.inSection();
-        v=side?FoldMap.vertical(face):Flat2dView.surfaceUp(cap);
+        var frame=side?null:FoldFrame.sample(p,cap);
+        Direction face=side?cap.getAttachedFace():frame.point().face();
+        n=SurfaceGrid.normal(face);
+        v=side?FoldMap.vertical(face):frame.head();
         u=v.cross(n);
-        at=side?p.position().add(0,.90,0):SurfaceMotion.pose(p,cap).point(cap.getAttachedBlockPos(),face).world();
+        at=side?p.position().add(0,.90,0):frame.point().world();
         Vec3 cursor=at.add(u.scale(x)).add(v.scale(y));
         Vec3 eye=p.getEyePosition();
         double reach=Flat2dCameraHandler.reach(p,true), attack=Flat2dCameraHandler.reach(p,false);
@@ -91,7 +92,7 @@ public final class SurfaceCursor {
         // cursor highlight stays on the unfolded square the player selected.
         BlockPos chart=null;
         var window=Flat2dView.window();
-        if (!side && window!=null && window.face()==face && window.support().equals(cap.getAttachedBlockPos())
+        if (!side && window!=null && window.face()==face && window.support().equals(frame.point().block())
                 && !hand.is(Items.BUCKET) && !hand.is(Items.WATER_BUCKET) && !hand.is(Items.LAVA_BUCKET)) {
             var cell=BlockPos.containing(cursor.subtract(n.scale(.01)));
             var tile=window.turnAt(cell);
@@ -107,7 +108,7 @@ public final class SurfaceCursor {
         double distance=hit?block.getLocation().distanceTo(start):start.distanceTo(end)+.0001;
         Vec3 endpoint=end;
         EntityHitResult target=null;
-        var space=side?null:SurfaceSpace.of(p);
+        var space=side?null:new SurfaceSpace(at,face);
         if (space!=null) {
             // The drawn projection is the target. An overlapping animal at the
             // waist must not swallow every click aimed at something farther out.
@@ -182,22 +183,31 @@ public final class SurfaceCursor {
     }
 
     static void draw(PoseStack stack,MultiBufferSource out,Vec3 center,boolean side) {
-        if (selected==null || !Flat2dView.rendering()) return;
+        var shown=Flat2dView.window();
+        if (selected==null || shown==null || !Flat2dView.rendering()) return;
         var brush=out.getBuffer(RenderType.entityCutoutNoCull(WHITE));
         var pose=stack.last();
         double front=side?.22:.18;
+        // The mouse offset belongs to the screen. Only the highlighted tile scrolls.
+        if (!side && shown.frame()!=null) {
+            var top=shown.frame().head();
+            var axis=SurfaceGrid.normal(shown.face());
+            if (n.dot(axis)<.999) marked=null;
+            n=axis;
+            v=top;
+            u=v.cross(n);
+        }
         if (marked!=null) {
             Vec3 c=Vec3.atCenterOf(marked).subtract(center);
             c=c.add(n.scale(front+at.subtract(center).dot(n)-c.dot(n)));
-            var right=side?u:FoldMap.vertical(Flat2dCapabilityProvider.existing(Minecraft.getInstance().player)
-                    .getAttachedFace()).cross(n);
+            var right=side?u:FoldMap.vertical(shown.face()).cross(n);
             var up=n.cross(right);
             for (int sign:new int[]{-1,1}) {
                 SurfaceWindow.rect(brush,pose,c.add(right.scale(.49*sign)),up.scale(.50),right.scale(.012),0xffdb90,0xfff9e0);
                 SurfaceWindow.rect(brush,pose,c.add(up.scale(.49*sign)),right.scale(.50),up.scale(.012),0xffdb90,0xfff9e0);
             }
         }
-        Vec3 c=selected.subtract(center).add(n.scale(front+.015));
+        Vec3 c=(side?selected.subtract(center):u.scale(x).add(v.scale(y))).add(n.scale(front+.015));
         int color=entity?0xff805f:0xffffff;
         SurfaceWindow.rect(brush,pose,c,u.scale(.067),v.scale(.012),color,color);
         SurfaceWindow.rect(brush,pose,c,u.scale(.012),v.scale(.067),color,color);

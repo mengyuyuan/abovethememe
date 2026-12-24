@@ -49,7 +49,7 @@ public class Flat2dCameraHandler {
 
     private static boolean prevShiftDown = false;
     private static boolean prevJumpDown = false;
-    private static boolean sentWrap, sentWrapMotion;
+    private static boolean sentWrap, sentMotion;
     private static boolean clientManagedNoGrav = false;
     private static PaperWater.Landing landing;
     private static int paperAirplaneGraceTicks = 0;
@@ -72,6 +72,7 @@ public class Flat2dCameraHandler {
 
     private static void resetClientTracking() {
         Flat2dView.reset();
+        sentWrap=sentMotion=false;
         landing = null;
         prevShiftDown = false;
         prevJumpDown = false;
@@ -156,10 +157,20 @@ public class Flat2dCameraHandler {
         }
         Minecraft mc = Minecraft.getInstance();
         Flat2dView.tick(mc);
+        boolean freeToggle=false;
+        while (com.abovethememe.client.ClientSetup.FREE_ROAM.consumeClick()) freeToggle=true;
         boolean sectionToggle=false;
         while (com.abovethememe.client.ClientSetup.SECTION_PLAY.consumeClick()) sectionToggle=true;
         if (mc.player == null || mc.level == null) return;
         if (mc.screen != null) {
+            if (sentMotion || sentWrap) {
+                var state=Flat2dCapabilityProvider.existing(mc.player);
+                if (state!=null && state.is2d() && state.getSurfaceMode()==SurfaceMode.SURFACE_CLING && !state.inSection())
+                    ModNetwork.CHANNEL.sendToServer(new Flat2dInputPacket(Flat2dInputPacket.Action.PLANE_MOVE,
+                            state.getAttachedFace().get3DDataValue(),state.getAttachedBlockPos(),0,0,0,0,0,mc.player.getYRot()));
+                sentWrap=sentMotion=false;
+                Flat2dView.release();
+            }
             landing = null;
             if (!mc.isPaused() && Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player)) {
                 paperAirplaneGraceTicks = 0;
@@ -189,7 +200,7 @@ public class Flat2dCameraHandler {
 
         IFlat2dCapability cap = Flat2dCapabilityProvider.get(mc.player).orElse(null);
         if (cap==null || !cap.is2d() || cap.inSection() || cap.getSurfaceMode()!=SurfaceMode.SURFACE_CLING) {
-            sentWrap=sentWrapMotion=false;
+            sentWrap=sentMotion=false;
         }
         if (cap == null || !cap.is2d()) {
             landing = null;
@@ -200,6 +211,13 @@ public class Flat2dCameraHandler {
         if (cap.getSurfaceMode() != SurfaceMode.STANDING_PAPER || mc.player.isPassenger()
                 || mc.player.onGround() || mc.player.getAbilities().flying) landing = null;
         if (cap.getSurfaceMode() == SurfaceMode.BOUND_BOOK) return;
+        if (freeToggle && cap.getSurfaceMode()!=SurfaceMode.WALL_SPLAT && !mc.player.isPassenger()) {
+            ModNetwork.CHANNEL.sendToServer(new Flat2dInputPacket(Flat2dInputPacket.Action.TOGGLE_FREE_ROAM,
+                    cap.getAttachedFace().get3DDataValue(),cap.getAttachedBlockPos(),0,0,0,0,0,mc.player.getYRot()));
+            Flat2dView.release();
+            sentWrap=sentMotion=false;
+            return;
+        }
         if (sectionToggle || cap.inSection()) {
             float f=(mc.options.keyUp.isDown()?1:0)-(mc.options.keyDown.isDown()?1:0);
             float r=(mc.options.keyRight.isDown()?1:0)-(mc.options.keyLeft.isDown()?1:0);
@@ -244,7 +262,7 @@ public class Flat2dCameraHandler {
         }
 
         boolean wrap=com.abovethememe.client.ClientSetup.WRAP_BLOCK.isDown();
-        if (shiftEdge || wrap && cap.getSurfaceMode()==SurfaceMode.STANDING_PAPER) {
+        if ((shiftEdge && !cap.isFreeRoam()) || (wrap && cap.getSurfaceMode()==SurfaceMode.STANDING_PAPER)) {
             BlockPos gapPos = wrap ? null : findSqueezableGap(mc);
             if (gapPos != null) {
                 Vec3 look = mc.player.getLookAngle();
@@ -385,21 +403,25 @@ public class Flat2dCameraHandler {
             float fwd = (mc.options.keyUp.isDown() ? 1.0f : 0.0f) - (mc.options.keyDown.isDown() ? 1.0f : 0.0f);
             float str = (mc.options.keyRight.isDown() ? 1.0f : 0.0f) - (mc.options.keyLeft.isDown() ? 1.0f : 0.0f);
             boolean moving=fwd!=0 || str!=0;
-            boolean changed=sentWrap!=wrap || sentWrapMotion && !moving;
+            boolean changed=sentWrap!=wrap || sentMotion && !moving;
             sentWrap=wrap;
-            sentWrapMotion=wrap && moving;
+            sentMotion=moving;
             if (moving || changed || (wrap!=com.abovethememe.core.dayun.SurfaceMotion.wrapping(cap)
                     && (wrap || !com.abovethememe.core.dayun.SurfaceMotion.buried(mc.player,cap)))) {
                 Direction face = cap.getAttachedFace();
-                // Around one cube, send body-relative intent. Only the server knows which
-                // face a moving waist will be on when the input arrives.
-                var input=wrap ? new Flat2dView.Controls(Vec3.ZERO,fwd,str)
+                // Keep the key direction if the body crosses an edge while
+                // this packet is in flight. Zero explicitly releases it.
+                boolean plane=!moving || Flat2dView.selected(mc.player)
+                        && !com.abovethememe.core.dayun.SurfaceMotion.buried(mc.player,cap);
+                if (wrap || plane) Flat2dView.release();
+                var input=wrap || plane ? new Flat2dView.Controls(Vec3.ZERO,fwd,str)
                         : Flat2dView.controls(mc.player,face,fwd,str);
                 Vec3 look=input.look();
                 // Only the server knows which of the nearby edges are currently cut.
                 mc.player.setDeltaMovement(Vec3.ZERO);
                 ModNetwork.CHANNEL.sendToServer(new Flat2dInputPacket(
-                        wrap?Flat2dInputPacket.Action.WRAP_BLOCK:Flat2dInputPacket.Action.SURFACE_MOVE,
+                        wrap?Flat2dInputPacket.Action.WRAP_BLOCK:
+                                plane?Flat2dInputPacket.Action.PLANE_MOVE:Flat2dInputPacket.Action.SURFACE_MOVE,
                         face.get3DDataValue(),
                         cap.getAttachedBlockPos(),
                         (float) look.x, (float) look.y, (float) look.z,
@@ -491,7 +513,7 @@ public class Flat2dCameraHandler {
             boolean boat = Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player);
             boolean flying = Flat2dPaperAirplaneRenderer.isPaperAirplaneActive(mc.player);
             boolean wet = cap.getWetTicks() > 0;
-            int mode = (boat ? 20 : flying ? 21 : cap.getSurfaceMode().ordinal()) + (wet ? 30 : 0);
+            int mode = (boat ? 20 : flying ? 21 : cap.isFreeRoam()?22:cap.getSurfaceMode().ordinal()) + (wet ? 30 : 0);
             if (AnomalyHud.Hint.FLAT.show(mode)) {
                 String jump = mc.options.keyJump.getTranslatedKeyMessage().getString();
                 String sneak = mc.options.keyShift.getTranslatedKeyMessage().getString();
@@ -501,7 +523,7 @@ public class Flat2dCameraHandler {
                 String wrapKey=com.abovethememe.client.ClientSetup.WRAP_BLOCK.getTranslatedKeyMessage().getString();
                 String extra=cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING && !cap.inSection()
                         ? "    按住 " + wrapKey + "  绕当前方块" : "";
-                AnomalyHud.hint(gg, text + "    " + Flat2dView.hint() + extra, h - 56, boat || wet ? 0xb8eeff : 0xfbe5b4, AnomalyHud.Hint.FLAT.opacity());
+                AnomalyHud.hint(gg, text + "    " + Flat2dView.hint() + extra + "    " + Flat2dView.roamHint(cap), h - 56, boat || wet ? 0xb8eeff : 0xfbe5b4, AnomalyHud.Hint.FLAT.opacity());
             }
             return;
         }
@@ -549,19 +571,19 @@ public class Flat2dCameraHandler {
                 matTag += " · [湿透滑落·靠火烘干]";
             }
             gg.drawCenteredString(mc.font,
-                    Component.literal("✦ [二维贴面: " + faceName + matTag + "] WASD 自动折面 | " + Flat2dView.hint() + " | " + com.abovethememe.client.ClientSetup.WRAP_BLOCK.getTranslatedKeyMessage().getString() + " 绕块" + knifeHint),
+                    Component.literal("✦ [二维贴面: " + faceName + matTag + "] WASD 自动折面 | " + Flat2dView.hint() + " | " + com.abovethememe.client.ClientSetup.WRAP_BLOCK.getTranslatedKeyMessage().getString() + " 绕块 | " + Flat2dView.roamHint(cap) + knifeHint),
                     w / 2, h - 52, 0x99E6FF);
         } else if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER) {
             if (Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player)) {
                 gg.drawCenteredString(mc.font,
-                        Component.literal("✦ [折纸小船漂浮中] WASD 划行靠岸 · 离水后长按 Space 滑翔" + knifeHint),
+                        Component.literal("✦ [折纸小船漂浮中] WASD 划行靠岸 · 离水后长按 Space 滑翔 | " + Flat2dView.roamHint(cap) + knifeHint),
                         w / 2, h - 52, 0x77EEFF);
             } else {
                 boolean gliding = Flat2dPaperAirplaneRenderer.isPaperAirplaneActive(mc.player);
                 gg.drawCenteredString(mc.font,
                         Component.literal((gliding
                                 ? "✦ [折纸飞机滑翔中] 飞过篝火/岩浆上方可借热气流升空！| 空中 Shift 纸镖俯冲"
-                                : "✦ [二维离面] 长按 Space 纸飞机滑翔 | 空中 Shift 俯冲 | 落面贴平") + knifeHint),
+                                : "✦ [二维离面] 长按 Space 纸飞机滑翔 | 空中 Shift 俯冲") + " | " + Flat2dView.roamHint(cap) + knifeHint),
                         w / 2, h - 52, 0xFFE099);
             }
         }

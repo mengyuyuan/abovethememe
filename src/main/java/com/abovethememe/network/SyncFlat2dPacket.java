@@ -19,6 +19,10 @@ public class SyncFlat2dPacket {
     // their previous byte layout. Local coordinates retain precision near the world border.
     private static final int CONTACT = 0x40;
     private static final int FOLD = 0x20, SECTION = 0x10, AROUND = 8;
+    // Without a contact, the old AROUND flag is unused. Legacy readers already
+    // mask it off and will still render a standing, gliding or floating player.
+    private boolean freeRoam;
+    public boolean freeRoam() { return freeRoam; }
     private FoldMap.Pose fold;
     public FoldMap.Pose fold() { return fold; }
     private Vec3 feet;
@@ -76,6 +80,7 @@ public class SyncFlat2dPacket {
                 cap.getFacingPlaneYaw(),
                 cap.isFlattenedByMech()
         );
+        packet.freeRoam=cap.isFreeRoam();
         packet.fold=cap.getFold();
         return packet;
     }
@@ -128,7 +133,7 @@ public class SyncFlat2dPacket {
         buf.writeVarInt(msg.entityId);
         buf.writeBoolean(msg.is2d);
         buf.writeByte(msg.surfaceModeOrdinal | (msg.feet == null ? 0 : CONTACT)
-                | (msg.fold==null ? 0 : FOLD | (msg.fold.section()?SECTION:0) | (msg.fold.around()?AROUND:0)));
+                | (msg.fold==null ? (msg.freeRoam?AROUND:0) : FOLD | (msg.fold.section()?SECTION:0) | (msg.fold.around()?AROUND:0)));
         buf.writeByte(msg.attachedFace3d);
         buf.writeBlockPos(msg.attachedBlockPos);
         buf.writeVarInt(msg.wetTicks);
@@ -165,6 +170,8 @@ public class SyncFlat2dPacket {
                 buf.readFloat(),
                 buf.readBoolean()
         );
+        packet.freeRoam=flat && packet.surfaceModeOrdinal==IFlat2dCapability.SurfaceMode.STANDING_PAPER.ordinal()
+                && (mode&(FOLD|AROUND))==AROUND;
         if ((mode&FOLD)!=0) packet.fold=new FoldMap.Pose(buf.readShort()/65534f,buf.readShort()/65534f,
                 buf.readShort()*((float)Math.PI/32767f),(mode&SECTION)!=0,(mode&AROUND)!=0);
         if ((mode & CONTACT) != 0) {

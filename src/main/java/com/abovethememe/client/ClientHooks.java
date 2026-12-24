@@ -277,6 +277,7 @@ public final class ClientHooks {
             Flat2dCapabilityProvider.get(living).ifPresent(cap -> {
                 com.abovethememe.client.dayun.FoldFrame.receive(living,cap,pkt);
                 boolean was2d = cap.is2d();
+                boolean wasFree=cap.isFreeRoam();
                 IFlat2dCapability.SurfaceMode prevMode = cap.getSurfaceMode();
                 net.minecraft.core.Direction prevFace = cap.getAttachedFace();
                 cap.set2d(pkt.is2d());
@@ -290,6 +291,9 @@ public final class ClientHooks {
                 cap.setCharTicks(pkt.charTicks());
                 cap.setFacingPlaneYaw(pkt.facingPlaneYaw());
                 cap.setFold(pkt.fold());
+                if (living==mc.player && wasFree!=pkt.freeRoam())
+                    com.abovethememe.client.dayun.Flat2dView.freeChanged(mc,pkt.freeRoam());
+                cap.setFreeRoam(pkt.freeRoam());
                 cap.setFlattenedByMech(pkt.flattenedByMech());
                 if (living == mc.player && pkt.feet() != null && !living.isPassenger()) {
                     living.setPos(pkt.feet());

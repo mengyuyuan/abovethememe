@@ -30,6 +30,7 @@ public final class Flat2dView {
     private static boolean showing;
     private static boolean inside;
     private static LivingEntity sectionOwner;
+    private static LivingEntity resumeSurface;
     private static SurfaceWindow window;
     public static SurfaceWindow window() { return window; }
     static boolean projecting(LivingEntity p,IFlat2dCapability cap) {
@@ -93,13 +94,33 @@ public final class Flat2dView {
         showing = false;
         inside=false;
         sectionOwner=null;
+        resumeSurface=null;
         window=null;
+    }
+
+    /** F8 temporarily hands the view back to vanilla. A later F5 or F6
+     * choice takes precedence over resuming the old overhead camera. */
+    public static void freeChanged(Minecraft mc,boolean free) {
+        if (free) {
+            boolean remember=owner!=null && owner==mc.player && sectionOwner==null;
+            reset();
+            if (remember) {
+                resumeSurface=mc.player;
+                entryView=mc.options.getCameraType();
+            }
+        } else if (resumeSurface!=null) {
+            if (resumeSurface==mc.player && mc.options.getCameraType()==entryView)
+                owner=resumeSurface;
+            resumeSurface=null;
+        }
     }
 
     public static void tick(Minecraft mc) {
         boolean toggle = false;
         while (ClientSetup.FLAT_VIEW.consumeClick()) toggle = true;
         var player = mc.player;
+        if (resumeSurface!=null && (toggle || player!=resumeSurface || entryView!=mc.options.getCameraType()))
+            resumeSurface=null;
         boolean side=player!=null && Flat2dCapabilityProvider.get(player).map(IFlat2dCapability::inSection).orElse(false);
         if (side && player!=sectionOwner) {
             sectionOwner=player;
@@ -135,6 +156,11 @@ public final class Flat2dView {
                         : "hint.abovethememe.normal_view").getString();
     }
 
+    static String roamHint(IFlat2dCapability cap) {
+        return ClientSetup.FREE_ROAM.getTranslatedKeyMessage().getString()+"  "
+                +Component.translatable(cap.isFreeRoam()?"hint.abovethememe.flat_attach":"hint.abovethememe.free_roam").getString();
+    }
+
     private static boolean available(IFlat2dCapability cap) {
         return cap.is2d() && cap.getSurfaceMode() != SurfaceMode.BOUND_BOOK;
     }
@@ -157,6 +183,9 @@ public final class Flat2dView {
         var mount = player.getVehicle() instanceof DayunFlatEntity flat ? flat : null;
         boolean riding = mount != null;
         Direction face = riding ? mount.getAttachedFace() : free ? Direction.UP : cap.getAttachedFace();
+        boolean projected=!riding && !inside && !cap.inSection() && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING;
+        FoldFrame frame=projected ? FoldFrame.sample(player,cap) : null;
+        if (frame!=null) face=frame.point().face();
         Vec3 focus = (riding ? mount : player).getPosition(partial);
         if (!riding) focus = focus.add(0, face.getAxis().isHorizontal() ? .9 : .1, 0);
 
@@ -189,11 +218,7 @@ public final class Flat2dView {
         yaw = startYaw + Mth.wrapDegrees(heading - startYaw) * t;
         pitch = Mth.lerp(t, startPitch, face.getStepY() * 90f);
 
-        boolean projected=!riding && !inside && !cap.inSection() && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING;
-        if (projected) {
-            var frame=FoldFrame.sample(player,cap);
-            focus=frame.point().world();
-        }
+        if (frame!=null) focus=frame.point().world();
         if (inside || cap.inSection() || projected) {
             // A normal third-person camera cannot see between two opaque blocks.
             // Project just the occupied layer, with a small oblique angle on a single cube.
@@ -203,7 +228,8 @@ public final class Flat2dView {
             float b=around?0:projected?face.getStepY()*90f:pitch;
             double d=around?2.19:cap.inSection()?6.45:projected?5.2:4.3;
             Vec3 back=Vec3.directionFromRotation(b,a).scale(-1);
-            window=new SurfaceWindow(focus,back,a,b,d,cap.getAttachedBlockPos(),face,around,cap.inSection());
+            window=new SurfaceWindow(focus,back,a,b,d,frame==null?cap.getAttachedBlockPos():frame.point().block(),
+                    face,around,cap.inSection(),frame);
             showing=true;
             // Keep the real near plane away from block boundaries. SurfaceWindow
             // renders relative to focus, so moving this proxy never moves the slice.
@@ -213,7 +239,7 @@ public final class Flat2dView {
         double distance = clearDistance(player, focus, back, riding ? 4.25 : 4.9);
         if (!riding && !free && distance<2 && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING) {
             focus=SurfaceMotion.pose(player,cap).point(cap.getAttachedBlockPos(),face).world();
-            window=new SurfaceWindow(focus,back,yaw,pitch,4.3,cap.getAttachedBlockPos(),face,false,false);
+            window=new SurfaceWindow(focus,back,yaw,pitch,4.3,cap.getAttachedBlockPos(),face,false,false,null);
             distance=4.3;
         }
         if (distance < .2) return null;

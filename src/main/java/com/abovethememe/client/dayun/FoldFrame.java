@@ -9,6 +9,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayDeque;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -17,23 +18,66 @@ import static com.abovethememe.core.dayun.SurfaceGrid.*;
 /** Move the skin and camera along the unfolded path between server contacts.
  * A world-space lerp would put the waist temporarily inside a corner. */
 public record FoldFrame(Point point,Vec3 head,boolean around) {
-    private record Step(FoldFrame before,Vec3 travel,long start,FoldMap.Pose end) {}
-    private static final Map<LivingEntity,Step> STEPS=new WeakHashMap<>();
+    private record Step(FoldFrame before,Vec3 travel,FoldFrame after) {}
+    private static final Map<LivingEntity,Timeline<Step>> STEPS=new WeakHashMap<>();
+
+    /** Render along the simulation clock. A packet received one frame early
+     * does not discard the last frame of the preceding step. Keep one frame
+     * of headroom for a late packet, and never predict past a stopped edge. */
+    static final class Timeline<T> {
+        private static final long TICK=50_000_000L, BUFFER=16_000_000L;
+        private final ArrayDeque<T> queue=new ArrayDeque<>(3);
+        private long start;
+
+        T tail() { return queue.peekLast(); }
+
+        void append(T step,long now) {
+            // Two positions can arrive in the same frame after a render hitch.
+            // If no frame has shown a stop, carry the elapsed part of that
+            // tick forward instead of freezing the image for another buffer.
+            boolean running=!queue.isEmpty();
+            advance(now);
+            if (!running || (queue.isEmpty() && now-start>=TICK) || queue.size()>=3) {
+                // Bound the delay after a long stall or a packet burst.
+                queue.clear();
+                start=now+BUFFER;
+            }
+            queue.addLast(step);
+        }
+
+        T advance(long now) {
+            while (!queue.isEmpty() && now-start>=TICK) {
+                queue.removeFirst();
+                start+=TICK;
+            }
+            return queue.peekFirst();
+        }
+
+        double fraction(long now) {
+            return Math.max(0,Math.min(1,(now-start)/(double)TICK));
+        }
+    }
 
     public static void receive(LivingEntity p,IFlat2dCapability cap,SyncFlat2dPacket packet) {
-        if (packet.fold()==null || packet.fold().section() || cap.getFold()==null || cap.inSection()) {
+        if (packet.fold()==null || packet.fold().section() || cap.inSection()
+                || cap.getSurfaceMode()!=IFlat2dCapability.SurfaceMode.SURFACE_CLING) {
             STEPS.remove(p);
             return;
         }
-        var a=cap.getFold().point(cap.getAttachedBlockPos(),cap.getAttachedFace());
+        // A newly landed player has a contact but no saved fold until the
+        // first step. Derive its starting pose just as the renderer does.
+        var pose=SurfaceMotion.pose(p,cap);
+        var a=pose.point(cap.getAttachedBlockPos(),cap.getAttachedFace());
         var b=packet.fold().point(packet.attachedBlockPos(),packet.attachedFace());
-        if (a.equals(b)) return;
+        var previous=new FoldFrame(a,pose.head(a.face()),pose.around());
+        var nextFrame=new FoldFrame(b,packet.fold().head(b.face()),packet.fold().around());
+        if (previous.equals(nextFrame)) return;
         Vec3 delta=b.world().subtract(a.world());
-        if (delta.lengthSqr()>.88 || cap.getFold().around()!=packet.fold().around()) {
+        if (delta.lengthSqr()>.88 || pose.around()!=packet.fold().around()) {
             STEPS.remove(p);
             return;
         }
-        if (turn(cap.getFold().head(a.face()),a.face(),b.face()).dot(packet.fold().head(b.face()))<.999) {
+        if (turn(previous.head,a.face(),b.face()).dot(nextFrame.head)<.999) {
             // A double turn around a vertex has no single adjoining edge.
             STEPS.remove(p);
             return;
@@ -55,24 +99,32 @@ public record FoldFrame(Point point,Vec3 head,boolean around) {
             double length=1-a.offset().dot(normal(via.out()))-b.offset().dot(normal(back.out()));
             delta=normal(via.out()).scale(length).add(along.scale(delta.dot(along)));
         }
-        var previous=new FoldFrame(a,cap.getFold().head(a.face()),packet.fold().around());
-        STEPS.put(p,new Step(previous,delta,System.nanoTime(),packet.fold()));
+        var path=STEPS.computeIfAbsent(p,key->new Timeline<>());
+        if (path.tail()!=null && !previous.equals(path.tail().after)) {
+            path=new Timeline<>();
+            STEPS.put(p,path);
+        }
+        path.append(new Step(previous,delta,nextFrame),System.nanoTime());
     }
 
     public static FoldFrame sample(LivingEntity p,IFlat2dCapability cap) {
-        var step=STEPS.get(p);
-        if (step!=null && cap.getFold()==step.end) {
-            double t=(System.nanoTime()-step.start)/50_000_000.0;
-            if (t<1) {
-                var old=step.before;
-                var at=walk(old.point,step.travel.scale(Math.max(0,t)),
-                        edge->SurfaceMotion.adjacent(p.level(),edge,old.around)).point();
-                return new FoldFrame(at,turn(old.head,old.point.face(),at.face()),old.around);
-            }
-            STEPS.remove(p);
-        }
         var f=SurfaceMotion.pose(p,cap);
-        return new FoldFrame(f.point(cap.getAttachedBlockPos(),cap.getAttachedFace()),f.head(cap.getAttachedFace()),f.around());
+        var face=cap.getAttachedFace();
+        var current=new FoldFrame(f.point(cap.getAttachedBlockPos(),face),f.head(face),f.around());
+        var path=STEPS.get(p);
+        if (path==null) return current;
+        long now=System.nanoTime();
+        var step=path.advance(now);
+        // Wetness, heat and other state changes resend the same pose with a
+        // new Java identity. Compare the complete contact, including its block.
+        if (step==null || !current.equals(path.tail().after)) {
+            STEPS.remove(p);
+            return current;
+        }
+        var old=step.before;
+        var at=walk(old.point,step.travel.scale(path.fraction(now)),
+                edge->SurfaceMotion.adjacent(p.level(),edge,old.around)).point();
+        return new FoldFrame(at,turn(old.head,old.point.face(),at.face()),old.around);
     }
 
     public FoldMap.Pose pose() { return FoldMap.Pose.at(point,head).around(around); }

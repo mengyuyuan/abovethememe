@@ -40,10 +40,10 @@ public final class SurfaceMesh implements AutoCloseable {
         actor=p;
         base=new Matrix4f(stack.last().pose());
         origin=p.getPosition(partial).add(0,p.isCrouching()?-.125:0,0);
-        var frame=FoldFrame.sample(p,cap);
         plane=Flat2dView.projecting(p,cap)?Flat2dView.window():null;
-        var fold=plane==null?frame.pose():SurfaceMotion.pose(p,cap);
-        var pivot=plane==null?frame.point():fold.point(cap.getAttachedBlockPos(),cap.getAttachedFace());
+        var frame=plane!=null && plane.frame()!=null?plane.frame():FoldFrame.sample(p,cap);
+        var fold=frame.pose();
+        var pivot=frame.point();
         sin=(float)Math.sin(fold.angle());
         cos=(float)Math.cos(fold.angle());
         width=p.isShiftKeyDown()?.24f:1f;
