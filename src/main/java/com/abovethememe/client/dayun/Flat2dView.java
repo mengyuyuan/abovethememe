@@ -4,6 +4,7 @@ import com.abovethememe.capability.flat2d.Flat2dCapabilityProvider;
 import com.abovethememe.capability.flat2d.IFlat2dCapability;
 import com.abovethememe.capability.flat2d.IFlat2dCapability.SurfaceMode;
 import com.abovethememe.client.ClientSetup;
+import com.abovethememe.core.dayun.SurfaceGrid;
 import com.abovethememe.entity.DayunFlatEntity;
 import com.abovethememe.photo.PhotoView;
 import net.minecraft.client.CameraType;
@@ -30,7 +31,34 @@ public final class Flat2dView {
     private static float heading, yaw, pitch, startYaw, startPitch;
     private static long turnStart;
 
+    record Controls(Vec3 look, float forward, float strafe) {}
+    private record Stride(int actor, int tick, Direction face, float yaw, float forward,
+                          float strafe, Vec3 direction, boolean turned) {}
+    private static Stride held;
+
+    /** A held key follows the unfolded path. Re-pressing a key uses the new screen axes. */
+    static Controls controls(LivingEntity actor, Direction face, float forward, float strafe) {
+        boolean wall=face.getAxis().isHorizontal(), plane=owner==actor;
+        float yaw=actor.getYRot();
+        Vec3 look=Vec3.directionFromRotation(0,plane ? heading : yaw);
+        Vec3 up=SurfaceGrid.normal(Direction.UP);
+        Vec3 front=wall ? up : look;
+        Vec3 right=wall ? up.cross(SurfaceGrid.normal(face)) : look.cross(up);
+        boolean same=held!=null && held.actor==actor.getId() && actor.tickCount-held.tick>=0 && actor.tickCount-held.tick<=2
+                && held.forward==forward && held.strafe==strafe
+                && (wall || plane || Math.abs(Mth.wrapDegrees(yaw-held.yaw))<1f);
+        boolean turn=same && (held.turned || held.face!=face);
+        float raw=plane && face==Direction.DOWN ? -forward : forward;
+        Vec3 direction=turn ? SurfaceGrid.turn(held.direction,held.face,face)
+                : front.scale(raw).add(right.scale(strafe)).normalize();
+        held=new Stride(actor.getId(),actor.tickCount,face,yaw,forward,strafe,direction,turn);
+        return new Controls(look,(float)direction.dot(front),(float)direction.dot(right));
+    }
+
+    static void release() { held=null; }
+
     public static void reset() {
+        held = null;
         owner = null;
         entryView = null;
         lastFace = null;
@@ -69,11 +97,11 @@ public final class Flat2dView {
         return cap.is2d() && cap.getSurfaceMode() != SurfaceMode.BOUND_BOOK;
     }
 
+    static float heading() { return heading; }
     public static void beginFrame() { showing = false; }
     public static boolean rendering() {
         return showing && owner == Minecraft.getInstance().getCameraEntity();
     }
-    static float heading() { return heading; }
 
     public static Shot camera(Entity cameraEntity, float partial) {
         LivingEntity player = owner;

@@ -11,6 +11,8 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import com.abovethememe.core.dayun.SurfaceMotion;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -27,6 +29,26 @@ public abstract class ServerGamePacketListenerImplMixin {
 
     @Shadow
     public ServerPlayer player;
+
+    // Keep vanilla validation, look and teleport acknowledgements. Coordinates for a clinging
+    // player come only from the face walk, even in F5 or with a delayed vanilla move packet.
+    @WrapOperation(method="handleMovePlayer",at=@At(value="INVOKE",ordinal=1,
+            target="Lnet/minecraft/network/protocol/game/ServerboundMovePlayerPacket;getX(D)D"))
+    private double above$planeX(ServerboundMovePlayerPacket packet,double fallback,Operation<Double> vanilla) {
+        return SurfaceMotion.controlled(player) ? player.getX() : vanilla.call(packet,fallback);
+    }
+
+    @WrapOperation(method="handleMovePlayer",at=@At(value="INVOKE",ordinal=1,
+            target="Lnet/minecraft/network/protocol/game/ServerboundMovePlayerPacket;getY(D)D"))
+    private double above$planeY(ServerboundMovePlayerPacket packet,double fallback,Operation<Double> vanilla) {
+        return SurfaceMotion.controlled(player) ? player.getY() : vanilla.call(packet,fallback);
+    }
+
+    @WrapOperation(method="handleMovePlayer",at=@At(value="INVOKE",ordinal=1,
+            target="Lnet/minecraft/network/protocol/game/ServerboundMovePlayerPacket;getZ(D)D"))
+    private double above$planeZ(ServerboundMovePlayerPacket packet,double fallback,Operation<Double> vanilla) {
+        return SurfaceMotion.controlled(player) ? player.getZ() : vanilla.call(packet,fallback);
+    }
 
     @Shadow
     private int aboveGroundTickCount;

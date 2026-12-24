@@ -22,7 +22,7 @@ import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
-    private static final String PROTOCOL_VERSION = "41";
+    private static final String PROTOCOL_VERSION = "42";
     public static final Channel CHANNEL = new Channel();
 
     private static int nextId = 0;
@@ -279,6 +279,11 @@ public class ModNetwork {
                 (receipt,ctx)->{
                     ctx.get().enqueueWork(()->Port.unsafeRunWhenOn(net.neoforged.api.distmarker.Dist.CLIENT,
                             ()->()->com.abovethememe.client.gui.WorldWriting.answer(receipt)));
+                },Optional.of(Channel.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(),SurfaceEdges.class,SurfaceEdges::encode,SurfaceEdges::decode,
+                (receipt,ctx)->{
+                    ctx.get().enqueueWork(()->Port.unsafeRunWhenOn(net.neoforged.api.distmarker.Dist.CLIENT,
+                            ()->()->com.abovethememe.client.dayun.FoldBridgeRenderer.cuts(receipt)));
                 },Optional.of(Channel.PLAY_TO_CLIENT));
     }
 

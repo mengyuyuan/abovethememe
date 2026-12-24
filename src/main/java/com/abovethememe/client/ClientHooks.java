@@ -289,6 +289,11 @@ public final class ClientHooks {
                 cap.setCharTicks(pkt.charTicks());
                 cap.setFacingPlaneYaw(pkt.facingPlaneYaw());
                 cap.setFlattenedByMech(pkt.flattenedByMech());
+                if (living == mc.player && pkt.feet() != null && !living.isPassenger()) {
+                    living.setPos(pkt.feet());
+                    living.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+                    living.fallDistance = 0;
+                }
                 if (was2d != cap.is2d() || prevMode != cap.getSurfaceMode() || prevFace != cap.getAttachedFace()) {
                     living.refreshDimensions();
                 }

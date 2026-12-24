@@ -8,11 +8,25 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 
 import java.util.function.Supplier;
 
 public class SyncFlat2dPacket {
+    // Only the moving player's unicast carries a contact position. Ordinary snapshots keep
+    // their previous byte layout. Local coordinates retain precision near the world border.
+    private static final int CONTACT = 0x40;
+    private Vec3 feet;
+
+    public static SyncFlat2dPacket motion(LivingEntity entity, IFlat2dCapability cap) {
+        var snapshot = from(entity,cap);
+        snapshot.feet = entity.position();
+        return snapshot;
+    }
+
+    public Vec3 feet() { return feet; }
+
     private final int entityId;
     private final boolean is2d;
     private final int surfaceModeOrdinal;
@@ -103,7 +117,7 @@ public class SyncFlat2dPacket {
     public static void encode(SyncFlat2dPacket msg, FriendlyByteBuf buf) {
         buf.writeVarInt(msg.entityId);
         buf.writeBoolean(msg.is2d);
-        buf.writeByte(msg.surfaceModeOrdinal);
+        buf.writeByte(msg.surfaceModeOrdinal | (msg.feet == null ? 0 : CONTACT));
         buf.writeByte(msg.attachedFace3d);
         buf.writeBlockPos(msg.attachedBlockPos);
         buf.writeVarInt(msg.wetTicks);
@@ -111,13 +125,22 @@ public class SyncFlat2dPacket {
         buf.writeVarInt(msg.charTicks);
         buf.writeFloat(msg.facingPlaneYaw);
         buf.writeBoolean(msg.flattenedByMech);
+        if (msg.feet != null) {
+            Vec3 offset = msg.feet.subtract(Vec3.atCenterOf(msg.attachedBlockPos));
+            buf.writeFloat((float)offset.x);
+            buf.writeFloat((float)offset.y);
+            buf.writeFloat((float)offset.z);
+        }
     }
 
     public static SyncFlat2dPacket decode(FriendlyByteBuf buf) {
-        return new SyncFlat2dPacket(
-                buf.readVarInt(),
-                buf.readBoolean(),
-                buf.readByte(),
+        int entity = buf.readVarInt();
+        boolean flat = buf.readBoolean();
+        int mode = buf.readUnsignedByte();
+        var packet = new SyncFlat2dPacket(
+                entity,
+                flat,
+                mode & ~CONTACT,
                 buf.readByte(),
                 buf.readBlockPos(),
                 buf.readVarInt(),
@@ -126,6 +149,10 @@ public class SyncFlat2dPacket {
                 buf.readFloat(),
                 buf.readBoolean()
         );
+        if ((mode & CONTACT) != 0) {
+            packet.feet = Vec3.atCenterOf(packet.attachedBlockPos).add(buf.readFloat(),buf.readFloat(),buf.readFloat());
+        }
+        return packet;
     }
 
     public static void handle(SyncFlat2dPacket msg, Supplier<Channel.Context> ctx) {

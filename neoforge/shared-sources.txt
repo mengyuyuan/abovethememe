@@ -287,6 +287,10 @@ com/abovethememe/core/dayun/DayunMotion.java
 com/abovethememe/core/dayun/DayunPose.java
 com/abovethememe/core/dayun/DayunSurfacePath.java
 com/abovethememe/core/dayun/PaperWater.java
+com/abovethememe/core/dayun/PlaneBody.java
+com/abovethememe/core/dayun/SurfaceGrid.java
+com/abovethememe/core/dayun/SurfaceMotion.java
+com/abovethememe/network/SurfaceEdges.java
 com/abovethememe/core/egg/EggBond.java
 com/abovethememe/core/egg/EggCord.java
 com/abovethememe/core/egg/EggFrame.java

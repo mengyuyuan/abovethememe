@@ -253,7 +253,7 @@ public final class Flat2dSurfaceTransitionTracker {
         float cy = Mth.clamp(base.height * 0.5f, 0.25f, 2.8f);
         Direction face = flatCap.getAttachedFace();
 
-        if (mode == SurfaceMode.WALL_SPLAT && face == Direction.UP) {
+        if ((mode == SurfaceMode.WALL_SPLAT || mode == SurfaceMode.SURFACE_CLING) && face == Direction.UP) {
             return new PoseTarget(new Quaternionf(), 0.0f, -0.025f, 0.0f, 0.0f, 0.0f, 1.22f, 0.03f, 1.22f);
         }
 
@@ -324,7 +324,7 @@ public final class Flat2dSurfaceTransitionTracker {
         SurfaceMode mode = flatCap.getSurfaceMode();
         Direction face = flatCap.getAttachedFace();
 
-        if (mode == SurfaceMode.WALL_SPLAT && face == Direction.UP) {
+        if ((mode == SurfaceMode.WALL_SPLAT || mode == SurfaceMode.SURFACE_CLING) && face == Direction.UP) {
             poseStack.translate(0.0f, 0.03f, 0.0f);
             poseStack.scale(1.22f, 0.03f, 1.22f);
             return;

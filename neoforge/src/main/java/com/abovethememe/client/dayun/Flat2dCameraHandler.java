@@ -223,9 +223,9 @@ public class Flat2dCameraHandler {
                 return;
             }
             SurfaceProbe probe = findAdjacentSurface(mc);
-            if (cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING || probe != null) {
-                Direction face = probe != null ? probe.face : cap.getAttachedFace();
-                BlockPos pos = probe != null ? probe.support : cap.getAttachedBlockPos();
+            if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER && probe != null) {
+                Direction face = probe.face;
+                BlockPos pos = probe.support;
                 mc.player.setDeltaMovement(Vec3.ZERO);
                 ModNetwork.sendToServer(new Flat2dInputPacket(
                         Flat2dInputPacket.Action.TOGGLE_CLING,
@@ -344,47 +344,24 @@ public class Flat2dCameraHandler {
                         cap.getAttachedFace().get3DDataValue(),
                         cap.getAttachedBlockPos(),
                         0, 0, 0, 0, 0, mc.player.getYRot()));
-                return;
             }
 
             float fwd = (mc.options.keyUp.isDown() ? 1.0f : 0.0f) - (mc.options.keyDown.isDown() ? 1.0f : 0.0f);
             float str = (mc.options.keyRight.isDown() ? 1.0f : 0.0f) - (mc.options.keyLeft.isDown() ? 1.0f : 0.0f);
-            Vec3 look = mc.player.getLookAngle();
             if (Math.abs(fwd) > 0.05f || Math.abs(str) > 0.05f) {
-                // Smooth client prediction matching server tangent velocity
                 Direction face = cap.getAttachedFace();
-                Vec3 n = new Vec3(face.getStepX(), face.getStepY(), face.getStepZ());
-                Vec3 fVec;
-                Vec3 rVec;
-                if (face.getAxis() == Direction.Axis.Y) {
-                    if (Flat2dView.rendering()) {
-                        // Both prediction and SURFACE_MOVE must use the same screen axes.
-                        look = Vec3.directionFromRotation(0, Flat2dView.heading());
-                        if (face == Direction.DOWN) fwd = -fwd;
-                    }
-                    fVec = new Vec3(look.x, 0.0, look.z);
-                    fVec = fVec.lengthSqr() < 1e-4 ? new Vec3(0, 0, 1) : fVec.normalize();
-                    rVec = fVec.cross(new Vec3(0, 1, 0)).normalize();
-                } else {
-                    fVec = new Vec3(0.0, 1.0, 0.0);
-                    rVec = fVec.cross(n).normalize();
-                }
-                Vec3 desired = fVec.scale(fwd).add(rVec.scale(str));
-                if (desired.lengthSqr() > 1e-4) {
-                    SurfaceCategory cat = Flat2dSurfaceMatrix.classify(mc.level, cap.getAttachedBlockPos(),
-                            mc.level.getBlockState(cap.getAttachedBlockPos()), cap.getAttachedFace());
-                    float mult = Flat2dSurfaceMatrix.getSpeedMultiplier(cat, cap.getWetTicks() > 0);
-                    desired = desired.normalize().scale(0.24 * mult);
-                }
-                mc.player.setDeltaMovement(desired);
-
+                var input=Flat2dView.controls(mc.player,face,fwd,str);
+                Vec3 look=input.look();
+                // Only the server knows which of the nearby edges are currently cut.
+                mc.player.setDeltaMovement(Vec3.ZERO);
                 ModNetwork.sendToServer(new Flat2dInputPacket(
                         Flat2dInputPacket.Action.SURFACE_MOVE,
                         face.get3DDataValue(),
                         cap.getAttachedBlockPos(),
                         (float) look.x, (float) look.y, (float) look.z,
-                        str, fwd, mc.player.getYRot()));
+                        input.strafe(), input.forward(), mc.player.getYRot()));
             } else {
+                Flat2dView.release();
                 mc.player.setDeltaMovement(Vec3.ZERO);
             }
         }
@@ -476,7 +453,7 @@ public class Flat2dCameraHandler {
                 String sneak = mc.options.keyShift.getTranslatedKeyMessage().getString();
                 String text = boat ? "靠岸后  " + jump + "  滑翔" : wet ? "纸面湿透了  ·  靠火烘干"
                         : flying ? sneak + "  俯冲    热气流上升" : cap.getSurfaceMode() == SurfaceMode.SURFACE_CLING ?
-                          jump + "  弹起    " + sneak + "  穿缝" : "长按 " + jump + "  滑翔";
+                          jump + "  贴面冲刺    " + sneak + "  穿缝" : "长按 " + jump + "  滑翔";
                 AnomalyHud.hint(gg, text + "    " + Flat2dView.hint() + "    Alt  更多", h - 56, boat || wet ? 0xb8eeff : 0xfbe5b4, AnomalyHud.Hint.FLAT.opacity());
             }
             return;
@@ -525,7 +502,7 @@ public class Flat2dCameraHandler {
                 matTag += " · [湿透滑落·靠火烘干]";
             }
             gg.drawCenteredString(mc.font,
-                    Component.literal("✦ [二维贴面: " + faceName + matTag + "] WASD 游走过拐角 | Shift 穿门缝 | Space 弹起" + knifeHint),
+                    Component.literal("✦ [二维贴面: " + faceName + matTag + "] WASD 游走过拐角 | Shift 穿门缝 | Space 贴面冲刺" + knifeHint),
                     w / 2, h - com.abovethememe.client.gui.HudSpace.surfaceMargin(mc), 0x99E6FF);
         } else if (cap.getSurfaceMode() == SurfaceMode.STANDING_PAPER) {
             if (Flat2dPaperAirplaneRenderer.isPaperBoatActive(mc.player)) {
@@ -537,7 +514,7 @@ public class Flat2dCameraHandler {
                 gg.drawCenteredString(mc.font,
                         Component.literal((gliding
                                 ? "✦ [折纸飞机滑翔中] 飞过篝火/岩浆上方可借热气流升空！| 空中 Shift 纸镖俯冲"
-                                : "✦ [二维纸片飘落中] 长按 Space 纸飞机滑翔 | 空中 Shift 俯冲 | 落面贴平") + knifeHint),
+                                : "✦ [二维离面] 长按 Space 纸飞机滑翔 | 空中 Shift 俯冲 | 落面贴平") + knifeHint),
                         w / 2, h - com.abovethememe.client.gui.HudSpace.surfaceMargin(mc), 0xFFE099);
             }
         }
