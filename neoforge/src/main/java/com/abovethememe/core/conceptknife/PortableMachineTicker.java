@@ -193,6 +193,7 @@ public final class PortableMachineTicker {
         var previous = tag.getCompound(TAG_UI_BE_NBT);
         var state = tag.get(TAG_UI_STATE_NBT);
         if (!advance(level, holder.blockPosition(), tag, level.getGameTime(), false)) return false;
+        PaperCargo.advanced(level,stack,tag);
         // A dropped item already stores exact server progress. Avoid rebroadcasting its entire
         // inventory to every observer just because a timer changed. Pickup gets the current tag.
         if (!(holder instanceof ItemEntity) || state != tag.get(TAG_UI_STATE_NBT)) return true;

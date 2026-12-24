@@ -24,6 +24,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ServerPlayer.class)
 public abstract class ServerPlayerMixin {
+    @Inject(method="readAdditionalSaveData", at=@At("TAIL"))
+    private void above$recoverInventoryBeforeTracking(CallbackInfo ci) {
+        var player=(ServerPlayer)(Object)this;
+        com.abovethememe.core.conceptknife.PaperCargo.prepareMenu(player,player.inventoryMenu);
+    }
+
+    @Inject(method="initMenu", at=@At("HEAD"))
+    private void above$recoverMachinePaper(AbstractContainerMenu menu, CallbackInfo ci) {
+        com.abovethememe.core.conceptknife.PaperCargo.prepareMenu((ServerPlayer)(Object)this,menu);
+    }
+
     @Inject(method="die", at=@At("TAIL"))
     private void above$passOnServerPlayer(net.minecraft.world.damagesource.DamageSource source,CallbackInfo ci) {
         com.abovethememe.core.conceptknife.ActionInheritance.died((ServerPlayer)(Object)this);

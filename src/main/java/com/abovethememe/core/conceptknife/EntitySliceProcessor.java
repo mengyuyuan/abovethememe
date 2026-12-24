@@ -176,6 +176,8 @@ public final class EntitySliceProcessor {
         data.remove(LivingEnchantments.STORED);
         data.remove(ArmorShell.LEARNED);
         data.remove(MountArmor.LEARNED);
+        data.remove(PlayerProcesses.RAIN);
+        data.remove(PlayerMaterials.LEARNED);
         data.remove(LoomPattern.LEARNED);
         data.remove(UpgradePart.LEARNED);
         data.remove(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI);

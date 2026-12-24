@@ -256,6 +256,7 @@ public final class BlockUiGraftManager {
 
     public static final class BlockUiGraftSavedData extends SavedData {
         private final Map<Long, UiGraftRecord> records = new ConcurrentHashMap<>();
+        CompoundTag cargo = new CompoundTag();
 
         public static BlockUiGraftSavedData get(ServerLevel level) {
             return level.getDataStorage().computeIfAbsent(new net.minecraft.world.level.saveddata.SavedData.Factory<>(BlockUiGraftSavedData::new, (tag, provider) -> BlockUiGraftSavedData.load(tag)), DATA_NAME);
@@ -263,6 +264,7 @@ public final class BlockUiGraftManager {
 
         public static BlockUiGraftSavedData load(CompoundTag tag) {
             BlockUiGraftSavedData data = new BlockUiGraftSavedData();
+            data.cargo = tag.getCompound("machineCargo");
             ListTag list = tag.getList("uiGrafts", Tag.TAG_COMPOUND);
             for (int i = 0; i < list.size(); i++) {
                 CompoundTag e = list.getCompound(i);
@@ -281,6 +283,7 @@ public final class BlockUiGraftManager {
                 list.add(item);
             }
             tag.put("uiGrafts", list);
+            if (!cargo.isEmpty()) tag.put("machineCargo",cargo.copy());
             return tag;
         }
     }
@@ -635,7 +638,9 @@ public final class BlockUiGraftManager {
     /** Never inspect a mounted machine at the landing coordinate. It can belong to another host. */
     private static void refundFalling(ServerLevel level, BlockPos pos, UiGraftRecord rec) {
         if (rec.returnable) {
-            Block.popResource(level,pos,machinePaper(rec,new MachineSnapshot(rec.sourceBlockStateTag,rec.blockEntityNbt)));
+            var paper = machinePaper(rec,new MachineSnapshot(rec.sourceBlockStateTag,rec.blockEntityNbt));
+            PaperCargo.archive(level,paper);
+            Block.popResource(level,pos,paper);
         } else if (rec.hasBlockEntity && !rec.remoteLink && rec.validSource()) {
             var state = rec.resolveUiState();
             var machine = VirtualMachineScope.create(level,pos,state,rec.blockEntityNbt);
@@ -656,6 +661,10 @@ public final class BlockUiGraftManager {
     // =========================================================================
 
     public static boolean graftUiPaperOntoBlock(ServerLevel sl, ServerPlayer sp, BlockPos pos, ItemStack paper) {
+        return graftUiPaperOntoBlock(sl,sp,pos,paper,false);
+    }
+
+    static boolean graftUiPaperOntoBlock(ServerLevel sl, ServerPlayer sp, BlockPos pos, ItemStack paper, boolean recovery) {
         var returned = BlockReturn.apply(sl, pos, sp, paper, false);
         if (returned != net.minecraft.world.InteractionResult.PASS) return returned.consumesAction();
         BlockState hostState = sl.getBlockState(pos);
@@ -693,7 +702,7 @@ public final class BlockUiGraftManager {
         }
 
         UiGraftRecord rec = new UiGraftRecord(srcId, stateTag, srcName, hasBe, beNbt, remote, rDim, rPos);
-        rec.returnable = !sp.getAbilities().instabuild;
+        rec.returnable = recovery || !sp.getAbilities().instabuild;
         if (tag.getBoolean(MUTED)) rec.machineData.putBoolean(MUTED,true);
         rec.hostId = String.valueOf(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(hostState.getBlock()));
         if (!rec.validSource() || !BlockSeverSaveAndSync(sl, pos, rec)) {
@@ -1800,6 +1809,7 @@ public final class BlockUiGraftManager {
                 dropMachineContents(sl,pos,getVirtualBlockEntity(sl,pos));
             clearGraft(sl,pos);
             if (!paper.isEmpty()) {
+                PaperCargo.archive(sl,paper);
                 if (receiver == null || !receiver.getInventory().add(paper)) Block.popResource(sl,pos,paper);
                 if (receiver != null) receiver.getInventory().setChanged();
             }

@@ -19,8 +19,9 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.KIND_RULE;
 /** Only the normal mining calculation reads this override. All other hardness queries stay native. */
 public final class MiningException implements RuleLayer {
     static final String PREFIX="mining_exception:";
+    static final String IMMUNE="bio:mining_exemption";
     private static final String TITLE="普通采掘豁免";
-    private static final String HINT="贴给方块后普通挖掘不再积累进度。硬度、爆炸抗性和概念刀斜劈各自独立。";
+    private static final String HINT="贴给方块后普通挖掘不再积累进度。玩家可免疫镐、锹的直接挖击，方块化后也挖不走。";
 
     @Override public String prefix() { return PREFIX; }
 
@@ -53,11 +54,22 @@ public final class MiningException implements RuleLayer {
         var state=f.level().getBlockState(f.pos());
         if (state.isAir() || !key.equals(ticket(state)) || !present(f,state)) return ItemStack.EMPTY;
         toggle(f);
-        return paper("mine",TITLE,HINT);
+        return sheet();
     }
 
+    static ItemStack sheet() { return ConceptRules.paper(PREFIX+"mine",TITLE,HINT); }
+
     @Override public boolean apply(Focus f,ItemStack sheet,String key) {
-        if (!f.block() || !key.equals("mine")) return false;
+        if (!key.equals("mine")) return false;
+        if (f.target() instanceof net.minecraft.server.level.ServerPlayer player) {
+            if (!ConceptKnifeDispatcher.canPlayerConceptAttack(f.actor(),player)) return false;
+            var cap=com.abovethememe.capability.sever.SeveredCapabilityProvider.get(player).orElse(null);
+            if (cap==null || cap.getBorrowedBioPassives().contains(IMMUNE)) return false;
+            cap.addBorrowedBioPassive(IMMUNE);
+            ConceptKnifeDispatcher.syncAndPersist(player,cap);
+            return true;
+        }
+        if (!f.block()) return false;
         var state=f.level().getBlockState(f.pos());
         if (state.isAir() || present(f,state)) return false;
         toggle(f);

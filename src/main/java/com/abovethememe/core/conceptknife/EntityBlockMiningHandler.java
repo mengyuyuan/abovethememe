@@ -287,6 +287,16 @@ public final class EntityBlockMiningHandler {
             return;
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(victim).orElse(null);
+        if (cap!=null && cap.getBorrowedBioPassives().contains(MiningException.IMMUNE)
+                && !event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)
+                && event.getSource().getDirectEntity() instanceof Player attacker
+                && !ConceptKnifeDispatcher.isUsingConceptKnife(attacker)) {
+            var tool=attacker.getMainHandItem();
+            if (tool.is(net.minecraft.tags.ItemTags.PICKAXES) || tool.is(net.minecraft.tags.ItemTags.SHOVELS)) {
+                event.setCanceled(true);
+                return;
+            }
+        }
         if (cap == null || !cap.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_HARDNESS)) {
             return;
         }
@@ -423,6 +433,7 @@ public final class EntityBlockMiningHandler {
         if (cap == null || !cap.hasBorrowedTrait(ISeveredCapability.TRAIT_BLOCK_HARDNESS)) {
             return false;
         }
+        if (cap.getBorrowedBioPassives().contains(MiningException.IMMUNE)) return false;
         float hardness = cap.getBorrowedBlockHardness();
         BlockState mimic = resolveMimicState(cap.getBorrowedBlockId());
         if (hardness < 0.0f) {

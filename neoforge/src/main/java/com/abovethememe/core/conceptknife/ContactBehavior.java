@@ -249,7 +249,7 @@ public final class ContactBehavior {
             LIVING = WORLD+"entity/LivingEntity", STATE = WORLD+"level/block/state/BlockState",
             LEVEL = WORLD+"level/Level", POS = "net/minecraft/core/BlockPos", VEC = WORLD+"phys/Vec3",
             SOURCES = WORLD+"damagesource/DamageSources", SOURCE = WORLD+"damagesource/DamageSource",
-            STATUS = WORLD+"effect/MobEffect", DOSE = STATUS+"Instance",
+            STATUS = WORLD+"effect/MobEffect", DOSE = STATUS+"Instance", HOLDER = "net/minecraft/core/Holder",
             PROPERTY = WORLD+"level/block/state/properties/", REGISTRY = "net/neoforged/neoforge/registries/DeferredHolder";
     private static final String STEP = "(L"+LEVEL+";L"+POS+";L"+STATE+";L"+ENTITY+";)V";
     private static final String INSIDE = "(L"+STATE+";L"+LEVEL+";L"+POS+";L"+ENTITY+";)V";
@@ -343,7 +343,7 @@ public final class ContactBehavior {
                 if (owner.equals(ENTITY+"Type") && desc.equals("L"+ENTITY+"Type;")) return;
                 if (owner.equals(WORLD+"Difficulty") && name.equals("PEACEFUL")
                         && desc.equals("L"+WORLD+"Difficulty;")) return;
-                if (owner.equals(STATUS+"s") && desc.equals("L"+STATUS+";")) return;
+                if (owner.equals(STATUS+"s") && desc.equals("L"+HOLDER+";")) return;
                 // Spore 2.2.0j checks its own immunity and blacklist in a cached
                 // predicate. Only these bodies may read that specific selector.
                 if (owner.equals(SPORE_HELPERS+"Utilities") && name.equals("TARGET_SELECTOR")
@@ -380,7 +380,7 @@ public final class ContactBehavior {
                 case "setDeltaMovement","m_20256_" -> desc.equals("(L"+VEC+";)V") ? MOTION : REJECT;
                 case "setTicksFrozen","m_146917_" -> desc.equals("(I)V") ? FREEZE : REJECT;
                 case "addEffect","m_7292_" -> desc.equals("(L"+DOSE+";)Z") ? EFFECT : REJECT;
-                case "hasEffect","m_21023_" -> desc.equals("(L"+STATUS+";)Z") ? NONE : REJECT;
+                case "hasEffect","m_21023_" -> desc.equals("(L"+HOLDER+";)Z") ? NONE : REJECT;
                 case "getMaxHealth","m_21233_" -> desc.equals("()F") ? NONE : REJECT;
                 case "getDeltaMovement","m_20184_" -> desc.equals("()L"+VEC+";") ? NONE : REJECT;
                 case "getTicksFrozen","m_146888_" -> desc.equals("()I") ? NONE : REJECT;
@@ -416,8 +416,8 @@ public final class ContactBehavior {
             case WORLD+"item/enchantment/EnchantmentHelper" -> ("hasFrostWalker".equals(name) || "m_44938_".equals(name))
                     && desc.equals("(L"+LIVING+";)Z") ? NONE : REJECT;
             case REGISTRY -> name.equals("get") && desc.equals("()Ljava/lang/Object;") ? NONE : REJECT;
-            case DOSE -> name.equals("<init>") && (desc.equals("(L"+STATUS+";II)V")
-                    || desc.equals("(L"+STATUS+";I)V")) ? NONE : REJECT;
+            case DOSE -> name.equals("<init>") && (desc.equals("(L"+HOLDER+";II)V")
+                    || desc.equals("(L"+HOLDER+";I)V")) ? NONE : REJECT;
             case "java/lang/Boolean" -> name.equals("booleanValue") && desc.equals("()Z") ? NONE : REJECT;
             case "java/lang/Integer" -> name.equals("intValue") && desc.equals("()I") ? NONE : REJECT;
             case "java/lang/Math" -> name.equals("abs") && desc.equals("(D)D") ? NONE : REJECT;

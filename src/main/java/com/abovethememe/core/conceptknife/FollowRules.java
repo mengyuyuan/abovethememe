@@ -46,7 +46,7 @@ public final class FollowRules implements RuleLayer {
         }
         String hint(String part) {
             String who=STEP.equals(part) ? "单独赋予时追随最近的玩家。"
-                    : owner() ? "认准原主人。无主时认准取纸人。" : "沿用原种类对玩家两手的诱饵判定。";
+                    : owner() ? "认准原主人。无主时认准取纸人。贴给本人时改认最近的其他玩家。" : "沿用原种类对玩家两手的诱饵判定。";
             return who+(SENSE.equals(part) ? "只注视或标出目标，方块输出红石。" :
                     "生物寻路，玩家靠近，扔出的物品追人，方块引导附近掉落物。")
                     +(ALL.equals(part) ? "方块还会输出红石。" : "")

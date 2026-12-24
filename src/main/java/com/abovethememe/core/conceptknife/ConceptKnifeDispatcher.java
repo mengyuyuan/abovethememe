@@ -233,6 +233,7 @@ public class ConceptKnifeDispatcher {
         entity.getPersistentData().put("abovethememe:severed", serialized);
         if (!entity.level().isClientSide) {
             CompoundTag syncTag = serialized.copy();
+            syncTag.remove("cutSources");
             syncTag.remove("borrowedContainerTag");
             ModNetwork.sendToTracking(entity, new SeverSyncPacket(entity.getId(), syncTag));
         }
@@ -1326,6 +1327,7 @@ public class ConceptKnifeDispatcher {
             return;
         }
         ItemStack remaining = item.copy();
+        PaperCargo.archive(level,remaining);
         if (receiver != null) {
             if (GraftWeave.sheet(item) && CutOrigin.read(ConceptRules.data(item))!=null)
                 com.abovethememe.yulong.FieldLog.cut(receiver);
@@ -1935,7 +1937,8 @@ public class ConceptKnifeDispatcher {
                     OpenTraitSeverScreenPacket.KIND_SELF_BORROWED, 0, activeSkill.length() > 243
                             ? ModMechanicInspector.transferKey(activeSkill) : "active_skill:" + activeSkill,
                     "[已学技能] " + NativeMobMechanicEngine.extractSkillLabel(activeSkill),
-                    activeSkill.startsWith(KnifeCombatMemory.VOLLEY + "|")
+                    PlayerMaterials.skill(activeSkill) ? "V 选择 · G 给主手一件物品加配方印记 · 再按擦去 · 切下取回"
+                    : activeSkill.startsWith(KnifeCombatMemory.VOLLEY + "|")
                             ? activeSkill.substring(KnifeCombatMemory.VOLLEY.length() + 1).split("[;|]", 2)[0]
                             + " · V 切换 · G 释放 · 切下可取回" : "按 V 切换，按 G 释放，切下可取回", false
             ));
@@ -2866,8 +2869,14 @@ public class ConceptKnifeDispatcher {
                             .findFirst().orElse("");
             if (spec.startsWith("open_grafted_ui|") && BlockUiGraftManager.isPortableOpen(target)) return;
             if (cap.getBorrowedActiveSkills().contains(spec) && !isAutoBundledActiveSkill(cap, spec)) {
-                cap.removeBorrowedActiveSkill(spec);
-                if (spec.startsWith("open_grafted_ui|")
+                if (PlayerProcesses.GROWTH.equals(spec)) {
+                    backPaper=PlayerProcesses.growthPaper();
+                } else if (PlayerMeasures.skill(spec)) {
+                    backPaper=PlayerMeasures.take(target,cap,spec,srcName);
+                } else if (PlayerMaterials.skill(spec)) {
+                    backPaper=PlayerMaterials.take(target,spec);
+                    if (backPaper.isEmpty()) return;
+                } else if (spec.startsWith("open_grafted_ui|")
                         && target.getPersistentData().contains(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI, Tag.TAG_COMPOUND)) {
                     CompoundTag uiTag = target.getPersistentData()
                             .getCompound(PlayerUniversalTraitHandler.TAG_PLAYER_GRAFTED_UI).copy();
@@ -2877,6 +2886,7 @@ public class ConceptKnifeDispatcher {
                 } else {
                     backPaper = JsonTraitPaperItem.createNativeSkillPaper(spec, srcName);
                 }
+                cap.removeBorrowedActiveSkill(spec);
             }
         } else if (keySpec.startsWith("bio:")) {
             String bio = keySpec.substring(4);
@@ -2998,6 +3008,10 @@ public class ConceptKnifeDispatcher {
                     ISeveredCapability.TRAIT_BLOCK_SPECIAL, "climate_nether", "下界炽热蒸发气候 (Nether Heat)", srcName);
             case EntityConceptRulesHandler.BIO_CLIMATE_COLD -> JsonTraitPaperItem.createGenericConceptPaper(
                     ISeveredCapability.TRAIT_BLOCK_SPECIAL, "climate_cold", "极寒暴雪冻冰气候 (Arctic Cold)", srcName);
+            case MiningException.IMMUNE -> MiningException.sheet();
+            case ArrowRules.INNATE -> ArrowRules.innatePaper();
+            case PlayerUniversalTraitHandler.BIO_OPAQUE -> JsonTraitPaperItem.createGenericConceptPaper(
+                    ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_opaque", "不透明遮光性 (Opacity)", srcName);
             case EntityConceptRulesHandler.BIO_TRANSPARENT_BODY -> JsonTraitPaperItem.createGenericConceptPaper(
                     ISeveredCapability.TRAIT_BLOCK_SPECIAL, "block_transparent", "透明透光性 (Transparency)", srcName);
             case EntityConceptRulesHandler.BIO_EXPLOSIVE_BODY -> JsonTraitPaperItem.createGenericConceptPaper(

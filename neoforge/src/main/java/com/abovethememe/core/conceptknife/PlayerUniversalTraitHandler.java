@@ -93,6 +93,7 @@ public final class PlayerUniversalTraitHandler {
     public static final String BIO_ALWAYS_EAT = "bio:always_eat";
     public static final String BIO_ITEM_FOIL = "bio:item_foil";
     public static final String BIO_ITEM_FIRE_RESISTANT = "bio:item_fire_resistant";
+    public static final String BIO_OPAQUE = "bio:opaque_body";
     public static final String BIO_ITEM_STACK_MAGNET = "bio:item_stack_magnet";
     public static final String BIO_ITEM_STACK_HEAVY = "bio:item_stack_heavy";
     public static final String BIO_ITEM_FUEL = "bio:item_fuel";
@@ -132,7 +133,7 @@ public final class PlayerUniversalTraitHandler {
 
     @Nullable
     public static Component applyItemTraitToEntity(ServerLevel sl, LivingEntity target, ItemStack paper) {
-        if (IngredientPower.paper(StackData.getTag(paper))) return null;
+        if (IngredientPower.paper(ConceptRules.data(paper))) return PlayerMaterials.learn(target,paper);
         if (UpgradePart.paper(StackData.getTag(paper))) return UpgradePart.learn(target,paper);
         if (MountArmor.paper(StackData.getTag(paper))) return MountArmor.learn(target,paper);
         if (LoomPattern.paper(StackData.getTag(paper))) return LoomPattern.learn(target,paper);
@@ -821,6 +822,10 @@ public final class PlayerUniversalTraitHandler {
             newPd.put(UpgradePart.LEARNED,oldPd.getList(UpgradePart.LEARNED,Tag.TAG_COMPOUND).copy());
         if (oldPd.contains(MountArmor.LEARNED,Tag.TAG_LIST))
             newPd.put(MountArmor.LEARNED,oldPd.getList(MountArmor.LEARNED,Tag.TAG_COMPOUND).copy());
+        if (oldPd.contains(PlayerProcesses.RAIN,Tag.TAG_COMPOUND))
+            newPd.put(PlayerProcesses.RAIN,oldPd.getCompound(PlayerProcesses.RAIN).copy());
+        if (oldPd.contains(PlayerMaterials.LEARNED,Tag.TAG_COMPOUND))
+            newPd.put(PlayerMaterials.LEARNED,oldPd.getCompound(PlayerMaterials.LEARNED).copy());
         if (oldPd.contains(LoomPattern.LEARNED,Tag.TAG_LIST))
             newPd.put(LoomPattern.LEARNED,oldPd.getList(LoomPattern.LEARNED,Tag.TAG_COMPOUND).copy());
         if (oldPd.contains(ArmorShell.LEARNED,Tag.TAG_LIST))
@@ -858,6 +863,11 @@ public final class PlayerUniversalTraitHandler {
         }
         int phase = living.tickCount + living.getId();
 
+        if (cap.getBorrowedBioPassives().contains(BIO_OPAQUE) && !living.isSpectator()
+                && living.hasEffect(MobEffects.INVISIBILITY)) {
+            living.removeEffect(MobEffects.INVISIBILITY);
+            living.setInvisible(false);
+        }
         if (cap.getBorrowedBioPassives().contains(BIO_ITEM_FIRE_RESISTANT)) {
             if (living.getRemainingFireTicks() > 0) {
                 living.clearFire();

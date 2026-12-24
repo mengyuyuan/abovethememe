@@ -29,19 +29,44 @@ final class MachineTransfer {
 
     private MachineTransfer() {}
 
+    // Byte length alone misses the allocation cost of lists and nested item tags.
+    // Round trip the real stack codec before touching any inventory, energy or fluid.
+    static boolean fits(ServerLevel level, ItemStack paper) {
+        var bytes = io.netty.buffer.Unpooled.buffer(512, 2 * 1024 * 1024);
+        try {
+            var buf = new net.minecraft.network.FriendlyByteBuf(bytes);
+            buf.writeItem(paper);
+            var decoded = buf.readItem();
+            return !buf.isReadable() && ItemStack.matches(paper,decoded);
+        } catch (RuntimeException | LinkageError unreadable) {
+            return false;
+        } finally {
+            bytes.release();
+        }
+    }
+
     static ItemStack cut(ServerLevel level, BlockPos pos, BlockState state, String name, int mask) {
+        return cut(level,pos,state,name,mask,null);
+    }
+
+    static ItemStack cut(ServerLevel level, BlockPos pos, BlockState state, String name, int mask,
+                         @Nullable BlockReturn.Cut origin) {
         if (!BlockUiGraftManager.hasUiOrInteractiveFunction(level,pos,state)) return ItemStack.EMPTY;
         var id = ForgeRegistries.BLOCKS.getKey(state.getBlock());
         if (id == null) return ItemStack.EMPTY;
         var be = state.hasBlockEntity() ? level.getChunkAt(pos).getBlockEntity(pos) : null;
         if (be == null && state.hasBlockEntity()) return ItemStack.EMPTY;
         if (MachineWait.attached(be)) return ItemStack.EMPTY;
-        var payload = be != null ? take(level,pos,state,be) : new CompoundTag();
+        java.util.function.Function<CompoundTag, ItemStack> build = payload -> {
+            var paper = JsonTraitPaperItem.createBlockUiPaper(id.toString(),name,NbtUtils.writeBlockState(state),
+                    be != null,payload,level.dimension().location().toString(),pos.asLong());
+            if ((mask & BlockEssence.AMBIENT) != 0) paper.getOrCreateTag().putBoolean(BlockUiGraftManager.MUTED,true);
+            if (origin != null) origin.stamp(level,pos,state,BlockMechanicManager.BLOCK_UI,paper);
+            return paper;
+        };
+        var payload = be != null ? take(level,pos,state,be,tag -> fits(level,build.apply(tag))) : new CompoundTag();
         if (payload == null) return ItemStack.EMPTY;
-
-        var paper = JsonTraitPaperItem.createBlockUiPaper(id.toString(),name,NbtUtils.writeBlockState(state),
-                be != null,payload,level.dimension().location().toString(),pos.asLong());
-        if ((mask & BlockEssence.AMBIENT) != 0) paper.getOrCreateTag().putBoolean(BlockUiGraftManager.MUTED,true);
+        var paper = build.apply(payload);
         BlockMechanicManager.setBlockFlag(level,pos,BlockMechanicManager.BLOCK_UI);
         if (cooking(be,payload) && state.hasProperty(BlockStateProperties.LIT))
             level.setBlock(pos,state.setValue(BlockStateProperties.LIT,false),3);
@@ -118,12 +143,14 @@ final class MachineTransfer {
                 && state.contains("CookTimeTotal",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC);
     }
 
-    @Nullable private static CompoundTag take(ServerLevel level, BlockPos pos, BlockState state, BlockEntity be) {
+    @Nullable private static CompoundTag take(ServerLevel level, BlockPos pos, BlockState state, BlockEntity be,
+                                             java.util.function.Predicate<CompoundTag> transferable) {
         CompoundTag snapshot = null;
         boolean dirty = false;
         boolean success = false;
         try {
             snapshot = be.saveWithFullMetadata();
+            if (!transferable.test(snapshot)) return null;
             var trial = VirtualMachineScope.create(level,pos,state,snapshot);
             if (trial == null) return null;
             try {

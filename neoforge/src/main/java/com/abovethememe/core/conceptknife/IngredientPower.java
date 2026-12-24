@@ -118,10 +118,11 @@ public final class IngredientPower {
                 || RecipeProjection.project(vanilla,grid)!=grid) return vanilla;
         for (int slot=0;slot<grid.size();slot++) {
             var stack=grid.getItem(slot);
-            if (!InheritanceEngine.tagged(stack)) continue;
+            var mark=PlayerMaterials.imprint(stack);
+            if (mark==null && !InheritanceEngine.tagged(stack)) continue;
             var rows=ConceptItemGrafting.getGraftedTraitsTag(stack);
-            for (int i=0;i<Math.min(64,rows.size());i++) {
-                var row=rows.getCompound(i);
+            for (int i=mark==null?0:-1;i<Math.min(64,rows.size());i++) {
+                var row=i<0 ? mark : rows.getCompound(i);
                 if (!row.getString("keyId").startsWith(KEY) || !descriptorMatches(row)) continue;
                 var id=ResourceLocation.tryParse(row.getCompound("paperTag").getString(TAG_SOURCE_ITEM_ID));
                 if (id==null || !net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(id)) continue;
@@ -267,6 +268,13 @@ public final class IngredientPower {
         return true;
     }
 
+    static boolean available(CompoundTag data) {
+        try {
+            var sample=proxy(data);
+            return !sample.isEmpty() && nativeMaterial(sample);
+        } catch (RuntimeException | LinkageError unavailable) { return false; }
+    }
+
     private static ItemStack proxy(CompoundTag data) {
         var id = ResourceLocation.tryParse(data.getString(TAG_SOURCE_ITEM_ID));
         if (id==null || !net.minecraft.core.registries.BuiltInRegistries.ITEM.containsKey(id) || net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id).orElse(null)==Items.AIR) return ItemStack.EMPTY;
@@ -276,7 +284,7 @@ public final class IngredientPower {
     public static boolean altered(ItemStack stack) {
         if (stack==null || stack.isEmpty() || !StackData.hasTag(stack)) return false;
         // A spent template must not generate two fresh templates at a crafting table.
-        if (cut(stack) || UpgradePart.cut(stack)) return true;
+        if (cut(stack) || UpgradePart.cut(stack) || PlayerMaterials.imprint(stack)!=null) return true;
         if (!InheritanceEngine.tagged(stack)) return false;
         var list = ConceptItemGrafting.getGraftedTraitsTag(stack);
         for (int i=0;i<Math.min(64,list.size());i++)
@@ -302,10 +310,11 @@ public final class IngredientPower {
     public static ItemStack matching(Ingredient test,ItemStack host) {
         if (host==null || host.isEmpty() || test==null || test.isEmpty()) return ItemStack.EMPTY;
         if (!cut(host) && !UpgradePart.cut(host) && nativeTest(test,host)) return host;
-        if (!InheritanceEngine.tagged(host)) return ItemStack.EMPTY;
+        var mark=PlayerMaterials.imprint(host);
+        if (mark==null && !InheritanceEngine.tagged(host)) return ItemStack.EMPTY;
         var rows = ConceptItemGrafting.getGraftedTraitsTag(host);
-        for (int i=0; i<Math.min(64,rows.size()); ++i) {
-            var row = rows.getCompound(i);
+        for (int i=mark==null?0:-1; i<Math.min(64,rows.size()); ++i) {
+            var row = i<0 ? mark : rows.getCompound(i);
             if (!row.getString("keyId").startsWith(KEY)) continue;
             // Vanilla predicates are pure registry membership. Avoid constructing
             // a modded stack for every unrelated input while scanning recipes.

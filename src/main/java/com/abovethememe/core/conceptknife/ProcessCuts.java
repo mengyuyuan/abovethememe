@@ -42,6 +42,8 @@ public final class ProcessCuts implements RuleLayer {
 
     @Override public void list(Focus f,List<TraitEntry> rows) {
         CakeBreath.list(this,f,rows);
+        if (f.target() instanceof ServerPlayer player && PlayerProcesses.remaining(player)>0)
+            row(rows,"rain","[已嫁接] 随身雨 · "+((long)PlayerProcesses.remaining(player)+19)/20+" 秒",PlayerProcesses.RAIN_HINT);
         if (f.item() && DeathMeal.has(f.stack())) {
             row(rows,DeathMeal.KEY,"[过程] 取回死亡 · 最后一息","取走后可以正常食用。也可以把死亡转接到另一份食物。");
         } else if (f.world()) {
@@ -59,9 +61,9 @@ public final class ProcessCuts implements RuleLayer {
                 row(rows,"growth","[过程] 树苗 · 即将成树","取走已积累的生长。贴建筑顶部，消耗背包同种方块，向上续长四层。");
         } else if (f.target() instanceof LivingEntity target && (target==f.actor() || target instanceof Mob)) {
             var state=target.getPersistentData().getCompound(STATE);
-            if (state.hasUUID("id")) {
+            if (valid(state)) {
                 if (target==f.actor() || f.actor().getUUID().equals(state.getUUID("owner")))
-                    row(rows,"recover","[过程] "+title(state.getString("kind"))+(state.getBoolean("held")?" · 已截住":" · 等待触发"),
+                    row(rows,"recover",(state.getBoolean("graft")?"[已嫁接] ":"[过程] ")+title(state.getString("kind"))+(state.getBoolean("held")?" · 已截住":" · 等待触发"),
                             "重新提取接续纸，旧纸失效。持纸右键可继续，尚未触发则取消预切。");
                 return;
             }
@@ -72,6 +74,18 @@ public final class ProcessCuts implements RuleLayer {
             row(rows,"arrival","[过程] 截住抵达","预切下一次传送。传送前停下，对原目标用纸继续，潜行用纸取消。");
             if (target instanceof Mob) row(rows,"death","[过程] 封存死亡","下一次致死时停在最后一息。用纸继续死亡，或转给一份食物、饲料或已放下的蛋糕。");
         }
+    }
+
+    private static boolean valid(CompoundTag state) {
+        if (!state.hasUUID("id") || !state.hasUUID("owner")) return false;
+        String kind=state.getString("kind");
+        if (!"landing".equals(kind) && !"arrival".equals(kind) && !"death".equals(kind)) return false;
+        if (!state.getBoolean("held")) return true;
+        if ("death".equals(kind)) return true;
+        return !state.getString("dim").isEmpty() && state.contains("x",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)
+                && state.contains("y",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC) && state.contains("z",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)
+                && Double.isFinite(state.getDouble("x")) && Double.isFinite(state.getDouble("y"))
+                && Double.isFinite(state.getDouble("z"));
     }
 
     private static String title(String kind) {
@@ -86,6 +100,7 @@ public final class ProcessCuts implements RuleLayer {
         if (key.startsWith("cake/") || key.startsWith("return_cake/")) return CakeBreath.cut(f,key);
         if (DeathMeal.KEY.equals(key) && f.item()) return DeathMeal.sever(f.level(),f.stack());
         if ("rain".equals(key)) {
+            if (f.target() instanceof ServerPlayer player) return PlayerProcesses.takeRain(f.actor(),player);
             int ticks;
             boolean thunder;
             CompoundTag from=null;
@@ -109,7 +124,7 @@ public final class ProcessCuts implements RuleLayer {
                 world.setThunderLevel(0);
                 world.updateSkyBrightness();
             }
-            var sheet=paper("rain","余雨 · "+((long)ticks+19)/20+" 秒","右键方块续下这场雨，解构该方块可取回余下时间。");
+            var sheet=paper("rain","余雨 · "+((long)ticks+19)/20+" 秒",PlayerProcesses.RAIN_HINT);
             sheet.getTag().putInt("time",ticks);
             sheet.getTag().putBoolean("thunder",thunder);
             if (from!=null) BladeRules.transferEdge(f.actor(),from,sheet.getTag(),false);
@@ -119,7 +134,7 @@ public final class ProcessCuts implements RuleLayer {
             var state=f.level().getBlockState(f.pos());
             if (state.getBlock() instanceof SaplingBlock && state.getValue(SaplingBlock.STAGE)==1
                     && f.level().setBlock(f.pos(),state.setValue(SaplingBlock.STAGE,0),3))
-                return paper(key,"树苗 · 一段生长","贴回树苗，或对建筑顶部普通实心方块使用。背包备足相同建材。");
+                return PlayerProcesses.growthPaper();
             return ItemStack.EMPTY;
         }
         if (!(f.target() instanceof LivingEntity target) || target!=f.actor() && !(target instanceof Mob)
@@ -128,7 +143,7 @@ public final class ProcessCuts implements RuleLayer {
         if (DawnBook.held(target)) return ItemStack.EMPTY;
         var state=target.getPersistentData().getCompound(STATE);
         if ("recover".equals(key)) {
-            if (!state.hasUUID("id") || target!=f.actor() && !f.actor().getUUID().equals(state.getUUID("owner"))) return ItemStack.EMPTY;
+            if (!valid(state) || target!=f.actor() && !f.actor().getUUID().equals(state.getUUID("owner"))) return ItemStack.EMPTY;
             key=state.getString("kind");
             // A reissued continuation replaces the current owner's copy if it is still in their pack.
             var inventory=f.actor().getInventory();
@@ -139,6 +154,7 @@ public final class ProcessCuts implements RuleLayer {
                     inventory.removeItem(i,1);
             }
         } else {
+            if (!valid(state)) state=new CompoundTag();
             if (key.startsWith("fall/")) {
                 if (state.hasUUID("id") || !LandingWindow.take(f.actor(),target,key)) return ItemStack.EMPTY;
                 state.putBoolean("CurrentFall",true);
@@ -166,9 +182,16 @@ public final class ProcessCuts implements RuleLayer {
                 }
             }
         }
-        var sheet=paper(key,title(key)+" · "+target.getName().getString(),
-                "death".equals(key) ? "截住死亡后在原生物 12 格内贴给食物、饲料或已放下的蛋糕。对原生物用纸则继续死亡。"
-                        : "右键原目标或对空右键继续。触发前可取消预切，潜行可放弃传送。");
+        return continuation(target,key,id);
+    }
+
+    private ItemStack continuation(LivingEntity target,String key,UUID id) {
+        String hint="death".equals(key) ? target instanceof Player
+                ? "下次致死保留一点生命，触发一次。用纸可提前解除。"
+                : "截住死亡后可转给食物、饲料或蛋糕。右键原生物继续死亡。贴给玩家可抵挡一次致死。"
+                : "右键原目标继续或取消，潜行可放弃传送。贴给玩家则预切他的下一次。";
+        if (target instanceof Mob) hint+=" 尚未触发时，对空右键转给自己。";
+        var sheet=paper(key,title(key)+" · "+target.getName().getString(),hint);
         sheet.getTag().putUUID("id",id);
         sheet.getTag().putUUID("subject",target.getUUID());
         return sheet;
@@ -192,6 +215,8 @@ public final class ProcessCuts implements RuleLayer {
 
     @Override public boolean apply(Focus f,ItemStack sheet,String key) {
         var tag=sheet.getTag();
+        if (f.target() instanceof ServerPlayer recipient && ("rain".equals(key) || "growth".equals(key)))
+            return PlayerProcesses.receive(f.actor(),recipient,key,tag);
         if ("rain".equals(key) && f.block()) {
             var data=ProcessFields.get(f.level());
             if (!data.start(f.actor(),f.pos(),key,tag.getInt("time"),tag.getBoolean("thunder"))) return false;
@@ -214,10 +239,10 @@ public final class ProcessCuts implements RuleLayer {
         if (!tag.hasUUID("subject") || !tag.hasUUID("id") || ((f.block() || f.item()) && !toFood)) return false;
         var subject=tag.getUUID("subject");
         var entity=f.actor().getUUID().equals(subject)?f.actor():f.level().getEntity(subject);
-        if (!(entity instanceof LivingEntity target) || !target.isAlive() || (!toFood && !f.self() && f.target()!=target)
+        if (!(entity instanceof LivingEntity target) || !target.isAlive() || (!toFood && !f.self() && f.target()!=target && !(f.target() instanceof ServerPlayer))
                 || target.distanceToSqr(f.actor())>144) return false;
         var state=target.getPersistentData().getCompound(STATE);
-        if (!state.hasUUID("id") || !tag.getUUID("id").equals(state.getUUID("id"))
+        if (!valid(state) || !tag.getUUID("id").equals(state.getUUID("id"))
                 || !key.equals(state.getString("kind")) || !state.getUUID("owner").equals(f.actor().getUUID())) return false;
         if (toFood) {
             if (!(target instanceof Mob) || !state.getBoolean("held")
@@ -225,6 +250,24 @@ public final class ProcessCuts implements RuleLayer {
             target.getPersistentData().remove(STATE);
             ConceptSight.tell(f.actor(), Component.literal("死亡已转移。原生物恢复行动，下一位真正吃下它的食用者将立即死亡。")
                     .withStyle(ChatFormatting.RED),true);
+            return true;
+        }
+        // Transfer the event, never a mob's position or a teleport destination. The
+        // previous handle goes stale, including copies and the old owner's reissue.
+        if (f.target() instanceof ServerPlayer next && next!=target && (!f.self() || !state.getBoolean("held"))) {
+            if (!ConceptKnifeDispatcher.canPlayerConceptAttack(f.actor(),next)
+                    || valid(next.getPersistentData().getCompound(STATE))) return false;
+            var fresh=new CompoundTag();
+            UUID id=UUID.randomUUID();
+            fresh.putUUID("id",id);
+            fresh.putUUID("owner",next.getUUID());
+            fresh.putString("kind",key);
+            fresh.putBoolean("graft",true);
+            target.getPersistentData().remove(STATE);
+            next.getPersistentData().put(STATE,fresh);
+            if (!"death".equals(key)) {
+                ConceptKnifeDispatcher.giveOrDrop(f.level(),next,next,continuation(next,key,id));
+            }
             return true;
         }
         if (state.getBoolean("held")) {
@@ -261,7 +304,7 @@ public final class ProcessCuts implements RuleLayer {
     private static CompoundTag armed(LivingEntity target,String kind) {
         if (!(target.level() instanceof ServerLevel) || !target.getPersistentData().contains(STATE)) return null;
         var state=target.getPersistentData().getCompound(STATE);
-        return kind.equals(state.getString("kind")) && !state.getBoolean("held")?state:null;
+        return valid(state) && kind.equals(state.getString("kind")) && !state.getBoolean("held")?state:null;
     }
 
     private static Vec3 point(CompoundTag state) {
@@ -308,6 +351,17 @@ public final class ProcessCuts implements RuleLayer {
     }
 
     @SubscribeEvent(priority=EventPriority.HIGHEST) public static void dying(LivingDeathEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            var pending=armed(player,"death");
+            if (pending!=null && pending.getBoolean("graft")) {
+                player.getPersistentData().remove(STATE);
+                player.setHealth(1);
+                event.setCanceled(true);
+                ConceptSight.particles(player.serverLevel(),ParticleTypes.REVERSE_PORTAL,
+                        player.getX(),player.getY()+.5,player.getZ(),24,.4,.7,.4,.02);
+            }
+            return;
+        }
         if (!(event.getEntity() instanceof Mob mob)) return;
         if (DawnBook.intercept(mob,event.getSource())) {
             event.setCanceled(true);
@@ -325,7 +379,8 @@ public final class ProcessCuts implements RuleLayer {
 
     @SubscribeEvent(priority=EventPriority.HIGHEST) public static void protect(LivingAttackEvent event) {
         var tag=event.getEntity().getPersistentData();
-        if (tag.contains(STATE) && tag.getCompound(STATE).getBoolean("held") && "death".equals(tag.getCompound(STATE).getString("kind"))
+        if (event.getEntity() instanceof Mob && tag.contains(STATE) && valid(tag.getCompound(STATE))
+                && tag.getCompound(STATE).getBoolean("held") && "death".equals(tag.getCompound(STATE).getString("kind"))
                 && !event.getSource().is(net.minecraft.tags.DamageTypeTags.BYPASSES_INVULNERABILITY)) event.setCanceled(true);
     }
 
@@ -341,9 +396,14 @@ public final class ProcessCuts implements RuleLayer {
             event.setCanceled(true);
             return;
         }
+        if (target instanceof ServerPlayer carrier) PlayerProcesses.tick(carrier);
         LandingWindow.observe(target);
         if (!target.getPersistentData().contains(STATE)) return;
         var state=target.getPersistentData().getCompound(STATE);
+        if (!valid(state)) {
+            target.getPersistentData().remove(STATE);
+            return;
+        }
         var kind=state.getString("kind");
         if ("arrival".equals(kind)) return;
         if ("landing".equals(kind) && (LandingWindow.protectedFromCut(target)

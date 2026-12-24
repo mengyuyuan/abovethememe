@@ -1,5 +1,6 @@
 package com.abovethememe.core.conceptknife;
 
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.network.OpenTraitSeverScreenPacket.TraitEntry;
 import net.minecraft.nbt.CompoundTag;
@@ -20,6 +21,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.KIND_RULE;
 /** The start condition, physical source, generated source and debit are independently transferable. */
 public final class ArrowRules implements RuleLayer {
     static final String PREFIX="arrow_rule:";
+    static final String INNATE="bio:generate_arrows";
     // A primitive value in the portable item state, so whole-power cuts carry the same losses.
     private static final String DELTA="MemeArrowRules";
     private static final int CHECK=1, QUIVER=2, COST=4, CREATE=8;
@@ -137,7 +139,27 @@ public final class ArrowRules implements RuleLayer {
         return ItemStack.EMPTY;
     }
 
+    static ItemStack innatePaper() {
+        var part=Part.GENERATE;
+        return ConceptRules.paper(PREFIX+part.key,"投射 · "+part.title,part.hint);
+    }
+
+    static ItemStack fallback(Player player,ItemStack bow,ItemStack real) {
+        if (!real.isEmpty() || !(bow.getItem() instanceof BowItem) || disconnected(bow)) return real;
+        var cap=SeveredCapabilityProvider.get(player).orElse(null);
+        return cap!=null && cap.getBorrowedBioPassives().contains(INNATE) ? new ItemStack(Items.ARROW) : real;
+    }
+
     @Override public boolean apply(Focus f,ItemStack paper,String key) {
+        if (Part.GENERATE.key.equals(key) && f.target() instanceof Player player) {
+            var cap=SeveredCapabilityProvider.get(player).orElse(null);
+            if (cap==null || cap.getBorrowedBioPassives().contains(INNATE)) return false;
+            EntityReturn.lend(cap,"bio:"+INNATE,ConceptRules.data(paper));
+            cap.addBorrowedBioPassive(INNATE);
+            SeveredCapabilityProvider.syncToPersistentData(player,cap);
+            ConceptKnifeDispatcher.syncSever(player);
+            return true;
+        }
         var host=host(f);
         if (host!=null) for (var part:Part.values()) {
             if (!part.key.equals(key) || host.has(part)) continue;
