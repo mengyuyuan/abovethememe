@@ -32,6 +32,10 @@ public final class Flat2dView {
     private static LivingEntity sectionOwner;
     private static SurfaceWindow window;
     public static SurfaceWindow window() { return window; }
+    static boolean projecting(LivingEntity p,IFlat2dCapability cap) {
+        return p==owner && window!=null && !inside && !cap.inSection()
+                && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING;
+    }
     public static boolean selected(LivingEntity p) { return p!=null && owner==p; }
     private static Direction lastFace;
     private static float heading, yaw, pitch, startYaw, startPitch;
@@ -42,6 +46,15 @@ public final class Flat2dView {
                           float strafe, Vec3 direction, boolean turned) {}
     private static Stride held;
 
+    /** The screen, movement and aim share one pair of axes. A folded body
+     * transports its head around an edge, even when a single key stays down. */
+    static Vec3 surfaceUp(IFlat2dCapability cap) {
+        Direction face=cap.getAttachedFace();
+        if (cap.getFold()!=null) return cap.getFold().head(face);
+        return face.getAxis().isHorizontal()?SurfaceGrid.normal(Direction.UP)
+                :Vec3.directionFromRotation(0,heading).scale(face==Direction.DOWN?-1:1);
+    }
+
     /** A held key follows the unfolded path. Re-pressing a key uses the new screen axes. */
     static Controls controls(LivingEntity actor, Direction face, float forward, float strafe) {
         boolean wall=face.getAxis().isHorizontal(), plane=owner==actor || inside;
@@ -51,8 +64,9 @@ public final class Flat2dView {
         Vec3 front=wall ? up : look;
         Vec3 right=wall ? up.cross(SurfaceGrid.normal(face)) : look.cross(up);
         var cap=Flat2dCapabilityProvider.existing(actor);
-        if (SurfaceMotion.wrapping(cap)) {
-            Vec3 head=cap.getFold().head(face);
+        if (SurfaceMotion.wrapping(cap) || owner==actor && cap!=null && !cap.inSection()
+                && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING && !SurfaceMotion.buried(actor,cap)) {
+            Vec3 head=surfaceUp(cap);
             Vec3 travel=head.scale(forward).add(head.cross(SurfaceGrid.normal(face)).scale(strafe));
             held=new Stride(actor.getId(),actor.tickCount,face,yaw,forward,strafe,travel.normalize(),true);
             return new Controls(look,(float)travel.dot(front),(float)travel.dot(right));
@@ -175,12 +189,19 @@ public final class Flat2dView {
         yaw = startYaw + Mth.wrapDegrees(heading - startYaw) * t;
         pitch = Mth.lerp(t, startPitch, face.getStepY() * 90f);
 
-        if (inside || cap.inSection()) {
+        boolean projected=!riding && !inside && !cap.inSection() && cap.getSurfaceMode()==SurfaceMode.SURFACE_CLING;
+        if (projected) {
+            var frame=FoldFrame.sample(player,cap);
+            focus=frame.point().world();
+        }
+        if (inside || cap.inSection() || projected) {
             // A normal third-person camera cannot see between two opaque blocks.
             // Project just the occupied layer, with a small oblique angle on a single cube.
-            float a=around?180:yaw;
-            float b=around?0:pitch;
-            double d=around?2.19:cap.inSection()?6.45:4.3;
+            // A moving third-person camera would flash the full 3D world at
+            // every crease. Keep looking straight at the unfolding surface.
+            float a=around?180:projected?heading:yaw;
+            float b=around?0:projected?face.getStepY()*90f:pitch;
+            double d=around?2.19:cap.inSection()?6.45:projected?5.2:4.3;
             Vec3 back=Vec3.directionFromRotation(b,a).scale(-1);
             window=new SurfaceWindow(focus,back,a,b,d,cap.getAttachedBlockPos(),face,around,cap.inSection());
             showing=true;

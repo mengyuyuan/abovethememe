@@ -24,8 +24,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(ExperienceOrb.class)
-public abstract class RelationOrbMixin {
+public abstract class RelationOrbMixin implements com.abovethememe.core.dayun.SurfaceLoot.Attraction {
     @Shadow private Player followingPlayer;
+
+    @Override public Player above$attractedTo() { return followingPlayer; }
 
     // After vanilla's periodic scan, before it applies acceleration. Pickup,
     // merging, age, XP value and Mending are untouched.

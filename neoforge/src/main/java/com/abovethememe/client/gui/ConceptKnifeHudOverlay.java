@@ -45,7 +45,8 @@ public class ConceptKnifeHudOverlay {
     @SubscribeEvent
     public static void hideFixedReticle(RenderGuiLayerEvent.Pre event) {
         if (event.getName().equals(VanillaGuiLayers.CROSSHAIR)
-                && Minecraft.getInstance().screen instanceof TraitSeverScreen view && view.weaving()) {
+                && (com.abovethememe.client.dayun.SurfaceCursor.replacesReticle()
+                    || Minecraft.getInstance().screen instanceof TraitSeverScreen view && view.weaving())) {
             event.setCanceled(true);
         }
     }

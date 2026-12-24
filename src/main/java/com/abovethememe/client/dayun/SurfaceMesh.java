@@ -30,6 +30,7 @@ public final class SurfaceMesh implements AutoCloseable {
     private final Matrix4f base;
     private Matrix4f inverse;
     private final Vec3 origin;
+    private final SurfaceWindow plane;
     private final List<FoldMap.Tile> tiles;
     private final float sin,cos,width;
     private final Vector3f scratch=new Vector3f();
@@ -40,8 +41,9 @@ public final class SurfaceMesh implements AutoCloseable {
         base=new Matrix4f(stack.last().pose());
         origin=p.getPosition(partial).add(0,p.isCrouching()?-.125:0,0);
         var frame=FoldFrame.sample(p,cap);
-        var fold=frame.pose();
-        var pivot=frame.point();
+        plane=Flat2dView.projecting(p,cap)?Flat2dView.window():null;
+        var fold=plane==null?frame.pose():SurfaceMotion.pose(p,cap);
+        var pivot=plane==null?frame.point():fold.point(cap.getAttachedBlockPos(),cap.getAttachedFace());
         sin=(float)Math.sin(fold.angle());
         cos=(float)Math.cos(fold.angle());
         width=p.isShiftKeyDown()?.24f:1f;
@@ -91,6 +93,15 @@ public final class SurfaceMesh implements AutoCloseable {
     private ClipVertex project(ClipVertex c,FoldMap.Tile tile,Vector3f n) {
         // The biased skin on two perpendicular faces must meet at a common
         // point. Extend a convex fold or trim a concave one by the same bias.
+        if (plane!=null) {
+            // Only the owner sees the unfolded chart. Each triangle has
+            // already been clipped at the very same seams used in 3D.
+            Vec3 axis=SurfaceGrid.normal(plane.face()),v=FoldMap.vertical(plane.face());
+            Vec3 w=plane.focus().subtract(origin).add(v.cross(axis).scale(c.x()))
+                    .add(v.scale(c.y())).add(axis.scale(c.z()+.10));
+            var q=base.transformPosition(scratch.set((float)w.x,(float)w.y,(float)w.z));
+            return move(c,q.x,q.y,q.z,n.x,n.y,n.z);
+        }
         Vec3 w=tile.world(c.x(),c.y(),c.z()).subtract(origin);
         double dx=c.x()-tile.x(),dy=c.y()-tile.y();
         if (Math.abs(dx)>.499999 || Math.abs(dy)>.499999) {

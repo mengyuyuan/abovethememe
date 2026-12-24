@@ -71,6 +71,8 @@ public final class FoldBridgeRenderer {
     private static final int[] DYES = {0xffffb15d,0xff89edf2,0xffaca7ff,0xff80ffbf,0xffebaafe,
             0xff7ac7ff,0xffff86aa,0xff9bf3dc,0xffd5e37c};
 
+    static java.util.List<SurfaceEdges.Stroke> banks() { return cuts.edges(); }
+
     static boolean cut(com.abovethememe.core.dayun.SurfaceGrid.Edge e) {
         for (var stroke:cuts.edges()) if (stroke.block().equals(e.block()) && stroke.face()==e.face()
                 && stroke.out()==e.out()) return true;
@@ -180,7 +182,7 @@ public final class FoldBridgeRenderer {
     }
 
     // One world-space line per grid edge. Both banks meet at corners, without floating dust.
-    private static void incision(PoseStack.Pose pose,VertexConsumer lines,Vec3 at,Vec3 along,Vec3 out,int dye,float time) {
+    static void incision(PoseStack.Pose pose,VertexConsumer lines,Vec3 at,Vec3 along,Vec3 out,int dye,float time) {
         int tint=DYES[Math.min(dye,DYES.length-1)];
         Vec3 a=at.subtract(along.scale(.5)),b=at.add(along.scale(.5));
         Vec3 lip=out.scale(.022);
