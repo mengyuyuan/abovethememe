@@ -1,6 +1,6 @@
 --- a/com/abovethememe/mixin/IngredientRemainderMixin.java
 +++ b/com/abovethememe/mixin/IngredientRemainderMixin.java
-@@ -38,20 +38,11 @@
+@@ -48,26 +48,14 @@
      }
  
 -    @Inject(method="getRecipeFor(Lnet/minecraft/world/item/crafting/RecipeType;Lnet/minecraft/world/item/crafting/RecipeInput;Lnet/minecraft/world/level/Level;Lnet/minecraft/resources/Identifier;)Ljava/util/Optional;",
@@ -12,6 +12,9 @@
          if (type == RecipeType.CRAFTING && inputs instanceof CraftingInput grid && ConceptBladeAttachment.hasAttachment(grid)) {
              var recipe = ConceptBladeAttachment.attachedRecipe((RecipeManager)(Object)this, grid, level);
              cir.setReturnValue(recipe);
+         } else if (type == RecipeType.CRAFTING && inputs instanceof CraftingInput grid) {
+             var material = MaterialRecipe.find((RecipeManager)(Object)this, grid, level);
+             if (material != null) cir.setReturnValue(material);
 -        }
 -    }
 -
@@ -21,9 +24,12 @@
 -        if (type == RecipeType.CRAFTING && inputs instanceof CraftingInput grid && ConceptBladeAttachment.hasAttachment(grid)) {
 -            var recipe = ConceptBladeAttachment.attachedRecipe((RecipeManager)(Object)this, grid, level);
 -            cir.setReturnValue(recipe.stream().toList());
+-        } else if (type == RecipeType.CRAFTING && inputs instanceof CraftingInput grid) {
+-            var materials = MaterialRecipe.all((RecipeManager)(Object)this, grid, level);
+-            if (materials != null) cir.setReturnValue(materials);
          }
      }
-@@ -64,16 +55,8 @@
+@@ -80,16 +68,8 @@
                  || !(cir.getReturnValue().orElse(null) instanceof net.minecraft.world.item.crafting.RecipeHolder<?> holder) || !(holder.value() instanceof CraftingRecipe nativeRecipe)) return;
          var winner=IngredientPower.preferMaterial(nativeRecipe,grid,world);
 -        if (winner!=nativeRecipe) cir.setReturnValue(((RecipeManager)(Object)this).getAllRecipesFor(RecipeType.CRAFTING).stream().filter(r->r.value()==winner).findFirst());

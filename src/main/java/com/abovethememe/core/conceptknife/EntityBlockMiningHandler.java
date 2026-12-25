@@ -1256,12 +1256,8 @@ public final class EntityBlockMiningHandler {
             return true;
         }
 
-        ResourceKey<Level> targetDim = sl.dimension() == Level.NETHER ? Level.OVERWORLD : Level.NETHER;
-        ServerLevel destLevel = sl.getServer().getLevel(targetDim);
-        if (destLevel == null) {
-            return false;
-        }
-        sp.changeDimension(destLevel, destLevel.getPortalForcer());
+        // No physical entrance was touched. Resolve the exit from the player like a living gate.
+        if (!GateTransit.portableNether(sp)) return false;
         sp.level().playSound(null, sp.blockPosition(), SoundEvents.PORTAL_TRAVEL, SoundSource.PLAYERS, 0.8f, 1.0f);
         return true;
     }

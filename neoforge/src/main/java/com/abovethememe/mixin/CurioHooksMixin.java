@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import java.util.UUID;
+import net.minecraft.resources.ResourceLocation;
 
 /** Curios delegates its public API to these hooks. Its tick compares the current
  * stack to an unmodified copy from the last tick. Leave the old copy visible
@@ -27,7 +27,7 @@ public abstract class CurioHooksMixin {
 
     // CurioAttributeModifiers NBT and CurioAttributeModifierEvent bypass getCurio.
     @Inject(method = "getAttributeModifiers", at = @At("HEAD"), cancellable = true, require = 0)
-    private static void abovethememe$noModifiers(@Coerce Object context, UUID uuid, ItemStack stack,
+    private static void abovethememe$noModifiers(@Coerce Object context, ResourceLocation id, ItemStack stack,
                                                  CallbackInfoReturnable<Multimap<?, ?>> cir) {
         if (CurioInheritance.severed(stack)) cir.setReturnValue(HashMultimap.create());
     }

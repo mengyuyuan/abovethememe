@@ -1206,6 +1206,23 @@ public final class BlockUiGraftManager {
         return sess != null && player.containerMenu == sess.menu();
     }
 
+    /** stopOpen may read and update the block just as startOpen does, e.g. a multipart fridge. */
+    public static void removeMenu(Player player, AbstractContainerMenu menu, Runnable remove) {
+        ProxiedMenuSession session = PROXIED_MENUS.get(player.getUUID());
+        if (session != null && session.menu() == menu && !session.remoteLink()
+                && player.level() instanceof ServerLevel level && level.dimension().equals(session.dimension())) {
+            BlockEntity machine = session.portable() ? session.portableBe() : peekVirtual(level,session.anchorPos());
+            if (machine != null && machine.getLevel() == level) {
+                VirtualMachineScope.call(level,machine.getBlockPos(),machine.getBlockState(),machine,() -> {
+                    remove.run();
+                    return null;
+                });
+                return;
+            }
+        }
+        remove.run();
+    }
+
     public static boolean isProxiedMenuInstance(@Nullable Player player, @Nullable AbstractContainerMenu menu) {
         if (player == null || menu == null) {
             return false;
@@ -1807,7 +1824,7 @@ public final class BlockUiGraftManager {
             clearGraft(sl,pos);
             if (!paper.isEmpty()) {
                 PaperCargo.archive(sl,paper);
-                if (receiver == null || !receiver.getInventory().add(paper)) Block.popResource(sl,pos,paper);
+                if (!PaperCargo.storeCut(receiver, paper)) Block.popResource(sl,pos,paper);
                 if (receiver != null) receiver.getInventory().setChanged();
             }
             return true;

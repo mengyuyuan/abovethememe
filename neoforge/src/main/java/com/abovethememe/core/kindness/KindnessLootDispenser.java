@@ -26,10 +26,17 @@ public final class KindnessLootDispenser {
     private KindnessLootDispenser() {
     }
 
+    /** Modded mobs can intentionally omit a loot table. */
+    public static ResourceLocation entityLoot(LivingEntity entity) {
+        var key = entity instanceof Mob mob ? mob.getLootTable() : null;
+        if (key == null) key = entity.getType().getDefaultLootTable();
+        return key == null ? null : key.location();
+    }
+
     public static List<ItemStack> sampleEntityLoot(ServerLevel level, LivingEntity entity, Player virtualOrRealPlayer) {
         List<ItemStack> drops = new ArrayList<>();
         try {
-            ResourceLocation tableId = entity instanceof Mob mob ? mob.getLootTable().location() : entity.getType().getDefaultLootTable().location();
+            ResourceLocation tableId = entityLoot(entity);
             if (tableId != null && !tableId.getPath().isEmpty()) {
                 LootTable lootTable = level.getServer().reloadableRegistries().getLootTable(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.LOOT_TABLE,tableId));
                 Player actor = virtualOrRealPlayer != null ? virtualOrRealPlayer : FakePlayerFactory.getMinecraft(level);

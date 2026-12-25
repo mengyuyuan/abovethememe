@@ -582,7 +582,7 @@ public final class ConceptItemGrafting {
             }
         }
         if (JsonTraitPaperItem.KIND_MOD_GOAL.equals(kind)) {
-            if ("skill:buff".equals(keyId)) {
+            if (!keyId.contains("|") || "skill:buff".equals(keyId)) {
                 return false;
             }
             if (keyId.contains("|")) {

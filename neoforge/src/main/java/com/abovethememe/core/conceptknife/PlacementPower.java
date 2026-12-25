@@ -195,7 +195,10 @@ public final class PlacementPower {
                 // multi-block rollback and modded post-placement initialization.
                 if (surface) SURFACE.set(proxy);
                 action = surface && level.isClientSide ? source.use(level,user,hand).getResult()
-                        : PlacementSnapshots.invoke(proxy,context);
+                        // The soil's native secondary action scatters it into entities.
+                        // It succeeds without changing a block and must still spend the borrowed unit.
+                        : source instanceof com.abovethememe.item.AbyssalSoilItem && user.isShiftKeyDown()
+                                ? proxy.useOn(context) : PlacementSnapshots.invoke(proxy,context);
                 if (action==InteractionResult.FAIL) return action;
                 boolean used = proxy.isEmpty() || equipment.result().isEmpty() || !equipment.result().is(source);
                 if (!action.consumesAction() && !used) return InteractionResult.FAIL;

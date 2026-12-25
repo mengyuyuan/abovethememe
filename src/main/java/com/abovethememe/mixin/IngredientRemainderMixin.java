@@ -9,6 +9,7 @@ import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import com.abovethememe.core.conceptknife.RecipeProjection;
+import com.abovethememe.core.conceptknife.MaterialRecipe;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.NonNullList;
@@ -26,6 +27,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(RecipeManager.class)
 public abstract class IngredientRemainderMixin {
+    @Inject(method="getRecipeFor(Lnet/minecraft/world/item/crafting/RecipeType;Lnet/minecraft/world/Container;Lnet/minecraft/world/level/Level;)Ljava/util/Optional;",at=@At("HEAD"),cancellable=true)
+    private void above$materialLookup(RecipeType<?> type, Container input, Level level,
+                                       CallbackInfoReturnable<Optional<?>> cir) {
+        if (type == RecipeType.CRAFTING && input instanceof CraftingContainer grid) {
+            var result = MaterialRecipe.find((RecipeManager)(Object)this, grid, level);
+            if (result != null) cir.setReturnValue(result);
+        }
+    }
+
     // Preview and ResultSlot's second lookup for remainders must agree. Also guard the
     // cached lookup and all-matches API, which can otherwise still pick e.g. oak planks.
     @Inject(method="getRecipeFor(Lnet/minecraft/world/item/crafting/RecipeType;Lnet/minecraft/world/Container;Lnet/minecraft/world/level/Level;)Ljava/util/Optional;",
@@ -44,6 +54,9 @@ public abstract class IngredientRemainderMixin {
         if (type == RecipeType.CRAFTING && inputs instanceof CraftingContainer grid && ConceptBladeAttachment.hasAttachment(grid)) {
             var recipe = ConceptBladeAttachment.attachedRecipe((RecipeManager)(Object)this, grid, level);
             cir.setReturnValue(recipe.map(r -> Pair.of(r.getId(), r)));
+        } else if (type == RecipeType.CRAFTING && inputs instanceof CraftingContainer grid) {
+            var material = MaterialRecipe.find((RecipeManager)(Object)this, grid, level);
+            if (material != null) cir.setReturnValue(material.map(r -> Pair.of(r.getId(), r)));
         }
     }
 
@@ -53,6 +66,9 @@ public abstract class IngredientRemainderMixin {
         if (type == RecipeType.CRAFTING && inputs instanceof CraftingContainer grid && ConceptBladeAttachment.hasAttachment(grid)) {
             var recipe = ConceptBladeAttachment.attachedRecipe((RecipeManager)(Object)this, grid, level);
             cir.setReturnValue(recipe.stream().toList());
+        } else if (type == RecipeType.CRAFTING && inputs instanceof CraftingContainer grid) {
+            var materials = MaterialRecipe.all((RecipeManager)(Object)this, grid, level);
+            if (materials != null) cir.setReturnValue(materials);
         }
     }
 

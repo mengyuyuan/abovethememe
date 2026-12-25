@@ -1344,7 +1344,9 @@ public final class BlockMechanicManager {
     private static void updateBlockLightAndSky(ServerLevel level, BlockPos pos) {
         if (level.isInWorldBounds(pos) && level.isLoaded(pos)) {
             var chunk = level.getChunkAt(pos);
-            chunk.getSkyLightSources().update(level, pos.getX() & 15, pos.getY(), pos.getZ() & 15);
+            // Replacement light engines can omit the vanilla sky height map.
+            var sky = chunk.getSkyLightSources();
+            if (sky != null) sky.update(level, pos.getX() & 15, pos.getY(), pos.getZ() & 15);
         }
         level.getChunkSource().getLightEngine().checkBlock(pos);
     }
@@ -2315,7 +2317,7 @@ public final class BlockMechanicManager {
                     ISeveredCapability.TRAIT_BLOCK_HARDNESS, "", mimicName,
                     me.getMimicBlockId(), mimic.getBlock().defaultDestroyTime(), 0);
             if (receiver != null) {
-                if (!receiver.getInventory().add(recoveredPaper.copy())) {
+                if (!PaperCargo.storeCut(receiver, recoveredPaper)) {
                     level.addFreshEntity(new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, recoveredPaper));
                 }
             } else {
@@ -2447,13 +2449,15 @@ public final class BlockMechanicManager {
                     : "summon_ally|minecraft:zombie|刷怪笼召唤:zombie";
             paper = JsonTraitPaperItem.createNativeSkillPaper(spec, blockName);
         } else if (blockFlag == BLOCK_UI) {
-            paper = MachineTransfer.cut(level,pos,state,blockName,existing,cut);
+            paper = MachineTransfer.cut(level,pos,state,blockName,existing,cut, sheet -> {
+                if (PaperCargo.storeCut(receiver, sheet)) return true;
+                return level.addFreshEntity(new ItemEntity(level, pos.getX()+0.5, pos.getY()+1.0, pos.getZ()+0.5, sheet.copy()));
+            });
             if (paper.isEmpty()) {
                 if (receiver != null) receiver.displayClientMessage(net.minecraft.network.chat.Component.literal(
-                        "机器数据过大或无法完整转移。请先取出大件物品，再检查能量和流体接口。"),true);
+                        "未能完整交付特性纸，已取消切割。请检查容器容量、物品和能量接口。"),true);
                 return false;
             }
-            BlockSeverSavedData.get(level).returns.add(pos.asLong(), cut.id, BLOCK_UI);
         } else {
             BlockState effectiveState = state;
             if (blockFlag == BLOCK_HARDNESS && state.getBlock() instanceof MinedEntityBlock
@@ -2511,8 +2515,8 @@ public final class BlockMechanicManager {
         }
         if (blockFlag != BLOCK_UI) cut.stamp(level, pos, state, blockFlag, paper);
         if (receiver != null) com.abovethememe.yulong.FieldLog.cut(receiver);
-        if (receiver != null) {
-            if (!receiver.getInventory().add(paper.copy())) {
+        if (blockFlag != BLOCK_UI && receiver != null) {
+            if (!PaperCargo.storeCut(receiver, paper)) {
                 level.addFreshEntity(new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, paper));
             }
             if (affectedCount > 1) {
@@ -2521,7 +2525,7 @@ public final class BlockMechanicManager {
                                 + paper.getHoverName().getString() + "」！")
                         .withStyle(net.minecraft.ChatFormatting.AQUA), true);
             }
-        } else {
+        } else if (blockFlag != BLOCK_UI) {
             level.addFreshEntity(new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, paper));
         }
 
@@ -2854,13 +2858,13 @@ public final class BlockMechanicManager {
                             && JsonTraitPaperItem.applyBlockGraftFromPaperSilent(sl,placer,pos,paperProxy,pTraitBit,pKeyId,pTag);
                 }
                 if (!installed && refund && placer instanceof ServerPlayer sp) {
-                    if (!sp.getInventory().add(paperProxy)) Block.popResource(sl,pos,paperProxy);
+                    if (!PaperCargo.storeCut(sp, paperProxy)) Block.popResource(sl,pos,paperProxy);
                     ConceptSight.tell(sp, Component.literal("此方块无法接收该特性，已退回原纸。"),true);
                 }
             }
             for (ItemStack paper : ItemEnchantments.placementPapers(sourceStack)) {
                 if (!BlockSkillGrafts.install(sl,placer,pos,paper,false).consumesAction()
-                        && refund && placer instanceof ServerPlayer sp && !sp.getInventory().add(paper))
+                        && refund && placer instanceof ServerPlayer sp && !PaperCargo.storeCut(sp, paper))
                     Block.popResource(sl,pos,paper);
             }
             if (hasGraftFlag(sl, pos, GRAFT_GRAVITY)) {

@@ -3,7 +3,7 @@ package com.abovethememe.mixin;
 import com.abovethememe.core.conceptknife.CurioQueries;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.neoforged.neoforge.event.entity.living.EnderManAngerEvent;
-import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.level.BlockDropsEvent;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,8 +22,10 @@ public abstract class CurioEventsMixin {
     }
 
     @ModifyExpressionValue(method = "onBreakBlock", at = @At(value = "INVOKE",
-            target = "Ljava/util/concurrent/atomic/AtomicInteger;get()I"), require = 0)
-    private int abovethememe$fortuneXp(int actual, BlockEvent.BreakEvent event) {
-        return actual + CurioQueries.fortune(event.getPlayer(), null);
+            target = "Ljava/util/concurrent/atomic/AtomicInteger;get()I", ordinal = 1), require = 0)
+    private int abovethememe$fortuneXp(int actual, BlockDropsEvent event) {
+        // The first read is Curios’ eligibility check. Only adjust the final XP value.
+        return event.getBreaker() instanceof net.minecraft.world.entity.LivingEntity owner
+                ? actual + CurioQueries.fortune(owner, null) : actual;
     }
 }

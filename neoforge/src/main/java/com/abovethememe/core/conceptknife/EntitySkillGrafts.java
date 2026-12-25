@@ -221,7 +221,7 @@ public final class EntitySkillGrafts {
             papers.remove(papers.size() - 1);
             if (papers.isEmpty()) root.remove(KEY);
             else data.putInt("cursor", Math.floorMod(data.getInt("cursor"), papers.size()));
-            if (!paper.isEmpty() && !player.getInventory().add(paper)) player.drop(paper, false);
+            if (!paper.isEmpty() && !PaperCargo.storeCut(player, paper)) player.drop(paper, false);
             message(player, "已切回最近赋予的技能 · 剩余 " + papers.size());
         } else if (!papers.isEmpty() && hand.isEmpty()) {
             long now = level.getGameTime();

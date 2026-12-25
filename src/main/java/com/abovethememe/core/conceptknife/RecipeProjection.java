@@ -16,8 +16,46 @@ import java.util.List;
 public final class RecipeProjection {
     private RecipeProjection() {}
 
+    // A rejected projected lookup must not retry an energy/capability predicate on the
+    // original carrier under its alias. A clean copy can still supply its own recipe.
+    static CraftingContainer carriers(CraftingContainer grid) {
+        ItemStack[] items = new ItemStack[grid.getContainerSize()];
+        for (int i = 0; i < items.length; i++) {
+            ItemStack item = items[i] = grid.getItem(i).copy();
+            if (!IngredientPower.altered(item)) continue;
+            if (PlayerMaterials.imprint(item) != null) ConceptRules.clear(item, PlayerMaterials.STAMP);
+            if (!InheritanceEngine.tagged(item)) continue;
+            var rows = ConceptItemGrafting.getGraftedTraitsTag(item).copy();
+            for (int r = rows.size() - 1; r >= 0; r--)
+                if (rows.getCompound(r).getString("keyId").startsWith(IngredientPower.KEY)) rows.remove(r);
+            if (rows.isEmpty()) ConceptRules.clear(item, ConceptItemGrafting.TAG_GRAFTED_TRAITS);
+            else ConceptRules.write(item).put(ConceptItemGrafting.TAG_GRAFTED_TRAITS, rows);
+        }
+        return new Projection(grid, items);
+    }
+
+    /** Detach every stack so native recipes cannot mutate a live carrier while testing. */
+    static CraftingContainer materials(CraftingContainer grid) {
+        if (!IngredientPower.changed(grid)) return grid;
+        ItemStack[] items = new ItemStack[grid.getContainerSize()];
+        boolean replaced = false;
+        for (int i = 0; i < items.length; i++) {
+            ItemStack stack = grid.getItem(i);
+            if (stack.getItem() instanceof com.abovethememe.item.JsonTraitPaperItem
+                    || stack.getItem() instanceof com.abovethememe.item.ConceptKnifeItem) return grid;
+            ItemStack source = IngredientPower.altered(stack) ? IngredientPower.primaryMaterial(stack) : ItemStack.EMPTY;
+            if (source.isEmpty()) items[i] = stack.copy();
+            else {
+                source.setCount(stack.getCount());
+                items[i] = source;
+                replaced = true;
+            }
+        }
+        return replaced ? new Projection(grid, items) : grid;
+    }
+
     public static CraftingContainer project(CraftingRecipe recipe, CraftingContainer grid) {
-        if (grid instanceof Projection || recipe instanceof ConceptTraitGraftRecipe
+        if (recipe instanceof MaterialRecipe || grid instanceof Projection || recipe instanceof ConceptTraitGraftRecipe
                 || recipe instanceof ConceptBladeAttachRecipe || recipe instanceof ConceptBladeDetachRecipe
                 || recipe instanceof AuthorCustomRecipe) return grid;
 

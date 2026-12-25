@@ -49,6 +49,12 @@ public abstract class ServerPlayerMixin {
             cart.drive(strafe,ahead,jump);
     }
 
+    @WrapOperation(method = "doCloseContainer", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;removed(Lnet/minecraft/world/entity/player/Player;)V"))
+    private void abovethememe$closeMachine(AbstractContainerMenu menu, Player player, Operation<Void> original) {
+        BlockUiGraftManager.removeMenu(player, menu, () -> original.call(menu, player));
+    }
+
     @WrapOperation(
             method = "tick",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/inventory/AbstractContainerMenu;stillValid(Lnet/minecraft/world/entity/player/Player;)Z")

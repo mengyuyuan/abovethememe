@@ -161,6 +161,23 @@ public final class ItemPowerActivation {
                 && ConceptItemGrafting.isTagWithinCapsLimit(state) && safe(state, 0));
     }
 
+    // Some mods call their item port settings "items". Only carry the six direction
+    // modes and optional auto-eject flag. Inventory lists and nested data stay local.
+    private static final java.util.Set<String> PORT_FACES = java.util.Set.of("front","back","left","right","top","bottom");
+    private static boolean portSettings(Tag value) {
+        if (!(value instanceof CompoundTag config) || !(config.get("side") instanceof CompoundTag sides)
+                || config.size() != (config.contains("eject", Tag.TAG_BYTE) ? 2 : 1)
+                || sides.isEmpty() || !PORT_FACES.containsAll(sides.getAllKeys())) return false;
+        for (var face : sides.getAllKeys()) {
+            if (!sides.contains(face,Tag.TAG_STRING)) return false;
+            switch (sides.getString(face)) {
+                case "input", "output", "input_output", "none" -> {}
+                default -> { return false; }
+            }
+        }
+        return true;
+    }
+
     private static boolean safe(Tag value, int depth) {
         if (depth > 8) return false;
         if (value instanceof CompoundTag node) {
@@ -173,6 +190,7 @@ public final class ItemPowerActivation {
                 if (depth==0 && ToolRatings.registryCuts(name,node.get(name))) continue;
                 String key = name.toLowerCase(Locale.ROOT).replace("_", "");
                 if ((key.equals("storage") || key.equals("storageid")) && node.hasUUID(name)) return false;
+                if (key.equals("items") && portSettings(node.get(name))) continue;
                 if (key.contains("inventory") || key.contains("container") || key.contains("itemhandler")
                         || key.contains("backpack") || key.contains("blockentitytag") || key.contains("entitytag")
                         || key.equals("items") || key.equals("chargedprojectiles") || key.contains("loottable")

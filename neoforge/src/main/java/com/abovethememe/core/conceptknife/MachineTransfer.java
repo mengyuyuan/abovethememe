@@ -47,11 +47,11 @@ final class MachineTransfer {
     }
 
     static ItemStack cut(ServerLevel level, BlockPos pos, BlockState state, String name, int mask) {
-        return cut(level,pos,state,name,mask,null);
+        return cut(level,pos,state,name,mask,null, paper -> true);
     }
 
     static ItemStack cut(ServerLevel level, BlockPos pos, BlockState state, String name, int mask,
-                         @Nullable BlockReturn.Cut origin) {
+                         @Nullable BlockReturn.Cut origin, java.util.function.Predicate<ItemStack> deliver) {
         if (!BlockUiGraftManager.hasUiOrInteractiveFunction(level,pos,state)) return ItemStack.EMPTY;
         var id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock());
         if (id == null) return ItemStack.EMPTY;
@@ -65,14 +65,74 @@ final class MachineTransfer {
             if (origin != null) origin.stamp(level,pos,state,BlockMechanicManager.BLOCK_UI,paper);
             return paper;
         };
-        var payload = be != null ? take(level,pos,state,be,tag -> fits(level,build.apply(tag))) : new CompoundTag();
-        if (payload == null) return ItemStack.EMPTY;
-        var paper = build.apply(payload);
-        BlockMechanicManager.setBlockFlag(level,pos,BlockMechanicManager.BLOCK_UI);
-        if (cooking(be,payload) && state.hasProperty(BlockStateProperties.LIT))
-            level.setBlock(pos,state.setValue(BlockStateProperties.LIT,false),3);
-        MachineAutomation.changed(level,pos);
-        return paper;
+        // Keep ownership here until both the block update and the paper hand-off succeed.
+        // Third party light engines and inventories can fail after the donor was emptied.
+        CompoundTag snapshot = null;
+        boolean dirty = false, marked = false, committed = false;
+        try {
+            CompoundTag payload = new CompoundTag();
+            if (be != null) {
+                snapshot = Port.saveWithFullMetadata(be);
+                if (!fits(level,build.apply(snapshot))) return ItemStack.EMPTY;
+                var trial = VirtualMachineScope.create(level,pos,state,snapshot);
+                if (trial == null) return ItemStack.EMPTY;
+                try {
+                    if (!canMovePorts(be,trial)) return ItemStack.EMPTY;
+                } finally {
+                    Port.invalidateCaps(trial);
+                }
+                dirty = true;
+                payload = snapshot.copy();
+                if (!empty(be,payload)) return ItemStack.EMPTY;
+                if (cooking(be,snapshot) || be instanceof BrewingStandBlockEntity) {
+                    // A fuel reserve, recipe experience and a brew in progress belong to the paper.
+                    var blank = VirtualMachineScope.create(level,pos,state,null);
+                    if (blank == null) return ItemStack.EMPTY;
+                    CompoundTag reset;
+                    try { reset = Port.saveWithFullMetadata(blank); }
+                    finally { Port.invalidateCaps(blank); }
+                    for (String key : new String[]{"CustomName","Lock"}) {
+                        if (snapshot.contains(key)) reset.put(key,snapshot.get(key).copy());
+                    }
+                    Port.load(be, reset);
+                    if (cooking(be,snapshot)) {
+                        var cleared = Port.saveWithoutMetadata(be);
+                        if (cleared.getLong("BurnTime")!=0 || cleared.getLong("CookTime")!=0
+                                || be instanceof Container inventory && !inventory.isEmpty()) return ItemStack.EMPTY;
+                    }
+                }
+                be.setChanged();
+            }
+            var paper = build.apply(payload);
+            if (!fits(level,paper)) return ItemStack.EMPTY;
+            marked = true;
+            if (origin == null) BlockMechanicManager.setBlockFlag(level,pos,BlockMechanicManager.BLOCK_UI);
+            else origin.apply(level,pos,BlockMechanicManager.BLOCK_UI);
+            if (cooking(be,payload) && state.hasProperty(BlockStateProperties.LIT))
+                level.setBlock(pos,state.setValue(BlockStateProperties.LIT,false),3);
+            MachineAutomation.changed(level,pos);
+            if (!deliver.test(paper)) return ItemStack.EMPTY;
+            committed = true;
+            return paper;
+        } catch (RuntimeException | LinkageError ex) {
+            AboveTheMemeMod.LOGGER.warn("Unable to transfer {} at {}",state,pos,ex);
+            return ItemStack.EMPTY;
+        } finally {
+            if (!committed) {
+                try {
+                    if (dirty) {
+                        Port.load(be, snapshot);
+                        PortableMachineTicker.restore(be,snapshot);
+                        be.setChanged();
+                        if (state.hasProperty(BlockStateProperties.LIT) && level.getBlockState(pos).is(state.getBlock()))
+                            level.setBlock(pos,state,3);
+                        level.sendBlockUpdated(pos,state,state,3);
+                    }
+                } finally {
+                    if (marked) BlockMechanicManager.clearSpecificBlockFlag(level,pos,BlockMechanicManager.BLOCK_UI);
+                }
+            }
+        }
     }
 
     // Some Forge furnaces implement Container without extending the vanilla furnace.
@@ -142,58 +202,6 @@ final class MachineTransfer {
                 && state.contains("BurnTime",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)
                 && state.contains("CookTime",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC)
                 && state.contains("CookTimeTotal",net.minecraft.nbt.Tag.TAG_ANY_NUMERIC);
-    }
-
-    @Nullable private static CompoundTag take(ServerLevel level, BlockPos pos, BlockState state, BlockEntity be,
-                                             java.util.function.Predicate<CompoundTag> transferable) {
-        CompoundTag snapshot = null;
-        boolean dirty = false;
-        boolean success = false;
-        try {
-            snapshot = Port.saveWithFullMetadata(be);
-            if (!transferable.test(snapshot)) return null;
-            var trial = VirtualMachineScope.create(level,pos,state,snapshot);
-            if (trial == null) return null;
-            try {
-                if (!canMovePorts(be,trial)) return null;
-            } finally {
-                Port.invalidateCaps(trial);
-            }
-            dirty = true;
-            var payload = snapshot.copy();
-            if (!empty(be,payload)) return null;
-            if (cooking(be,snapshot) || be instanceof BrewingStandBlockEntity) {
-                // A fuel reserve, recipe experience and a brew in progress belong to the paper.
-                var blank = VirtualMachineScope.create(level,pos,state,null);
-                if (blank == null) return null;
-                CompoundTag reset;
-                try { reset = Port.saveWithFullMetadata(blank); }
-                finally { Port.invalidateCaps(blank); }
-                for (String key : new String[]{"CustomName","Lock"}) {
-                    if (snapshot.contains(key)) reset.put(key,snapshot.get(key).copy());
-                }
-                Port.load(be, reset);
-                if (cooking(be,snapshot)) {
-                    var cleared = Port.saveWithoutMetadata(be);
-                    if (cleared.getLong("BurnTime")!=0 || cleared.getLong("CookTime")!=0
-                            || be instanceof Container inventory && !inventory.isEmpty()) return null;
-                }
-            }
-            success = true;
-            return payload;
-        } catch (RuntimeException | LinkageError ex) {
-            AboveTheMemeMod.LOGGER.warn("Unable to transfer {} at {}",state,pos,ex);
-            return null;
-        } finally {
-            if (dirty) {
-                if (!success) {
-                    Port.load(be, snapshot);
-                    PortableMachineTicker.restore(be,snapshot);
-                }
-                be.setChanged();
-                level.sendBlockUpdated(pos,state,state,3);
-            }
-        }
     }
 
     /** A capability can expose an adjacent/shared network which is absent from its own NBT.

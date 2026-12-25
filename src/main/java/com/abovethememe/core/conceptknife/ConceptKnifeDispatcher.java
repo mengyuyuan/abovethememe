@@ -528,6 +528,7 @@ public class ConceptKnifeDispatcher {
 
     @SubscribeEvent(priority = EventPriority.HIGH)
     public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+        ToolUsers.use(event.getLevel(), event.getPos(), event.getEntity());
         if (GraftWeave.sheet(event.getItemStack())) {
             var result = BlockReturn.apply(event.getLevel(), event.getPos(), event.getEntity(), event.getItemStack(), true);
             if (result != InteractionResult.PASS) {
@@ -1166,12 +1167,12 @@ public class ConceptKnifeDispatcher {
             if (chosen == ISeveredCapability.TRAIT_AI_GOALS && target instanceof Mob mob) {
                 mob.setTarget(null);
                 mob.getNavigation().stop();
-                ResourceLocation lootId = mob.getLootTable();
+                ResourceLocation lootId = com.abovethememe.core.kindness.KindnessLootDispenser.entityLoot(target);
                 paper = JsonTraitPaperItem.createTraitPaper(chosen, target.getDisplayName().getString(), lootId);
             } else if (chosen == ISeveredCapability.TRAIT_PHYSICS) {
                 boolean wasFlier = isZeroGOrFlyingEntity(target);
                 target.setNoGravity(false);
-                ResourceLocation lootId = target instanceof Mob mob ? mob.getLootTable() : target.getType().getDefaultLootTable();
+                ResourceLocation lootId = com.abovethememe.core.kindness.KindnessLootDispenser.entityLoot(target);
                 if (wasFlier) {
                     paper = JsonTraitPaperItem.createTraitPaper(chosen, target.getDisplayName().getString(), lootId);
                     paper.getOrCreateTag().putString(JsonTraitPaperItem.TAG_KEY_ID, "physics_zero_g");
@@ -1201,7 +1202,7 @@ public class ConceptKnifeDispatcher {
                     }
                 }
             } else {
-                ResourceLocation lootId = target instanceof Mob mob ? mob.getLootTable() : target.getType().getDefaultLootTable();
+                ResourceLocation lootId = com.abovethememe.core.kindness.KindnessLootDispenser.entityLoot(target);
                 paper = JsonTraitPaperItem.createTraitPaper(chosen, target.getDisplayName().getString(), lootId);
             }
         }
@@ -1541,7 +1542,7 @@ public class ConceptKnifeDispatcher {
                 String.format(Locale.ROOT, "攻击 %.1f · 护甲 %.1f · 移速 %.2f", atkVal, armorVal, spdVal),
                 cap != null && cap.hasSeveredTrait(ISeveredCapability.TRAIT_ATTRIBUTES)));
 
-        ResourceLocation lootId = target instanceof Mob m ? m.getLootTable() : target.getType().getDefaultLootTable();
+        ResourceLocation lootId = com.abovethememe.core.kindness.KindnessLootDispenser.entityLoot(target);
         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                 OpenTraitSeverScreenPacket.KIND_CORE_JSON, ISeveredCapability.TRAIT_LOOT_TABLE, "",
                 "战利品表 (LootTable)", lootId != null ? lootId.toString() : "default",

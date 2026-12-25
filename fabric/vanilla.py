@@ -127,7 +127,7 @@ def ports(name,t,modern):
         t=t.replace("level.invalidateCapabilities(pos);","level.updateNeighborsAt(pos,level.getBlockState(pos).getBlock());")
         t=re.sub(r"be\.invalidateCap(?:s|abilities)\(\);(?:\s*be\.reviveCaps\(\);)?","be.setChanged();",t)
     if name=="MachineTransfer":
-        t=re.sub(r"try \{\s*(if \(!canMovePorts\(be,trial\)\) return null;)\s*\} finally \{[^{}]*\}",r"\1",t)
+        t=re.sub(r"try \{\s*(if \(!canMovePorts\(be,trial\)\) return ItemStack\.EMPTY;)\s*\} finally \{[^{}]*\}",r"\1",t)
         t=re.sub(r"try \{ (reset = [^{};]+;) \}\s*finally \{[^{}]*\}",r"\1",t)
     if name=="PortableMachineTicker":
         t=re.sub(r"(?:Port\.invalidateCaps\(machine\)|machine\.invalidateCaps\(\));","machine.setRemoved();",t)

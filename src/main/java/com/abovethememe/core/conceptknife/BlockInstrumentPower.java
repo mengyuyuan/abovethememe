@@ -186,6 +186,23 @@ public final class BlockInstrumentPower {
     private static boolean ring(ServerLevel level, BlockPos pos, @Nullable LivingEntity actor,
                                 BlockState state, BellBlock block) {
         if (BELL.get() != null) return false;
+        // A BellBlock subclass may own a completely different type of block entity.
+        // Let its real onHit callback see its own state and machine, never the host.
+        if (block != Blocks.BELL) {
+            var machine = VirtualMachineScope.create(level, pos, state, null);
+            if (machine != null) {
+                var hit = new BlockHitResult(Vec3.atCenterOf(pos), state.getValue(BellBlock.FACING), pos, false);
+                try {
+                    if (VirtualMachineScope.call(level, pos, state, machine, () ->
+                            block.onHit(level, state, hit, actor instanceof Player p ? p : null, false))) return true;
+                } catch (RuntimeException | LinkageError incompatible) {
+                    AboveTheMemeMod.LOGGER.debug("Unable to ring detached {} at {}", state, pos, incompatible);
+                } finally {
+                    machine.setRemoved();
+                }
+            }
+            return ring(level, pos, actor, Blocks.BELL.withPropertiesOf(state), (BellBlock)Blocks.BELL);
+        }
         Map<BlockPos, Ring> active = BELLS.computeIfAbsent(level, k -> new HashMap<>());
         Ring old = active.get(pos);
         if (old == null && active.size() >= MAX_BELLS) return false;

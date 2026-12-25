@@ -455,13 +455,13 @@ public final class ModMechanicInspector {
             }
         }
 
-        // 3. Dynamic Modded AI Goals across ALL GoalSelectors & Brain behaviors (up to 8)
+        // 3. Dynamic Modded AI Goals across all selectors and brain behaviors. Reattached goals move to the end of a selector.
         if (target instanceof Mob mob) {
             Set<String> seenGoalClasses = new HashSet<>();
             for (GoalSelector selector : ModEntityDeepInspector.collectAllGoalSelectors(mob)) {
-                collectGoalsFromSelector(selector, cap, seenGoalClasses, out, 8);
+                collectGoalsFromSelector(selector, cap, seenGoalClasses, out);
             }
-            collectBrainBehaviors(mob, cap, seenGoalClasses, out, 8);
+            collectBrainBehaviors(mob, cap, seenGoalClasses, out);
         }
 
         // 4. Deep Live SynchedEntityData States + Universal Custom Mod NBT Fields
@@ -506,11 +506,7 @@ public final class ModMechanicInspector {
 
     private static void collectGoalsFromSelector(GoalSelector selector, @Nullable ISeveredCapability cap,
                                                  Set<String> seenClasses,
-                                                 List<OpenTraitSeverScreenPacket.TraitEntry> out, int limit) {
-        long existingCount = out.stream().filter(e -> e.kind() == OpenTraitSeverScreenPacket.KIND_MOD_AI_GOAL).count();
-        if (existingCount >= limit) {
-            return;
-        }
+                                                 List<OpenTraitSeverScreenPacket.TraitEntry> out) {
         List<WrappedGoal> snapshot;
         try {
             snapshot = new ArrayList<>(selector.getAvailableGoals());
@@ -518,9 +514,6 @@ public final class ModMechanicInspector {
             return;
         }
         for (WrappedGoal wg : snapshot) {
-            if (existingCount >= limit) {
-                break;
-            }
             if (wg == null || wg.getGoal() == null) {
                 continue;
             }
@@ -543,24 +536,16 @@ public final class ModMechanicInspector {
                     0,
                     className,
                     "[技能AI] " + label + " (" + simple + ")",
-                    "剥离此技能 AI。可识别的弹幕、招式及部分原生近战回调可制成战技纸。",
+                    "切下招式或行动本能。无法独立发动的行为可用原身纸归还。",
                     already
             ));
-            existingCount++;
         }
     }
 
     private static void collectBrainBehaviors(Mob mob, @Nullable ISeveredCapability cap,
                                               Set<String> seenClasses,
-                                              List<OpenTraitSeverScreenPacket.TraitEntry> out, int limit) {
-        long existingCount = out.stream().filter(e -> e.kind() == OpenTraitSeverScreenPacket.KIND_MOD_AI_GOAL).count();
-        if (existingCount >= limit) {
-            return;
-        }
+                                              List<OpenTraitSeverScreenPacket.TraitEntry> out) {
         for (String className : ModEntityDeepInspector.collectBrainBehaviorClassNames(mob)) {
-            if (existingCount >= limit) {
-                break;
-            }
             if (className == null || className.isEmpty()
                     || className.startsWith("net.minecraft.") || className.startsWith("com.abovethememe.")) {
                 continue;
@@ -580,10 +565,9 @@ public final class ModMechanicInspector {
                     0,
                     className,
                     "[技能AI] " + label + " (" + simple + ")",
-                    "物理剥离此技能AI使目标失能；若对应真实可释放的弹幕或原生招式则同时析出战技纸。",
+                    "切下招式或行动本能。无法独立发动的行为可用原身纸归还。",
                     already
             ));
-            existingCount++;
         }
     }
 
@@ -661,7 +645,8 @@ public final class ModMechanicInspector {
     }
 
     public static String mapGoalToActiveSkillSpec(@Nullable LivingEntity target, String goalClassName, String simpleName) {
-        if (target == null || goalClassName == null || goalClassName.isEmpty()) {
+        if (target == null || goalClassName == null || goalClassName.isEmpty()
+                || goalClassName.startsWith("net.minecraft.") || goalClassName.startsWith("com.abovethememe.")) {
             return "";
         }
         ResourceLocation typeId = ForgeRegistries.ENTITY_TYPES.getKey(target.getType());
@@ -886,14 +871,24 @@ public final class ModMechanicInspector {
         // Inspect the actual registered callback while it is still attached to the donor.
         String skillSpec = mapGoalToActiveSkillSpec(target, goalClassName, simple);
         if (skillSpec.isEmpty()) skillSpec = NativeGoalInheritance.capture(mob, goalClassName, simple);
-        if (!stripGoalClassFromMob(mob, goalClassName)) return false;
-        cap.addSeveredKey(key);
-        if (!skillSpec.isEmpty()) {
-            ItemStack paper = JsonTraitPaperItem.createNativeSkillPaper(skillSpec, target.getDisplayName().getString());
-            giveOrDrop(level, target, receiver, EntityReturn.mark(paper, target, key));
-        } else if (receiver != null) {
-            ConceptSight.tell(receiver, Component.literal("✦ 已物理剥离技能AI：" + simple)
-                    .withStyle(ChatFormatting.AQUA), true);
+        if (skillSpec.isEmpty()) skillSpec = GoalInstincts.capture(mob, goalClassName, simple);
+        String sourceName = target.getDisplayName().getString();
+        // Private schedulers and composite brain tasks can only be reattached to their original owner.
+        ItemStack paper = skillSpec.isEmpty()
+                ? JsonTraitPaperItem.createModGoalPaper(goalClassName, "原身行为 · " + simple + "（归还原生物）", sourceName)
+                : JsonTraitPaperItem.createNativeSkillPaper(skillSpec, sourceName);
+        if (paper.isEmpty() || !stripGoalClassFromMob(mob, goalClassName)) return false;
+        boolean delivered = false;
+        try {
+            cap.addSeveredKey(key);
+            delivered = giveOrDrop(level, target, receiver, EntityReturn.mark(paper, target, key));
+            if (!delivered) return false;
+        } finally {
+            if (!delivered) {
+                cap.getSeveredKeys().remove(key);
+                if (cap instanceof com.abovethememe.capability.sever.SeveredCapabilityImpl actual)
+                    actual.restoreCutGoals(key);
+            }
         }
         emitSeverParticles(level, target);
         return true;
@@ -1629,16 +1624,16 @@ public final class ModMechanicInspector {
                 target.getZ(), 16, 0.4, 0.4, 0.4, 0.12);
     }
 
-    private static void giveOrDrop(ServerLevel level, LivingEntity source, @Nullable ServerPlayer receiver, ItemStack item) {
+    private static boolean giveOrDrop(ServerLevel level, LivingEntity source, @Nullable ServerPlayer receiver, ItemStack item) {
         if (item.isEmpty()) {
-            return;
+            return false;
         }
-        if (receiver != null && receiver.getInventory().add(item.copy())) {
-            return;
+        if (PaperCargo.storeCut(receiver, item)) {
+            return true;
         }
         ItemEntity drop = new ItemEntity(level, source.getX(), source.getY() + source.getBbHeight() * 0.6, source.getZ(), item);
         drop.setPickUpDelay(4);
         drop.setDeltaMovement((level.random.nextDouble() - 0.5) * 0.25, 0.34, (level.random.nextDouble() - 0.5) * 0.25);
-        level.addFreshEntity(drop);
+        return level.addFreshEntity(drop);
     }
 }

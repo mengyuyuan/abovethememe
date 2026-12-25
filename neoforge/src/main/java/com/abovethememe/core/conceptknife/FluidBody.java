@@ -192,7 +192,7 @@ public final class FluidBody {
         var sheet=make(f);
         if (!level.setBlockAndUpdate(pos,net.minecraft.world.level.block.Blocks.AIR.defaultBlockState())
                 || level.getFluidState(pos).getType()==f) return false;
-        if (player==null || !player.getInventory().add(sheet)) Block.popResource(level,pos,sheet);
+        if (!PaperCargo.storeCut(player, sheet)) Block.popResource(level,pos,sheet);
         return true;
     }
 

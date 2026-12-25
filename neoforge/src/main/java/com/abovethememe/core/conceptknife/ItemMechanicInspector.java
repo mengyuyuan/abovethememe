@@ -349,6 +349,13 @@ public final class ItemMechanicInspector {
                         continue;
                     }
                     String attrName = Component.translatable(attr.getDescriptionId()).getString();
+                    if (!Double.isFinite(total)) {
+                        entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
+                                OpenTraitSeverScreenPacket.KIND_ITEM_ATTR, op.id(), opKey,
+                                "[仅查看] " + attrName + " · 数值超出范围",
+                                "该装备的属性值不是有限数值，保留在原装备上", true));
+                        continue;
+                    }
                     String valStr = switch (op) {
                         case ADD_VALUE -> String.format(Locale.ROOT, "当前加成 %+.2f（切下提取并可跨物品赋予）", total);
                         case ADD_MULTIPLIED_BASE -> String.format(Locale.ROOT, "当前基础倍率 %+.1f%%（切下提取并可跨物品赋予）", total * 100.0);
@@ -908,7 +915,7 @@ public final class ItemMechanicInspector {
                     extractedVal += m.amount();
                 }
             }
-            if (!hasModForOp) {
+            if (!hasModForOp || !Double.isFinite(extractedVal) || extractedVal == 0.0) {
                 return ItemStack.EMPTY;
             }
 

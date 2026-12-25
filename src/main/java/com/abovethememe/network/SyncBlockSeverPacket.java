@@ -149,7 +149,9 @@ public class SyncBlockSeverPacket {
                         || prevVisMask != nextVisMask || prevGraftVisMask != nextGraftVisMask;
                 if (visChanged && mc.level.isInWorldBounds(msg.pos) && mc.level.isLoaded(msg.pos)) {
                     var chunk = mc.level.getChunkAt(msg.pos);
-                    chunk.getSkyLightSources().update(mc.level, msg.pos.getX() & 15, msg.pos.getY(), msg.pos.getZ() & 15);
+                    // Replacement light engines can omit the vanilla sky height map.
+                    var sky = chunk.getSkyLightSources();
+                    if (sky != null) sky.update(mc.level, msg.pos.getX() & 15, msg.pos.getY(), msg.pos.getZ() & 15);
                 }
                 mc.level.getChunkSource().getLightEngine().checkBlock(msg.pos);
                 if (visChanged || repainted) {
