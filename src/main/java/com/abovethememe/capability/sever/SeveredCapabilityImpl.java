@@ -30,6 +30,17 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     // Goals hold references to the mob/world. Keep them on this instance only.
     // On reload the mob constructs new goals and enforcement detaches them again.
     private CompoundTag cutSources = new CompoundTag();
+    // Exact borrowed specs, including frozen attacks. Display names and selection indices are not stable.
+    private CompoundTag skillMultipliers = new CompoundTag();
+
+    public double skillMultiplier(String spec) {
+        return skillMultipliers.contains(spec, Tag.TAG_DOUBLE) ? skillMultipliers.getDouble(spec) : 1.0;
+    }
+
+    public void skillMultiplier(String spec, double factor) {
+        if (factor == 1.0 || factor < 0 || !Double.isFinite(factor)) skillMultipliers.remove(spec);
+        else skillMultipliers.putDouble(spec, factor);
+    }
 
     public void trackSource(String slot, CompoundTag source) {
         if (source == null) cutSources.remove(slot);
@@ -601,6 +612,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     @Override
     public CompoundTag serializeNBT() {
         CompoundTag tag = new CompoundTag();
+        if (!skillMultipliers.isEmpty()) tag.put("skillMultipliers", skillMultipliers.copy());
         if (!cutSources.isEmpty()) tag.put("cutSources", cutSources.copy());
         tag.putInt("severedJsonMask", severedJsonMask);
         tag.putDouble("maxHealthCutFactor", maxHealthCutFactor);
@@ -763,7 +775,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     public void addBorrowedNativeOnHitEntity(String entityTypeId) {
         if (entityTypeId != null && !entityTypeId.isEmpty() && !borrowedNativeOnHitEntities.contains(entityTypeId)) {
             if (borrowedNativeOnHitEntities.size() >= 6) {
-                borrowedNativeOnHitEntities.remove(0);
+                skillMultipliers.remove("native_hit:" + borrowedNativeOnHitEntities.remove(0));
             }
             borrowedNativeOnHitEntities.add(entityTypeId);
         }
@@ -772,6 +784,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     @Override
     public void removeBorrowedNativeOnHitEntity(String entityTypeId) {
         if (entityTypeId != null) {
+            skillMultipliers.remove("native_hit:" + entityTypeId);
             borrowedNativeOnHitEntities.remove(entityTypeId);
         }
     }
@@ -791,6 +804,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
     @Override
     public void removeBorrowedActiveSkill(String skillSpec) {
         if (skillSpec != null) {
+            skillMultipliers.remove(skillSpec);
             borrowedActiveSkills.remove(skillSpec);
             if (activeSkillIndex >= borrowedActiveSkills.size()) {
                 activeSkillIndex = 0;
@@ -952,6 +966,7 @@ public class SeveredCapabilityImpl implements ISeveredCapability {
 
     @Override
     public void deserializeNBT(CompoundTag tag) {
+        skillMultipliers = tag.getCompound("skillMultipliers").copy();
         cutSources = tag.getCompound("cutSources").copy();
         severedJsonMask = tag.getInt("severedJsonMask");
         double rawCut = tag.contains("maxHealthCutFactor") ? tag.getDouble("maxHealthCutFactor") : 1.0;

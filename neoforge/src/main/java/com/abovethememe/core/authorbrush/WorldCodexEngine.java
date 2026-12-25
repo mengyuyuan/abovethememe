@@ -827,7 +827,7 @@ public final class WorldCodexEngine {
                     if (hpParts.length >= 2 && entity.getAttribute(Attributes.MAX_HEALTH) != null) {
                         double max = parseDouble(hpParts[1], -1);
                         if (Double.isFinite(max) && max > 0.0) {
-                            QuillPort.writeBase(entity.getAttribute(Attributes.MAX_HEALTH), Math.min(Float.MAX_VALUE, max));
+                            WrittenAttributes.write(entity, entity.getAttribute(Attributes.MAX_HEALTH), Math.min(Float.MAX_VALUE, max));
                         }
                     }
                     if (Float.isFinite(newHp) && newHp > 0.0f) {

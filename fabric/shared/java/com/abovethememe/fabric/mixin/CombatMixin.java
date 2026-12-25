@@ -13,10 +13,10 @@ import net.minecraft.world.entity.LivingEntity;
 
 @Mixin(LivingEntity.class)
 abstract class CombatMixin {
-    @Inject(method="hurt",at=@At("HEAD"),cancellable=true)
-    private void oob$incoming(DamageSource source,float amount,CallbackInfoReturnable<Boolean> cir) {
+    @WrapMethod(method="hurt")
+    private boolean oob$incoming(DamageSource source,float amount,Operation<Boolean> next) {
         var attack=Platform.EVENT_BUS.fire(new LivingAttackEvent((LivingEntity)(Object)this,source,amount));
-        if(attack.isCanceled()) cir.setReturnValue(false);
+        return !attack.isCanceled() && next.call(source,attack.getAmount());
     }
 
     @Inject(method="jumpFromGround",at=@At("TAIL"))

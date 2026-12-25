@@ -1,6 +1,9 @@
 package com.abovethememe.core.authorbrush;
 
 import com.abovethememe.AboveTheMemeMod;
+import com.abovethememe.capability.sever.SeveredCapabilityImpl;
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.world.AuthorManuscriptWorldData;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
@@ -40,6 +43,56 @@ public final class BrushWritingGameTest {
         h.assertTrue(!QuillPort.written(armor) && WrittenMotion.scale(player) == 1, "Normal limits should return");
         SceneBody.revise(player, player, Map.of("生命上限", "20"));
         h.assertTrue(player.getHealth() == 20 && player.getMaxHealth() == 20, "Shrinking the maximum must clamp current life");
+        h.succeed();
+    }
+
+    @GameTest(template = "arena", batch = "brush_writing")
+    public static void writtenBasesSurviveReplacementWithoutCapturingBonuses(GameTestHelper h) {
+        var old = FakePlayerFactory.get(h.getLevel(), new GameProfile(UUID.randomUUID(), "BrushOldQA"));
+        var fresh = FakePlayerFactory.get(h.getLevel(), new GameProfile(UUID.randomUUID(), "BrushNewQA"));
+        SceneBody.revise(old, old, Map.of("生命", "4096", "护甲", "90", "速度", "0.18", "体型", "1.25", "攻击力", "21"));
+        old.getAttribute(Attributes.LUCK).setBaseValue(11);
+        old.setHealth(1);
+        WrittenAttributes.copy(old, fresh);
+        h.assertTrue(fresh.getMaxHealth() == 4096 && fresh.getHealth() != 1, "Copy the raised limit, not the last wound");
+        h.assertTrue(fresh.getAttributeValue(Attributes.ARMOR) == 90 && WrittenMotion.scale(fresh) == 1.25,
+                "The range marker and the written scale must survive");
+        h.assertTrue(fresh.getAttributeValue(Attributes.ATTACK_DAMAGE) == 21 && fresh.getAttributeValue(Attributes.LUCK) == 0,
+                "Restore only authored bases, including values inside the vanilla range");
+        h.assertTrue(Math.abs(fresh.getAbilities().getWalkingSpeed() - 0.18) < 0.0001, "Retain movement beyond the next tick");
+        SceneBody.revise(fresh, fresh, Map.of("护甲", "1"));
+        WrittenAttributes.copy(fresh, old);
+        h.assertTrue(old.getAttributeValue(Attributes.ARMOR) == 1 && !QuillPort.written(old.getAttribute(Attributes.ARMOR)),
+                "A later edit wins and removes the previous range marker");
+        h.succeed();
+    }
+
+    @GameTest(template = "arena", batch = "brush_writing")
+    public static void skillRatesTravelFromPaperAndStayIndependent(GameTestHelper h) {
+        var player = FakePlayerFactory.get(h.getLevel(), new GameProfile(UUID.randomUUID(), "SkillInkQA"));
+        String sonic = "warden_sonic|minecraft:warden|监守者穿墙音爆";
+        String roar = "ravager_roar|minecraft:ravager|劫掠兽震地咆哮";
+        var original = JsonTraitPaperItem.createNativeSkillPaper(sonic, "监守者");
+        var paper = SceneMatter.item(player, original, Map.of("技能倍率", "2.5倍"));
+        h.assertTrue(SceneMatter.itemWords(original).contains("技能倍率=1") && SceneMatter.itemWords(paper).contains("技能倍率=2.5"),
+                "An edit must not mutate the original stack");
+        JsonTraitPaperItem.applyPaperPermanentlyToEntity(h.getLevel(), player, paper);
+        JsonTraitPaperItem.applyPaperPermanentlyToEntity(h.getLevel(), player, JsonTraitPaperItem.createNativeSkillPaper(roar, "劫掠兽"));
+        h.assertTrue(SceneBody.words(player).contains("技能倍率·监守者穿墙音爆=2.5"), "Carry the paper's multiplier onto the player");
+        SceneBody.revise(player, player, Map.of("技能倍率·监守者穿墙音爆", "3", "技能倍率·劫掠兽震地咆哮", "50%"));
+        boolean refused = false;
+        try {
+            SceneBody.revise(player, player, Map.of("技能倍率", "2"));
+        } catch (InkSentence.Mistake ambiguous) {
+            refused = true;
+        }
+        h.assertTrue(refused, "An ambiguous multiplier must never change multiple skills");
+        var copy = new SeveredCapabilityImpl();
+        copy.copyFrom(SeveredCapabilityProvider.get(player).orElseThrow());
+        h.assertTrue(copy.skillMultiplier(sonic) == 3 && copy.skillMultiplier(roar) == 0.5, "Serialize each rate with its own skill");
+        copy.removeBorrowedActiveSkill(sonic);
+        copy.addBorrowedActiveSkill(sonic);
+        h.assertTrue(copy.skillMultiplier(sonic) == 1 && copy.skillMultiplier(roar) == 0.5, "No stale value after a fresh graft");
         h.succeed();
     }
 

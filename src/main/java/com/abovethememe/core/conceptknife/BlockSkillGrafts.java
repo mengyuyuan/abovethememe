@@ -217,6 +217,7 @@ public final class BlockSkillGrafts {
             copy.putString(TAG_KEY_ID, key);
         }
         copy.putString(TAG_PAPER_KIND, kind);
+        SkillInk.copy(tag, copy);
         for (String field : List.of(TAG_DISPLAY_LABEL, TAG_SOURCE_NAME)) {
             String value = tag.getString(field);
             if (!value.isEmpty()) copy.putString(field, value.substring(0, Math.min(128, value.length())));
@@ -1071,7 +1072,7 @@ public final class BlockSkillGrafts {
                     || KIND_MOD_GOAL.equals(paperTag.getString(TAG_PAPER_KIND))) && operatorSkill(key)) {
                 if (!(actor instanceof ServerPlayer user) || user.level() != level || !user.isAlive()
                         || user.isSpectator() || user.distanceToSqr(center) > 64) return false;
-                boolean used = NativeMobMechanicEngine.castSkillSpec(level, user, key);
+                boolean used = NativeMobMechanicEngine.castSkillSpec(level, user, key, SkillInk.read(paperTag));
                 if (used) pulse(level, center);
                 return used;
             }
@@ -1097,9 +1098,10 @@ public final class BlockSkillGrafts {
                 com.abovethememe.core.resonance.RuleEcho.cast(level, caster, "item_power_cast",
                         paperTag.getString(TAG_SOURCE_ITEM_ID), dir);
             } else if (KIND_NATIVE_ON_HIT.equals(paperTag.getString(TAG_PAPER_KIND))) {
-                if (target == null || !NativeMobMechanicEngine.executeNativeOnHit(level, caster, target,
-                        paperTag.getString(TAG_KEY_ID))) return false;
-            } else if (!NativeMobMechanicEngine.castSkillFromHost(level, caster, target, paperTag.getString(TAG_KEY_ID))) {
+                try (var cast = new SkillDamage(caster, SkillInk.read(paperTag))) {
+                    if (target == null || !NativeMobMechanicEngine.executeNativeOnHit(level, caster, target, key)) return false;
+                }
+            } else if (!NativeMobMechanicEngine.castSkillFromHost(level, caster, target, key, SkillInk.read(paperTag))) {
                 return false;
             }
             if (!directed) pulse(level, center);

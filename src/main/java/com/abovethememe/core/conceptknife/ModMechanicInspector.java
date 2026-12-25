@@ -1113,6 +1113,7 @@ public final class ModMechanicInspector {
                 if (paper.isEmpty()) return false;
                 String slot = "active_skill:" + skill;
                 EntityReturn.reissue(cap, slot, paper);
+                SkillInk.recover(cap, skill, paper);
                 boolean delivered = false;
                 try {
                     delivered = giveOrDrop(level, target, receiver, paper);

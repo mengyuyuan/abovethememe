@@ -1376,6 +1376,7 @@ public final class PlayerUniversalTraitHandler {
         CompoundTag entry = new CompoundTag();
         entry.putString("itemId", itemId);
         ActionCustody.copyOrigin(paper,entry);
+        SkillInk.copy(paper, entry);
         if (PlacementPower.paper(paper)) {
             entry.putString(JsonTraitPaperItem.TAG_KEY_ID,PlacementPower.KEY+itemId);
             PlacementPower.copyLosses(paper,entry);

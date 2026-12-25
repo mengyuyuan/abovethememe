@@ -3,6 +3,7 @@ package com.abovethememe.core.authorbrush;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.WorldConceptHandler;
 import net.minecraft.core.BlockPos;
+import com.abovethememe.core.conceptknife.SkillInk;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -90,6 +91,7 @@ final class SceneBody {
             (percent>0?words:dormant).add(label+"="+percent+"%");
         }
         words.add("生命="+decimal(entity.getHealth()));
+        SkillInk.words(entity,words);
         var specific=new ArrayList<String>();
         var attached=new ArrayList<String>();
         SceneCompat.entityWords(entity,specific);
@@ -215,7 +217,7 @@ final class SceneBody {
     static void makeRoom(LivingEntity body, float health) {
         if (!Float.isFinite(health) || health<=body.getMaxHealth()) return;
         var max=body.getAttribute(Attributes.MAX_HEALTH);
-        if (max!=null) QuillPort.writeBase(max,health);
+        if (max!=null) WrittenAttributes.write(body,max,health);
     }
 
     static String write(ServerPlayer writer,LivingEntity original,Map<String,String> fields) {
@@ -235,6 +237,7 @@ final class SceneBody {
             throw error("玩家的物种由概念刀改变，笔可以改写玩家的属性和称号");
         LivingEntity body=type==original.getType()?original:fresh(level,type,original.position(),original.getYRot(),original.getXRot());
         List<Runnable> changes=new ArrayList<>();
+        SkillInk.prepare(body,input,changes);
         var stats=stats(body);
         boolean wasFull=body.getHealth()>=body.getMaxHealth();
         boolean writingMax=false;
@@ -387,7 +390,7 @@ final class SceneBody {
                     if (attr==body.getAttribute(Attributes.MAX_HEALTH)) writingMax=true;
                     double lower=stat.kind() instanceof RangedAttribute r?r.getMinValue():-Double.MAX_VALUE;
                     double next=number(value,lower,Float.MAX_VALUE);
-                    changes.add(()->QuillPort.writeBase(attr,next));
+                    changes.add(()->WrittenAttributes.write(body,attr,next));
                 }
             }
         }

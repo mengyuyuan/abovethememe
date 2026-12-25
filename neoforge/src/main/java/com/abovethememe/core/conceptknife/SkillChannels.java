@@ -95,6 +95,7 @@ public final class SkillChannels implements RuleLayer {
         }
         var whole=JsonTraitPaperItem.createNativeSkillPaper(pair.original,pair.source);
         if (parts(whole)==null || !book.consume(pair,now)) return false;
+        SkillInk.copy(ConceptRules.data(a.startsWith(EFFECT+"|") ? main : off), ConceptRules.write(whole));
         off.shrink(1);
         player.setItemInHand(InteractionHand.MAIN_HAND,whole);
         player.getInventory().setChanged();
@@ -138,6 +139,10 @@ public final class SkillChannels implements RuleLayer {
     }
 
     private static ItemStack replace(ItemStack sheet,ItemStack keep,ItemStack take) {
+        if (ConceptRules.key(take).startsWith(EFFECT+"|")) {
+            SkillInk.copy(ConceptRules.data(sheet), ConceptRules.write(take));
+            ConceptRules.write(sheet).remove(SkillInk.FACTOR);
+        }
         for (String field:List.of(TAG_KEY_ID,TAG_DISPLAY_LABEL))
             StackData.getTag(sheet).putString(field,StackData.getTag(keep).getString(field));
         return take;

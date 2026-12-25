@@ -154,6 +154,7 @@ com/abovethememe/core/authorbrush/SuspendedInk.java
 com/abovethememe/core/authorbrush/SceneWriting.java
 com/abovethememe/core/authorbrush/StoryProof.java
 com/abovethememe/core/authorbrush/StoryScriptCompiler.java
+com/abovethememe/core/authorbrush/WrittenAttributes.java
 com/abovethememe/core/bitter/BitterRoots.java
 com/abovethememe/core/bitter/MachineCare.java
 com/abovethememe/core/conceptknife/ActionBook.java
@@ -227,6 +228,8 @@ com/abovethememe/core/conceptknife/MagneticBlocks.java
 com/abovethememe/core/conceptknife/MiningException.java
 com/abovethememe/core/conceptknife/MiningGrants.java
 com/abovethememe/core/conceptknife/CooldownTransfer.java
+com/abovethememe/core/conceptknife/SkillDamage.java
+com/abovethememe/core/conceptknife/SkillInk.java
 com/abovethememe/core/conceptknife/StrikeFrames.java
 com/abovethememe/core/conceptknife/ToolUsers.java
 com/abovethememe/core/conceptknife/TransferBatches.java

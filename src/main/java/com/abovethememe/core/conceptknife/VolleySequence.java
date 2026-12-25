@@ -29,6 +29,7 @@ public final class VolleySequence {
     private static final int MAX_ACTIVE = 128;
     private static final Map<ServerLevel, Map<Object, VolleySequence>> RUNS = new IdentityHashMap<>();
 
+    private final double factor = SkillDamage.current();
     private final NativeGoalRun.Binding binding;
     private final LivingEntity caster;
     private final LivingEntity target;
@@ -107,7 +108,7 @@ public final class VolleySequence {
         if (target != null && (caster.distanceToSqr(target) > 48 * 48 || !caster.hasLineOfSight(target))) return false;
         Vec3 look = binding.host() == caster ? caster.getLookAngle() : initialLook;
         DynamicModBehaviorSniffer.beginConceptKnifeCast();
-        try {
+        try (var cast = new SkillDamage(caster, factor)) {
             return KnifeCombatMemory.fireWave(level, caster, target, param, caster.getEyePosition(), look, next,mode)
                     && !delays.isEmpty();
         } finally {

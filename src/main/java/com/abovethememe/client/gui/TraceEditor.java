@@ -599,6 +599,8 @@ final class TraceEditor extends Screen {
     private String tip(String key,String value,String word) {
         String original=lexicon.original(key);
         if (original.contains("数据.") || original.contains(":")) return original+"  ·  "+value+"  ·  点选改写";
+        if (key.startsWith("技能倍率") || key.contains(".技能倍率"))
+            return "只改这一招的伤害  ·  写 2.5 或 50%  ·  写 1 恢复原倍率";
         if (key.equals("储能") || key.endsWith(".储能")) return "输入能量值、百分比、满或清空";
         if (key.matches("储罐[0-9]+")) return "流体 × 毫桶  ·  1000 为一桶  ·  也可写满或清空";
         if (key.matches("槽位[0-9]+")) return "写物品和数量，写无清空  ·  "+value;
