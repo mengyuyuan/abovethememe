@@ -12,7 +12,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
@@ -202,7 +201,7 @@ public final class MiningGrants {
         if (grants==null) return;
         BlockSeverSavedData.get(level).setDirty();
         for (var key:grants.getAllKeys())
-            Block.popResource(level,pos,ToolRatings.sheet(key,grants.getCompound(key)));
+            BlockHarvest.drop(level,pos,ToolRatings.sheet(key,grants.getCompound(key)));
     }
     void save(CompoundTag tag) {
         if (empty()) return;

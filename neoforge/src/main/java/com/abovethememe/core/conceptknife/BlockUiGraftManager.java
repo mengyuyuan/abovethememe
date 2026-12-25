@@ -519,7 +519,7 @@ public final class BlockUiGraftManager {
             ConceptSight.tell(player, Component.literal("有人正在使用这台机器，请先关闭界面再挖。"),true);
             return false;
         }
-        if (rec.returnable && !player.getAbilities().instabuild && rec.hasBlockEntity && !rec.remoteLink
+        if (!player.getAbilities().instabuild && rec.hasBlockEntity && !rec.remoteLink
                 && captureMachine(level,pos,rec) == null) {
             ConceptSight.tell(player, Component.literal("无法保存这台机器的当前状态，已保留原方块。"),true);
             return false;
@@ -641,7 +641,11 @@ public final class BlockUiGraftManager {
             var paper = machinePaper(rec,new MachineSnapshot(rec.sourceBlockStateTag,rec.blockEntityNbt));
             PaperCargo.archive(level,paper);
             Block.popResource(level,pos,paper);
-        } else if (rec.hasBlockEntity && !rec.remoteLink && rec.validSource()) {
+        } else spillMachine(level,pos,rec);
+    }
+
+    private static void spillMachine(ServerLevel level, BlockPos pos, UiGraftRecord rec) {
+        if (rec.hasBlockEntity && !rec.remoteLink && rec.validSource()) {
             var state = rec.resolveUiState();
             var machine = VirtualMachineScope.create(level,pos,state,rec.blockEntityNbt);
             if (machine == null) return;
@@ -1816,7 +1820,9 @@ public final class BlockUiGraftManager {
         try {
             // A direct replacement (explosion, command, etc.) need not have passed the preflight.
             closeMountedViewers(sl,pos);
-            ItemStack paper = recover && rec.returnable ? machinePaper(rec,captureMachine(sl,pos,rec)) : ItemStack.EMPTY;
+            boolean mining = receiver == null && recover && BlockHarvest.survival(sl,pos);
+            var snapshot = recover && (mining || rec.returnable) ? captureMachine(sl,pos,rec) : null;
+            ItemStack paper = machinePaper(rec,snapshot);
             if (receiver != null && rec.returnable && paper.isEmpty()) {
                 receiver.displayClientMessage(Component.literal("机器状态保存失败，已保留在原方块上。"),true);
                 return false;
@@ -1825,7 +1831,11 @@ public final class BlockUiGraftManager {
             if (paper.isEmpty() && rec.hasBlockEntity && !rec.remoteLink)
                 dropMachineContents(sl,pos,getVirtualBlockEntity(sl,pos));
             clearGraft(sl,pos);
-            if (!paper.isEmpty()) {
+            if (mining && snapshot != null && !paper.isEmpty()) {
+                rec.sourceBlockStateTag = snapshot.state();
+                rec.blockEntityNbt = snapshot.contents();
+                BlockHarvest.machine(paper, () -> spillMachine(sl,pos,rec));
+            } else if (!paper.isEmpty()) {
                 PaperCargo.archive(sl,paper);
                 if (!PaperCargo.storeCut(receiver, paper)) Block.popResource(sl,pos,paper);
                 if (receiver != null) receiver.getInventory().setChanged();

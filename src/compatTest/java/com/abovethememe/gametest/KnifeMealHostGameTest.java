@@ -171,12 +171,12 @@ public final class KnifeMealHostGameTest {
         var loot = entities.stream().map(e -> saved(e.getItem())).toList();
         entities.forEach(ItemEntity::discard);
         Item expected = silk ? Items.STONE : Items.COBBLESTONE;
-        s.h().assertTrue(loot.size()==(paper ? 2 : 1) && loot.stream().filter(stack -> stack.is(expected)
-                        && stack.getCount()==1 && !ConceptItemGrafting.hasAnyGraft(stack)).count()==1
+        s.h().assertTrue(loot.size()==1 && loot.stream().filter(stack -> stack.is(expected)
+                        && stack.getCount()==1 && ConceptItemGrafting.hasAnyGraft(stack)==paper).count()==1
                         && p.getInventory().countItem(ModItems.JSON_TRAIT_PAPER.get())==0 && s.owner().getInventory().isEmpty(),
                 "Unexpected meal or block drops " + loot);
         if (!paper) return ItemStack.EMPTY;
-        var sheet = loot.stream().filter(stack -> stack.getItem() instanceof JsonTraitPaperItem).findFirst().orElseThrow();
+        var sheet = ConceptItemGrafting.ungraftAt(loot.get(0),0,"meal host");
         checkSheet(s,sheet,Items.MUSHROOM_STEW);
         return sheet;
     }
@@ -201,7 +201,7 @@ public final class KnifeMealHostGameTest {
             }
             cycle(s,place(s,sheet));
             mine(s,false,false);
-            AboveTheMemeMod.LOGGER.info("MEAL_HOST_MINE_PASS silk=stone+sheet normal=cobble+sheet spent=cobble");
+            AboveTheMemeMod.LOGGER.info("MEAL_HOST_MINE_PASS silk=mounted-stone normal=mounted-cobble spent=cobble");
         });
     }
 

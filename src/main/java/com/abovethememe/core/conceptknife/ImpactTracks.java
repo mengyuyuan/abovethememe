@@ -7,7 +7,6 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Block;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -88,7 +87,7 @@ record ImpactTracks(UUID sound,UUID ring) {
             var t=mounts.remove(pos.asLong());
             if (t==null) return;
             BlockSeverSavedData.get(level).setDirty();
-            Block.popResource(level,pos,ActionRoutes.book(level).cues.issue(t));
+            BlockHarvest.drop(level,pos,ActionRoutes.book(level).cues.issue(t));
         }
         void save(CompoundTag tag) {
             if (empty()) return;

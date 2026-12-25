@@ -9,7 +9,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.Block;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -119,7 +118,7 @@ public final class PistonSurfaces {
         var links=mounted.remove(pos.asLong());
         if (links==null) return;
         BlockSeverSavedData.get(level).setDirty();
-        for (var part:links.keySet()) Block.popResource(level,pos,part.sheet());
+        for (var part:links.keySet()) BlockHarvest.drop(level,pos,part.sheet(),links.get(part).face);
     }
 
     void save(CompoundTag tag) {

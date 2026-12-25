@@ -100,6 +100,26 @@ public final class PaperCargo implements RuleLayer {
         else if (tag.sizeInBytes()>256*1024) archive(level,host);
     }
 
+    /** Resolve a large inventory before mounting. A failed placement keeps a usable receipt. */
+    static boolean place(ServerLevel level, ServerPlayer player, net.minecraft.core.BlockPos pos,
+                         ItemStack paper, CompoundTag tag, boolean consumed) {
+        if (!backed(tag)) return BlockUiGraftManager.graftUiPaperOntoBlock(level,player,pos,paper);
+        var contents = resolve(level,tag);
+        if (contents != null) {
+            ConceptRules.replace(paper,contents.copy());
+            if (BlockUiGraftManager.graftUiPaperOntoBlock(level,player,pos,paper)) {
+                if (consumed) {
+                    var data = store(level);
+                    data.cargo.remove(tag.getString(HOST));
+                    data.setDirty();
+                }
+                return true;
+            }
+        }
+        ConceptRules.replace(paper,ConceptRules.data(detach(tag)));
+        return false;
+    }
+
     static ItemStack detach(CompoundTag tag) { return receipt(tag.getString(HOST)); }
 
     private static ItemStack receipt(String id) {

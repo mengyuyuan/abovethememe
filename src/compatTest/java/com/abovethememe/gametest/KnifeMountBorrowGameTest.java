@@ -1,5 +1,6 @@
 package com.abovethememe.gametest;
 
+import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.ArmorInheritance;
@@ -194,17 +195,17 @@ public final class KnifeMountBorrowGameTest {
             var drops = s.level().getEntitiesOfClass(ItemEntity.class,new AABB(s.floor()).inflate(1),e -> !e.isRemoved());
             var loot = drops.stream().map(e -> ItemStack.of(e.getItem().save(new CompoundTag()))).toList();
             drops.forEach(ItemEntity::discard);
-            h.assertTrue(loot.size()==2 && loot.stream().anyMatch(i -> i.is(Items.POLISHED_BLACKSTONE_BRICKS)
-                            && i.getCount()==1 && !MountArmor.has(i)) && s.owner().getInventory().isEmpty()
+            h.assertTrue(loot.size()==1 && loot.stream().anyMatch(i -> i.is(Items.POLISHED_BLACKSTONE_BRICKS)
+                            && i.getCount()==1 && MountArmor.has(i)) && s.owner().getInventory().isEmpty()
                             && p.getInventory().countItem(ModItems.JSON_TRAIT_PAPER.get())==0,
                     "Incorrect block or paper drops " + loot);
-            var recovered = loot.stream().filter(i -> i.getItem() instanceof JsonTraitPaperItem).findFirst().orElseThrow();
+            var recovered = ConceptItemGrafting.ungraftAt(loot.get(0),0,"mount host");
             check(s,recovered,IRON,"platform");
             s.learn(recovered);
             expect(s,p,initial+5,"Learned from recovered drop");
             recover(s,p,IRON,"platform");
             expect(s,p,initial,"Removed recovered drop");
-            AboveTheMemeMod.LOGGER.info("MOUNT_PLATFORM_PASS bonus=5 left=0 returned=5 mined=0 block=1 paper=1 reused=true");
+            AboveTheMemeMod.LOGGER.info("MOUNT_PLATFORM_PASS bonus=5 left=0 returned=5 mined=0 block=1 paper=0 reused=true");
         });
     }
 

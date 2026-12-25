@@ -100,7 +100,7 @@ public final class MovingBody {
         String kind = body.getAddedGravity();
         if (kind.isEmpty()) return;
         body.setAddedGravity("");
-        Block.popResource(level, pos, JsonTraitPaperItem.createBlockTraitPaper(
+        BlockHarvest.drop(level, pos, JsonTraitPaperItem.createBlockTraitPaper(
                 ISeveredCapability.TRAIT_BLOCK_SPECIAL, "gravity:" + kind, "方块化身"));
     }
 }

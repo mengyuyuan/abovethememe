@@ -59,6 +59,7 @@ com/abovethememe/client/gui/OobTooltipHeaderComponent.java
 com/abovethememe/client/gui/PaperArt.java
 com/abovethememe/client/gui/PaperEtching.java
 com/abovethememe/client/gui/PaperFolio.java
+com/abovethememe/client/gui/PaperPalm.java
 com/abovethememe/client/gui/PaperThreads.java
 com/abovethememe/client/gui/PaperTitle.java
 com/abovethememe/client/gui/RightClickScreen.java

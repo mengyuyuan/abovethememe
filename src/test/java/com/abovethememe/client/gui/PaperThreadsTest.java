@@ -23,6 +23,13 @@ class PaperThreadsTest {
         assertEquals("鱿鱼外观",one.title());
     }
 
+    @Test void thirdPersonObserversOnlySeeInkAndAnonymousGlyphs() {
+        var seal=PaperPalm.seal(4);
+        assertEquals(new PaperContent("","","","","","",4),seal);
+        assertArrayEquals(PaperTitle.inscription(seal),PaperTitle.inscription(PaperPalm.seal(4)));
+        assertFalse(java.util.Arrays.equals(PaperTitle.inscription(seal),PaperTitle.inscription(PaperPalm.seal(2))));
+    }
+
     @Test void aLongInscriptionKeepsItsQualifierAndCodePoints() {
         String name="⚔ 龙脊的真龙虚影与九龙拉棺 · 第九重";
         String[] lines=PaperTitle.lines(name);

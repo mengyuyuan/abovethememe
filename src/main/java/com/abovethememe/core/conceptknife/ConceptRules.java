@@ -219,6 +219,27 @@ public final class ConceptRules {
         return false;
     }
 
+    static final String MOUNT = "abovethememe:mounted_face";
+
+    /** Reconnect a transported part without playing a second hand-to-block transfer. */
+    static boolean remount(ServerPlayer player, BlockPos pos, ItemStack paper) {
+        var tag=write(paper);
+        var face=net.minecraft.core.Direction.byName(tag.getString(MOUNT));
+        tag.remove(MOUNT);
+        var focus=block(player,pos).on(face);
+        if (MagneticBlocks.supports(paper)) return MagneticBlocks.install(focus,paper);
+        if (EffectRoutes.prepared(paper)) return EffectRoutes.install(focus,tag,true);
+        var key=key(paper);
+        for (var layer:LAYERS) {
+            if (!key.startsWith(layer.prefix())) continue;
+            if (layer instanceof ActionRoutes || layer instanceof WaveCues || layer instanceof MiningException
+                    || layer instanceof ToolRatings || layer instanceof PistonParts || layer instanceof CircuitParts
+                    || layer instanceof MachineWait)
+                return layer.apply(focus,paper,key.substring(layer.prefix().length()));
+        }
+        return false;
+    }
+
     public static boolean apply(Focus focus, ItemStack paper) {
         ServerPlayer user = focus.actor();
         boolean field = focus.block() && MagneticBlocks.supports(paper);

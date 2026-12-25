@@ -306,16 +306,16 @@ public final class KnifeLoomGameTest {
                 var drops = s.level().getEntitiesOfClass(ItemEntity.class,area,e -> !e.isRemoved());
                 var loot = drops.stream().map(e -> saved(e.getItem())).toList();
                 drops.forEach(ItemEntity::discard);
-                h.assertTrue(loot.size()==2 && p.getInventory().isEmpty() && s.owner().getInventory().isEmpty()
+                h.assertTrue(loot.size()==1 && p.getInventory().isEmpty() && s.owner().getInventory().isEmpty()
                                 && loot.stream().anyMatch(item -> item.is(Items.OAK_PLANKS) && item.getCount()==1
-                                && !ConceptItemGrafting.hasAnyGraft(item)),"Unexpected host loot " + loot);
-                var back = loot.stream().filter(item -> item.getItem() instanceof JsonTraitPaperItem).findFirst().orElseThrow();
+                                && ConceptItemGrafting.hasAnyGraft(item)),"Unexpected host loot " + loot);
+                var back = cut(s,loot.get(0),"ungraft:0");
                 checkPaper(s,back);
                 var menu = open(s);
                 quick(s,menu,attach(s,Items.BOOK,back));
                 weave(s,menu,BannerPatterns.CREEPER,new ItemStack(Items.WHITE_BANNER),DyeColor.LIME);
                 close(s,menu);
-                AboveTheMemeMod.LOGGER.info("LOOM_HOST_BLOCK_PASS drops=planks+sheet reinstalled=book");
+                AboveTheMemeMod.LOGGER.info("LOOM_HOST_BLOCK_PASS drops=mounted-planks reinstalled=book");
             } finally {
                 clearBlockMask(s.level(),s.target());
                 s.level().removeBlock(s.target(),false);

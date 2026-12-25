@@ -1421,12 +1421,13 @@ public final class ExtremeModCompatGameTest {
                 "A break request alone must not unmount the chest or release its inventory");
         h.assertTrue(player.gameMode.destroyBlock(planksPos) && level.getBlockState(planksPos).isAir(),
                 "Player could not harvest chest host");
-        List<ItemEntity> machineDrops = level.getEntitiesOfClass(ItemEntity.class, machineBox,
-                e -> e.getItem().getItem() instanceof JsonTraitPaperItem && e.getItem().hasTag()
-                        && "minecraft:chest".equals(e.getItem().getTag().getString(JsonTraitPaperItem.TAG_BLOCK_SOURCE_ID)));
-        h.assertTrue(machineDrops.size() == 1 && level.getEntitiesOfClass(ItemEntity.class, machineBox,
-                e -> e.getItem().is(Items.DIAMOND)).isEmpty(), "Lost chest paper or spilled duplicate inventory");
-        var savedChest = machineDrops.get(0).getItem().getOrCreateTag().getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT);
+        List<ItemEntity> machineDrops = level.getEntitiesOfClass(ItemEntity.class, machineBox);
+        h.assertTrue(machineDrops.size()==1 && machineDrops.get(0).getItem().is(Items.OAK_PLANKS),
+                "Expected only the chest host, without a loose sheet or spilled inventory");
+        var carriedChest = ConceptItemGrafting.getGraftedBlockUiPaperTag(machineDrops.get(0).getItem());
+        h.assertTrue(carriedChest!=null && "minecraft:chest".equals(carriedChest.getString(JsonTraitPaperItem.TAG_BLOCK_SOURCE_ID)),
+                "Harvested host lost the mounted chest");
+        var savedChest = carriedChest.getCompound(JsonTraitPaperItem.TAG_UI_BE_NBT);
         var savedItems = savedChest.getList("Items", net.minecraft.nbt.Tag.TAG_COMPOUND);
         h.assertTrue(savedItems.size() == 1 && ItemStack.of(savedItems.getCompound(0)).is(Items.DIAMOND)
                 && ItemStack.of(savedItems.getCompound(0)).getCount() == 3, "Recovered chest lost the three diamonds");

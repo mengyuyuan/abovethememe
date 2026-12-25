@@ -23,6 +23,8 @@ public abstract class UseArmMixin {
                 com.abovethememe.photo.PhotoPane.hold(model,holder,age-actor.tickCount);
             if (actor.getUseItem().getItem() instanceof com.abovethememe.photo.CameraItem)
                 com.abovethememe.photo.Shutter.aim(model,actor,age-actor.tickCount);
+            if (actor instanceof net.minecraft.world.entity.player.Player wielder)
+                com.abovethememe.client.gui.PaperPalm.hold(model,wielder,age-wielder.tickCount);
             return;
         }
         var left=model.leftArmPose;

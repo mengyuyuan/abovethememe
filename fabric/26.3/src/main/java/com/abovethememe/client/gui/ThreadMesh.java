@@ -34,6 +34,13 @@ final class ThreadMesh {
         return com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
     }
 
+    static Vector3f paperPin(Vector3f source) {
+        var c=Actors.camera();
+        var clip=new Vector4f(source,1).mul(c.viewRotationMatrix).mul(c.projectionMatrix);
+        if (!clip.isFinite() || clip.w<.045f) return null;
+        return new Vector3f((1+clip.x/clip.w)*.5f,(1-clip.y/clip.w)*.5f,clip.w);
+    }
+
     static void paperVertex(VertexConsumer out,float x,float y,float z,float u,float v,int color) {
         out.addVertex(x,y,z).setColor(color).setUv(u,v).setOverlay(0xA0000).setLight(0xF000F0).setNormal(0,0,1);
     }

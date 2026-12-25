@@ -63,15 +63,23 @@ public final class KnifeHarvestLootGameTest {
         }
 
         void assertRules(BlockPos at, boolean modified) {
+            assertRules(at,modified,modified);
+        }
+
+        void assertRules(BlockPos at, boolean modified, boolean missingCollision) {
             var state = level.getBlockState(at);
-            h.assertTrue(!state.isAir() && hasFlag(level, at, BLOCK_COLLISION) == modified
-                            && state.getCollisionShape(level, at).isEmpty() == modified
+            h.assertTrue(!state.isAir() && hasFlag(level, at, BLOCK_COLLISION) == missingCollision
+                            && state.getCollisionShape(level, at).isEmpty() == missingCollision
                             && hasGraftFlag(level, at, GRAFT_LIGHT) == modified
                             && getGraftedLightByPackedPos(level, at.asLong()) == (modified ? LIGHT : 0),
                     "Unexpected collision or light on " + state + " at " + at + ", expected modified=" + modified);
         }
 
         void putBack(ItemStack stack, int offset, boolean modified) {
+            putBack(stack, offset, modified, modified);
+        }
+
+        void putBack(ItemStack stack, int offset, boolean modified, boolean missingCollision) {
             var at = pos.offset(offset, 0, 0);
             level.setBlockAndUpdate(at.below(), Blocks.STONE.defaultBlockState());
             level.removeBlock(at, false);
@@ -84,7 +92,7 @@ public final class KnifeHarvestLootGameTest {
             h.assertTrue(stack.useOn(new UseOnContext(actor, MAIN_HAND, hit)).consumesAction()
                             && stack.isEmpty() && level.getBlockState(at).getBlock().asItem() == item,
                     "Could not re-place harvested " + item);
-            assertRules(at, modified);
+            assertRules(at, modified, missingCollision);
             clearBlockMask(level, at);
             level.removeBlock(at, false);
             level.removeBlock(at.below(), false);
@@ -137,17 +145,17 @@ public final class KnifeHarvestLootGameTest {
     }
 
     @GameTest(template="arena", batch="harvest_loot", timeoutTicks=80)
-    public static void changedLootReturnsPaperAndLeavesUnrelatedStoneUntouched(GameTestHelper h) {
+    public static void changedLootCarriesLightButNotTheOriginalCollisionCut(GameTestHelper h) {
         CarrierArena.whenTracking(h, () -> {
             var site = prepare(h, Blocks.STONE.defaultBlockState());
             var loot = site.mine();
-            h.assertTrue(loot.size() == 2 && loot.stream().allMatch(st -> st.getCount() == 1)
-                            && loot.stream().anyMatch(st -> st.is(Items.COBBLESTONE) && !ConceptItemGrafting.hasAnyGraft(st)),
-                    "Unexpected stone harvest " + loot);
-            var sheet = loot.stream().filter(st -> st.getItem() instanceof JsonTraitPaperItem).findFirst().orElseThrow();
+            h.assertTrue(loot.size()==1 && loot.get(0).is(Items.COBBLESTONE) && loot.get(0).getCount()==1
+                    && ConceptItemGrafting.hasAnyGraft(loot.get(0)),"Expected one lit cobblestone " + loot);
+            var sheet = ConceptItemGrafting.ungraftAt(loot.get(0).copy(),0,"cobblestone");
             h.assertTrue(sheet.hasTag() && sheet.getTag().getInt(JsonTraitPaperItem.TAG_TRAIT_BIT)
                             == ISeveredCapability.TRAIT_BLOCK_LIGHT && sheet.getTag().getInt(JsonTraitPaperItem.TAG_BLOCK_LIGHT) == LIGHT,
                     "Changed loot lost the original brightness " + sheet);
+            site.putBack(loot.get(0),-1,true,false);
             var unrelated = new ItemEntity(site.level, site.pos.getX() + .5, site.pos.getY() + .5, site.pos.getZ() + .5,
                     new ItemStack(Items.STONE));
             h.assertTrue(site.level.addFreshEntity(unrelated) && site.drops().size() == 1
