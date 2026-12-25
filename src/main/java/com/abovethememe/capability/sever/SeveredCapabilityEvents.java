@@ -115,6 +115,7 @@ public class SeveredCapabilityEvents {
                             bonusMod.getOperation()));
                 }
             }
+            com.abovethememe.core.authorbrush.WrittenAttributes.copy(event.getOriginal(), event.getEntity());
             ModMechanicSeverHandler.refreshPermanentBorrowedAttributes(event.getEntity());
             ConceptKnifeDispatcher.reapplySeveredTransientAttributes(event.getEntity());
             SeveredCapabilityProvider.get(event.getEntity()).ifPresent(c ->

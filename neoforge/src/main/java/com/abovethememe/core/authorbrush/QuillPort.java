@@ -132,6 +132,10 @@ public final class QuillPort {
         return instance.hasModifier(WRITTEN.id());
     }
 
+    static ResourceLocation attributeKey(AttributeInstance instance) {
+        return BuiltInRegistries.ATTRIBUTE.getKey(instance.getAttribute().value());
+    }
+
     static void writeBase(AttributeInstance instance, double value) {
         if (instance.getAttribute().value() instanceof RangedAttribute range && value > range.getMaxValue()) {
             if (!written(instance)) instance.addPermanentModifier(WRITTEN);

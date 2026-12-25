@@ -1324,7 +1324,11 @@ public final class NativeMobMechanicEngine {
 
     public static boolean castSkillSpec(ServerLevel sl, ServerPlayer player, String spec) {
         if (sl == null || player == null || spec == null || spec.isBlank()) return false;
-        try {
+        return castSkillSpec(sl, player, spec, SkillInk.factor(player, spec));
+    }
+
+    static boolean castSkillSpec(ServerLevel sl, ServerPlayer player, String spec, double factor) {
+        try (var cast = new SkillDamage(player, factor)) {
             return castPlayerSkill(sl, player, spec);
         } catch (RuntimeException | LinkageError incompatibleMod) {
             // A third-party hit/death listener can fail after applying damage. Never replay the action.
@@ -1469,6 +1473,10 @@ public final class NativeMobMechanicEngine {
      * Persistent living hosts share their normal cooldown. Detached proxies use the block's own clock.
      */
     public static boolean castSkillFromHost(ServerLevel sl, LivingEntity caster, @Nullable LivingEntity target, String spec) {
+        return caster != null && spec != null && castSkillFromHost(sl, caster, target, spec, SkillInk.factor(caster, spec));
+    }
+
+    static boolean castSkillFromHost(ServerLevel sl, LivingEntity caster, @Nullable LivingEntity target, String spec, double factor) {
         if (sl == null || caster == null || caster.level() != sl || !caster.isAlive() || caster.isSpectator()
                 || !canCastSkillFromHost(spec) || IN_NATIVE_PROXY.get()
                 || (target != null && !LivingSkillActivation.validTarget(sl, caster, target))
@@ -1476,7 +1484,7 @@ public final class NativeMobMechanicEngine {
                 || SeveredCapabilityProvider.get(caster).map(c -> c.getTimeFreezeTicks() > 0).orElse(false)) {
             return false;
         }
-        if (caster instanceof ServerPlayer player && target == null) return castSkillSpec(sl, player, spec);
+        if (caster instanceof ServerPlayer player && target == null) return castSkillSpec(sl, player, spec, factor);
         boolean playerHost = caster instanceof Player;
         boolean useCooldown = playerHost || caster.isAddedToLevel();
         String cooldown = playerHost ? TAG_SKILL_COOLDOWN : LivingSkillActivation.COOLDOWN;
@@ -1491,7 +1499,7 @@ public final class NativeMobMechanicEngine {
         boolean executed;
         IN_NATIVE_PROXY.set(true);
         DynamicModBehaviorSniffer.beginConceptKnifeCast();
-        try {
+        try (var cast = new SkillDamage(caster, factor)) {
             executed = castCombatSkillForEntity(sl, caster, target, skillType, paramId, eye, look);
         } catch (RuntimeException | LinkageError incompatibleMod) {
             AboveTheMemeMod.LOGGER.debug("Cannot cast {} from {}", skillType, caster.getType(), incompatibleMod);
@@ -1511,7 +1519,7 @@ public final class NativeMobMechanicEngine {
         return true;
     }
 
-    private static boolean isMobCastableCombatSkill(String skillType) {
+    static boolean isMobCastableCombatSkill(String skillType) {
         return switch (skillType) {
             case SkillChannels.FORM, SkillChannels.EFFECT, BlockEssence.LEARNED, KnifeCombatMemory.VOLLEY, KnifeCombatMemory.STRIKE, VanillaAndForgeCloud.KIND, NativeEffectInheritance.KIND, PlayerMeleeSkill.TYPE, GoalInstincts.KIND, NativeGoalInheritance.KIND,
                     "ranged", "mod_vfx", "mod_vfx_entity", "mod_proj", "summon_ally",
@@ -3497,9 +3505,19 @@ public final class NativeMobMechanicEngine {
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onSkillDamage(LivingIncomingDamageEvent event) {
+        if (event.getEntity().level().isClientSide) return;
+        float amount = SkillDamage.amount(event.getSource(), event.getAmount());
+        if (amount == event.getAmount()) return;
+        if (amount <= 0) event.setCanceled(true);
+        else event.setAmount(amount);
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityJoinCapture(EntityJoinLevelEvent event) {
         if (event.getLevel().isClientSide) return;
         Entity attack = event.getEntity();
+        if (SkillDamage.current() != 1 && !event.loadedFromDisk()) SkillDamage.launched(attack, attackOwner(attack));
         RangedProxyShots capture = CAPTURED_PROJECTILES.get();
         if (capture == null && (IN_NATIVE_PROXY.get() || DynamicModBehaviorSniffer.isConceptKnifeCastInProgress())) {
             return;
@@ -3790,8 +3808,8 @@ public final class NativeMobMechanicEngine {
                     if (executed >= 2 || !victim.isAlive()) {
                         break;
                     }
-                    if (executeNativeOnHit(sl, attacker, victim, typeId)) {
-                        executed++;
+                    try (var cast = new SkillDamage(attacker, SkillInk.factor(attacker, "native_hit:" + typeId))) {
+                        if (executeNativeOnHit(sl, attacker, victim, typeId)) executed++;
                     }
                 }
             }

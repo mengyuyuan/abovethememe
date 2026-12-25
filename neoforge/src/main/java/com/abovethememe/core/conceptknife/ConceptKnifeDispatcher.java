@@ -2843,6 +2843,7 @@ public class ConceptKnifeDispatcher {
                             ? savedPower.getString("label") : itemIdStr;
                     backPaper = JsonTraitPaperItem.createItemSpecialPaper(skillKey, powerLabel, srcName, srcRl, srcNbt);
                     ActionCustody.reissue(savedPower,backPaper);
+                    SkillInk.copy(savedPower, ConceptRules.write(backPaper));
                     if (skillKey.startsWith(PlacementPower.KEY)) PlacementPower.copyLosses(savedPower,StackData.getOrCreateTag(backPaper));
                     if (savedPower.contains("source_item_caps", Tag.TAG_COMPOUND)) {
                         StackData.getOrCreateTag(backPaper).put("source_item_caps", savedPower.getCompound("source_item_caps").copy());
@@ -2863,8 +2864,9 @@ public class ConceptKnifeDispatcher {
         } else if (keySpec.startsWith("native_hit:")) {
             String entId = keySpec.substring(11);
             if (cap.getBorrowedNativeOnHitEntities().contains(entId)) {
-                cap.removeBorrowedNativeOnHitEntity(entId);
                 backPaper = JsonTraitPaperItem.createNativeOnHitPaper(entId, srcName);
+                SkillInk.recover(cap, "native_hit:" + entId, backPaper);
+                cap.removeBorrowedNativeOnHitEntity(entId);
             }
         } else if (keySpec.startsWith("active_skill:") || keySpec.startsWith("transfer_skill|")) {
             String spec = keySpec.startsWith("active_skill:") ? keySpec.substring(13) :
@@ -2891,6 +2893,7 @@ public class ConceptKnifeDispatcher {
                 }
                 if (backPaper.isEmpty()) return;
                 if (keySpec.startsWith("transfer_skill|")) EntityReturn.reissue(cap, "active_skill:" + spec, backPaper);
+                SkillInk.recover(cap, spec, backPaper);
                 cap.removeBorrowedActiveSkill(spec);
             }
         } else if (keySpec.startsWith("bio:")) {

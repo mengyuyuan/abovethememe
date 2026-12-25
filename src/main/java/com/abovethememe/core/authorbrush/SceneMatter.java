@@ -2,6 +2,7 @@ package com.abovethememe.core.authorbrush;
 
 import com.abovethememe.item.AuthorBrushItem;
 import net.minecraft.core.BlockPos;
+import com.abovethememe.core.conceptknife.SkillInk;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -40,6 +41,7 @@ final class SceneMatter {
         words.add("物品="+BuiltInRegistries.ITEM.getKey(stack.getItem()));
         words.add("数量="+stack.getCount());
         words.add("名称="+stack.getHoverName().getString());
+        SkillInk.words(stack,words);
         if (stack.isDamageableItem()) words.add("耐久="+(stack.getMaxDamage()-stack.getDamageValue()));
         SceneCompat.stackWords(stack,words);
         QuillPort.enchantmentWords(stack,words);
@@ -56,6 +58,7 @@ final class SceneMatter {
     static void nestedWords(List<String> words,String slot,ItemStack stack) {
         if (stack.isEmpty()) return;
         var sub=new ArrayList<String>();
+        SkillInk.words(stack,sub);
         SceneCompat.stackWords(stack,sub);
         if (stack.isDamageableItem()) sub.add("耐久="+(stack.getMaxDamage()-stack.getDamageValue()));
         QuillPort.enchantmentWords(stack,sub);
@@ -100,6 +103,7 @@ final class SceneMatter {
         if (n>next.getMaxStackSize()) throw error("这件物品最多堆叠 "+next.getMaxStackSize()+"，请同时写数量");
         next.setCount(n);
         next=SceneCompat.revise(next,remaining);
+        SkillInk.revise(next,remaining);
         for (var pair:remaining.entrySet()) {
             String value=pair.getValue();
             switch (pair.getKey()) {

@@ -125,6 +125,7 @@ public final class NativeGoalRun {
         return pending(level, anchor != null ? anchor.host : actor);
     }
 
+    private final double factor = SkillDamage.current();
     private final Binding binding;
     private final LivingEntity caster;
     @Nullable private final LivingEntity target;
@@ -268,7 +269,7 @@ public final class NativeGoalRun {
         if (runs == null) return;
         for (NativeGoalRun run : List.copyOf(runs.values())) {
             DynamicModBehaviorSniffer.beginConceptKnifeCast();
-            try {
+            try (var cast = new SkillDamage(run.caster, run.factor)) {
                 run.advance(level, level.getGameTime());
             } catch (RuntimeException | LinkageError incompatible) {
                 run.close(level, "已中断");

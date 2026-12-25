@@ -246,6 +246,7 @@ public final class ItemPowerActivation {
         if (paper.contains(TAG_SOURCE_ITEM_NBT, Tag.TAG_COMPOUND)) out.put(TAG_SOURCE_ITEM_NBT, paper.getCompound(TAG_SOURCE_ITEM_NBT).copy());
         if (paper.contains(CAPS, Tag.TAG_COMPOUND)) out.put(CAPS, paper.getCompound(CAPS).copy());
         ActionCustody.copyOrigin(paper,out);
+        SkillInk.copy(paper, out);
         if (paper.contains(READY)) out.putLong(READY, paper.getLong(READY));
         return out;
     }
@@ -379,7 +380,7 @@ public final class ItemPowerActivation {
         if (RUNNING.get() != null) return 0;
         RUNNING.set(state);
         DynamicModBehaviorSniffer.beginConceptKnifeCast();
-        try {
+        try (var cast = new SkillDamage(user, SkillInk.read(state))) {
             int next = PlayerUniversalTraitHandler.continueItemPower(user, entry, item, remaining, release);
             save(user, state, entry);
             return next;
@@ -398,7 +399,7 @@ public final class ItemPowerActivation {
         DynamicModBehaviorSniffer.beginConceptKnifeCast();
         PowerUser proxy = null;
         HeldItemPower use = null;
-        try {
+        try (var cast = new SkillDamage(caster, SkillInk.read(state))) {
             ServerPlayer user;
             if (caster instanceof ServerPlayer player) user = player;
             else user = proxy = new PowerUser(level, caster, aim);

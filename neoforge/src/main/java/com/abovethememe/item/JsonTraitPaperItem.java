@@ -21,6 +21,7 @@ import com.abovethememe.core.conceptknife.BlockEssence;
 import com.abovethememe.core.conceptknife.EquipmentLoans;
 import com.abovethememe.core.conceptknife.SkillChannels;
 import com.abovethememe.core.conceptknife.SkillAssessment;
+import com.abovethememe.core.conceptknife.SkillInk;
 import com.abovethememe.core.conceptknife.ItemPowerActivation;
 import com.abovethememe.core.conceptknife.FoodEffectTransfer;
 import com.abovethememe.core.conceptknife.ConceptItemGrafting;
@@ -1594,6 +1595,7 @@ public class JsonTraitPaperItem extends Item {
                 cap.addBorrowedSkillKey(skillKey);
                 if (KIND_MOD_GOAL.equals(kind) && skillKey.contains("|")) {
                     cap.addBorrowedActiveSkill(skillKey);
+                    SkillInk.learn(cap, skillKey, tag);
                 }
                 SeveredCapabilityProvider.syncToPersistentData(target, cap);
                 ConceptKnifeDispatcher.syncSever(target);
@@ -1609,6 +1611,7 @@ public class JsonTraitPaperItem extends Item {
             }
             SeveredCapabilityProvider.get(target).ifPresent(cap -> {
                 cap.addBorrowedNativeOnHitEntity(entId);
+                SkillInk.learn(cap, "native_hit:" + entId, tag);
                 SeveredCapabilityProvider.syncToPersistentData(target, cap);
                 ConceptKnifeDispatcher.syncSever(target);
             });
@@ -1632,6 +1635,7 @@ public class JsonTraitPaperItem extends Item {
                 if (!cap.getSeveredKeys().removeIf(k -> k.startsWith("active_skill:dragon_breath|iceandfire:"))) return null;
             } else {
                 cap.addBorrowedActiveSkill(skillSpec);
+                SkillInk.learn(cap, skillSpec, tag);
                 EntityReturn.lend(cap, "active_skill:" + skillSpec, tag);
             }
             SeveredCapabilityProvider.syncToPersistentData(target, cap);
@@ -2460,6 +2464,8 @@ public class JsonTraitPaperItem extends Item {
         if (ConceptRules.special(stack)) { ConceptRules.describe(stack,tooltip); return; }
         CompoundTag tag = StackData.getTag(stack);
         String kind = tag != null ? tag.getString(TAG_PAPER_KIND) : "";
+        if (SkillInk.read(tag) != 1) tooltip.add(Component.literal("技能倍率 ×" +
+                com.abovethememe.core.authorbrush.InkSentence.decimal(SkillInk.read(tag))).withStyle(ChatFormatting.AQUA));
         if (tag != null && !SkillAssessment.available(tag)) {
             tooltip.add(Component.literal("继续观察 · 来源未加载或已失效，保留原纸").withStyle(ChatFormatting.YELLOW));
             tooltip.add(Component.literal(tag.getString(TAG_KEY_ID)).withStyle(ChatFormatting.GRAY));
