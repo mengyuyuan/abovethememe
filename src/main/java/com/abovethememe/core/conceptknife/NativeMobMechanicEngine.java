@@ -1506,7 +1506,7 @@ public final class NativeMobMechanicEngine {
 
     private static boolean isMobCastableCombatSkill(String skillType) {
         return switch (skillType) {
-            case SkillChannels.FORM, SkillChannels.EFFECT, BlockEssence.LEARNED, KnifeCombatMemory.VOLLEY, KnifeCombatMemory.STRIKE, VanillaAndForgeCloud.KIND, NativeEffectInheritance.KIND, PlayerMeleeSkill.TYPE, NativeGoalInheritance.KIND,
+            case SkillChannels.FORM, SkillChannels.EFFECT, BlockEssence.LEARNED, KnifeCombatMemory.VOLLEY, KnifeCombatMemory.STRIKE, VanillaAndForgeCloud.KIND, NativeEffectInheritance.KIND, PlayerMeleeSkill.TYPE, GoalInstincts.KIND, NativeGoalInheritance.KIND,
                     "ranged", "mod_vfx", "mod_vfx_entity", "mod_proj", "summon_ally",
                     "obliterator_laser", "guardian_laser", "vex_phase", "phase_ghost", "witch_rain",
                     "ravager_roar", "ram_charge", "gorgon_petrify", "hydra_acid",
@@ -1523,6 +1523,7 @@ public final class NativeMobMechanicEngine {
                                                     String skillType, String paramId, Vec3 eye, Vec3 look) {
         return switch (skillType) {
             case BlockEssence.LEARNED -> BlockEssence.useLearned(sl,caster,explicitTarget,paramId);
+            case GoalInstincts.KIND -> GoalInstincts.cast(sl, caster, explicitTarget, paramId);
             case NativeGoalInheritance.KIND -> NativeGoalInheritance.cast(sl, caster, explicitTarget, paramId, eye, look);
             case NativeEffectInheritance.KIND -> NativeEffectInheritance.cast(sl, caster, explicitTarget, paramId, eye, look);
             case VanillaAndForgeCloud.KIND -> VanillaAndForgeCloud.cast(sl, caster, explicitTarget, paramId, eye, look);

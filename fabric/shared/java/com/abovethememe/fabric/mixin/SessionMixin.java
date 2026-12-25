@@ -23,7 +23,10 @@ abstract class SessionMixin {
         if(menu!=player.inventoryMenu) Platform.EVENT_BUS.post(new PlayerContainerEvent.Open(player,menu));
     }
 
-    @Inject(method="doCloseContainer",at=@At("HEAD"))
+    // Match Forge: close listeners flush portable state after removed(), before the menu is replaced.
+    @Inject(method="doCloseContainer",at=@At(value="INVOKE",
+            target="Lnet/minecraft/world/inventory/AbstractContainerMenu;removed(Lnet/minecraft/world/entity/player/Player;)V",
+            shift=At.Shift.AFTER))
     private void oob$closed(CallbackInfo ci) {
         var player=(ServerPlayer)(Object)this;
         if(player.containerMenu!=player.inventoryMenu) Platform.EVENT_BUS.post(new PlayerContainerEvent.Close(player,player.containerMenu));

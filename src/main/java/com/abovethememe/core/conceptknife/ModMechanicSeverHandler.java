@@ -214,6 +214,7 @@ public class ModMechanicSeverHandler {
             return;
         }
 
+        BorrowedFlightSpeed.refresh(entity,cap);
         // Clean any old dynamic borrowed modifiers not currently in cap
         for (Attribute attr : ForgeRegistries.ATTRIBUTES.getValues()) {
             ResourceLocation id = ForgeRegistries.ATTRIBUTES.getKey(attr);
@@ -810,6 +811,7 @@ public class ModMechanicSeverHandler {
         }
         ISeveredCapability cap = SeveredCapabilityProvider.get(entity).orElse(null);
 
+        BorrowedFlightSpeed.refresh(entity,cap);
         // Victim suppressions (Colony strip, custom AI Goal scrub, SynchedEntityData suppression, Wither Storm laws)
         if (cap != null) {
             if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_REGEN_COLONY) && (entity.tickCount + entity.getId()) % 10 == 0) {

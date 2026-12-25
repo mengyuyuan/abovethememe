@@ -9,6 +9,7 @@ import net.minecraft.world.item.ItemStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import com.abovethememe.core.conceptknife.RecipeProjection;
+import com.abovethememe.core.conceptknife.MaterialRecipe;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.NonNullList;
@@ -26,6 +27,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(RecipeManager.class)
 public abstract class IngredientRemainderMixin {
+    @Inject(method="getRecipeFor(Lnet/minecraft/world/item/crafting/RecipeType;Lnet/minecraft/world/item/crafting/RecipeInput;Lnet/minecraft/world/level/Level;)Ljava/util/Optional;",at=@At("HEAD"),cancellable=true)
+    private void above$materialLookup(RecipeType<?> type, RecipeInput input, Level level,
+                                       CallbackInfoReturnable<Optional<?>> cir) {
+        if (type == RecipeType.CRAFTING && input instanceof CraftingInput grid) {
+            var result = MaterialRecipe.find((RecipeManager)(Object)this, grid, level);
+            if (result != null) cir.setReturnValue(result);
+        }
+    }
+
     // Preview and ResultSlot's second lookup for remainders must agree. Also guard the
     // cached lookup and all-matches API, which can otherwise still pick e.g. oak planks.
     @Inject(method="getRecipeFor(Lnet/minecraft/world/item/crafting/RecipeType;Lnet/minecraft/world/item/crafting/RecipeInput;Lnet/minecraft/world/level/Level;)Ljava/util/Optional;",
@@ -44,6 +54,9 @@ public abstract class IngredientRemainderMixin {
         if (type == RecipeType.CRAFTING && inputs instanceof CraftingInput grid && ConceptBladeAttachment.hasAttachment(grid)) {
             var recipe = ConceptBladeAttachment.attachedRecipe((RecipeManager)(Object)this, grid, level);
             cir.setReturnValue(recipe);
+        } else if (type == RecipeType.CRAFTING && inputs instanceof CraftingInput grid) {
+            var material = MaterialRecipe.find((RecipeManager)(Object)this, grid, level);
+            if (material != null) cir.setReturnValue(material);
         }
     }
 
@@ -53,6 +66,9 @@ public abstract class IngredientRemainderMixin {
         if (type == RecipeType.CRAFTING && inputs instanceof CraftingInput grid && ConceptBladeAttachment.hasAttachment(grid)) {
             var recipe = ConceptBladeAttachment.attachedRecipe((RecipeManager)(Object)this, grid, level);
             cir.setReturnValue(recipe.stream().toList());
+        } else if (type == RecipeType.CRAFTING && inputs instanceof CraftingInput grid) {
+            var materials = MaterialRecipe.all((RecipeManager)(Object)this, grid, level);
+            if (materials != null) cir.setReturnValue(materials);
         }
     }
 
@@ -86,6 +102,10 @@ public abstract class IngredientRemainderMixin {
             net.minecraft.world.item.crafting.RecipeHolder<?> previous, CallbackInfoReturnable<Optional<?>> cir) {
         if (type == RecipeType.CRAFTING && inputs instanceof CraftingInput grid && ConceptBladeAttachment.hasAttachment(grid))
             cir.setReturnValue(ConceptBladeAttachment.attachedRecipe((RecipeManager)(Object)this, grid, level));
+        else if (type == RecipeType.CRAFTING && inputs instanceof CraftingInput grid) {
+            var material = MaterialRecipe.find((RecipeManager)(Object)this, grid, level);
+            if (material != null) cir.setReturnValue(material);
+        }
     }
 
 }

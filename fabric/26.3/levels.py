@@ -51,6 +51,8 @@ def translate(name,s,calls):
     if name == "StationWitness":
         s = s.replace('hasRestriction()', 'hasHome()').replace('restrictTo(', 'setHomeTo(').replace('getRestrictCenter()', 'getHomePosition()')
     if name == "ImpostorEntity":
+        # The disguised wheat goal reads this attribute even on a non-animal mob.
+        s = s.replace('return PathfinderMob.createMobAttributes()', 'return PathfinderMob.createMobAttributes()\n                .add(Attributes.TEMPT_RANGE)')
         s = s.replace('mapVillagerProfessionToVariant(VillagerProfession prof)', 'mapVillagerProfessionToVariant(net.minecraft.resources.ResourceKey<VillagerProfession> prof)')
         s = s.replace('getVillagerData().getProfession()', 'getVillagerData().profession().unwrapKey().orElse(null)')
         s = s.replace('void customServerAiStep()', 'void customServerAiStep(net.minecraft.server.level.ServerLevel aiLevel)').replace('super.customServerAiStep();', 'super.customServerAiStep(aiLevel);')

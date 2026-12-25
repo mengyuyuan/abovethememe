@@ -160,10 +160,12 @@ com/abovethememe/core/conceptknife/ActionRoutes.java
 com/abovethememe/core/conceptknife/ActionSettings.java
 com/abovethememe/core/conceptknife/ActionSites.java
 com/abovethememe/core/conceptknife/ArrowRules.java
+com/abovethememe/core/conceptknife/ArsSpellCast.java
 com/abovethememe/core/conceptknife/BatchPlan.java
 com/abovethememe/core/conceptknife/BatchRules.java
 com/abovethememe/core/conceptknife/BladeBook.java
 com/abovethememe/core/conceptknife/BorrowedEquipment.java
+com/abovethememe/core/conceptknife/BorrowedFlightSpeed.java
 com/abovethememe/core/conceptknife/BorrowedInteraction.java
 com/abovethememe/core/conceptknife/BorrowedUseAccess.java
 com/abovethememe/core/conceptknife/BowCallbacks.java
@@ -172,10 +174,12 @@ com/abovethememe/core/conceptknife/BrewProgress.java
 com/abovethememe/core/conceptknife/CakeBreath.java
 com/abovethememe/core/conceptknife/ConceptBranch.java
 com/abovethememe/core/conceptknife/ConceptDirectory.java
+com/abovethememe/core/conceptknife/GoalInstincts.java
 com/abovethememe/core/conceptknife/GraftSlot.java
 com/abovethememe/core/conceptknife/GraftWeave.java
 com/abovethememe/core/conceptknife/ItemLooks.java
 com/abovethememe/core/conceptknife/KnifeBossTargets.java
+com/abovethememe/core/conceptknife/MaterialState.java
 com/abovethememe/core/conceptknife/MemeInfections.java
 com/abovethememe/core/conceptknife/PaperCargo.java
 com/abovethememe/core/conceptknife/PaperDrop.java
@@ -213,6 +217,7 @@ com/abovethememe/core/conceptknife/MagneticBlocks.java
 com/abovethememe/core/conceptknife/MiningException.java
 com/abovethememe/core/conceptknife/MiningGrants.java
 com/abovethememe/core/conceptknife/CooldownTransfer.java
+com/abovethememe/core/conceptknife/ToolUsers.java
 com/abovethememe/core/conceptknife/WearTransfer.java
 com/abovethememe/core/conceptknife/BlinkTransfer.java
 com/abovethememe/core/conceptknife/LandingGrants.java

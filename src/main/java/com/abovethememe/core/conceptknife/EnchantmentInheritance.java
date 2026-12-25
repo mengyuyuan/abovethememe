@@ -59,6 +59,7 @@ public final class EnchantmentInheritance {
     /** Only the isolated calculation receives this view. Empty hands stay empty for drops. */
     public static ItemStack tool(LivingEntity owner, ItemStack real, boolean damage) {
         if (!damage && real.isEmpty()) return real;
+        if (!damage) real = LivingAttributes.tool(owner,real);
         var borrowed = EquipmentLoans.active(owner);
         if (borrowed.isEmpty()) return real;
         var contents = real.isEmpty() ? Map.<Enchantment,Integer>of() : real.getAllEnchantments();

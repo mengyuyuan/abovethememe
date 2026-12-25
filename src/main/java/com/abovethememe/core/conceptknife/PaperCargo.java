@@ -19,6 +19,32 @@ public final class PaperCargo implements RuleLayer {
 
     @Override public String prefix() { return KEY; }
 
+    /**
+     * Store a complete cut or leave it untouched for the caller's drop/rollback path.
+     * Inventory.add reports success when creative mode deletes an overflow stack.
+     */
+    static boolean storeCut(net.minecraft.world.entity.player.Player player, ItemStack sheet) {
+        if (player == null || sheet.isEmpty() || sheet.getCount() > sheet.getMaxStackSize()) return false;
+        var inventory = player.getInventory();
+        int firstEmpty = -1;
+        for (int slot = 0; slot < 36; slot++) {
+            var stack = inventory.getItem(slot);
+            if (stack.isEmpty()) {
+                if (firstEmpty < 0 && !HudConceptHandler.isInventorySlotSevered(player, slot)) firstEmpty = slot;
+            } else if (stack.is(sheet.getItem()) && stack.getCount() + sheet.getCount() <= stack.getMaxStackSize()
+                    && ItemStack.matches(stack.copyWithCount(1), sheet.copyWithCount(1))
+                    && !HudConceptHandler.isInventorySlotSevered(player, slot)) {
+                stack.grow(sheet.getCount());
+                inventory.setChanged();
+                return true;
+            }
+        }
+        if (firstEmpty < 0) return false;
+        inventory.setItem(firstEmpty, sheet.copy());
+        inventory.setChanged();
+        return true;
+    }
+
     public static void prepareMenu(ServerPlayer player, AbstractContainerMenu menu) {
         for (var slot : menu.slots) {
             var stack = slot.getItem();

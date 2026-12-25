@@ -144,7 +144,19 @@ final class GateTransit {
             return new Exit(home,spawn);
         }
 
-        ServerLevel dest = server.getLevel(source.dimension()==Level.NETHER ? Level.OVERWORLD : Level.NETHER);
+        return netherExit(host);
+    }
+
+    static boolean portableNether(ServerPlayer player) {
+        var exit = netherExit(player);
+        if (exit == null) return false;
+        travel(player, exit);
+        return player.serverLevel() == exit.level();
+    }
+
+    private static Exit netherExit(ServerPlayer host) {
+        var source = host.serverLevel();
+        ServerLevel dest = source.getServer().getLevel(source.dimension()==Level.NETHER ? Level.OVERWORLD : Level.NETHER);
         if (dest==null) return null;
         var target = scaled(host,dest);
         BlockPos portal = GateLedger.existing(dest,target);

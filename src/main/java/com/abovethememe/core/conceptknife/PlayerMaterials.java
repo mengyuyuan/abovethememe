@@ -18,7 +18,7 @@ import static com.abovethememe.item.JsonTraitPaperItem.*;
  * transferable power. RecipeProjection still owns matching and remainders. */
 final class PlayerMaterials {
     static final String LEARNED="abovethememe:learned_materials";
-    private static final String STAMP="abovethememe:recipe_imprint";
+    static final String STAMP="abovethememe:recipe_imprint";
     private static final String CAST="material_imprint|";
 
     private PlayerMaterials() {}

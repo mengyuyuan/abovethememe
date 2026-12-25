@@ -451,7 +451,7 @@ public final class WorldConceptHandler {
         }
         ItemStack paper = severWorldRule(sl, sp, key);
         if (!paper.isEmpty()) {
-            if (!sp.getInventory().add(paper.copy())) {
+            if (!PaperCargo.storeCut(sp, paper)) {
                 sl.addFreshEntity(new ItemEntity(sl, sp.getX(), sp.getY() + 0.5, sp.getZ(), paper));
             }
             sl.playSound(null, sp.blockPosition(), SoundEvents.GLASS_BREAK, SoundSource.PLAYERS, 0.9f, 1.45f);

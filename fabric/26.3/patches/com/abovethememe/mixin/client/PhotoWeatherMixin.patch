@@ -1,6 +1,6 @@
 --- a/com/abovethememe/mixin/client/PhotoWeatherMixin.java
 +++ b/com/abovethememe/mixin/client/PhotoWeatherMixin.java
-@@ -2,31 +2,18 @@
+@@ -2,32 +2,18 @@
  
  import com.abovethememe.photo.PhotoSky;
 -import com.abovethememe.photo.Viewer;
@@ -11,7 +11,9 @@
 -import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 +import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
  
- @Mixin(LevelRenderer.class)
+-// Sodium replaces renderClouds at priority 1000 but still reads the renderer clock.
+-@Mixin(value = LevelRenderer.class, priority = 1100)
++@Mixin(LevelRenderer.class)
  abstract class PhotoWeatherMixin {
 -    @Shadow private int ticks;
 -

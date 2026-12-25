@@ -76,6 +76,15 @@ final class PaperGraftGameTestCases {
     }
 
     static void material(ServerLevel level,ServerPlayer player) {
+        var battery = new net.minecraft.nbt.CompoundTag();
+        battery.putInt("cyclopscore:energy_storage", 2000);
+        var mode = new net.minecraft.nbt.CompoundTag();
+        mode.putString("front", "input");
+        battery.put("energy", mode);
+        var copy = MaterialState.identity(battery);
+        check(!copy.contains("cyclopscore:energy_storage") && copy.getCompound("energy").equals(mode)
+                && battery.getInt("cyclopscore:energy_storage") == 2000, "imprint copied charge or changed source");
+
         var cap=SeveredCapabilityProvider.get(player).orElseThrow();
         var donor=new ItemStack(Items.OAK_PLANKS);
         var entry=ItemMechanicInspector.collectItemEntries(donor).stream()
@@ -88,6 +97,15 @@ final class PaperGraftGameTestCases {
         player.setItemInHand(InteractionHand.MAIN_HAND,new ItemStack(Items.DIRT));
         check(!match.test(player.getMainHandItem())&&NativeMobMechanicEngine.castSkillSpec(level,player,skill)
                 &&match.test(player.getMainHandItem()),"crafting ingredient not active");
+        // Indexed recipe managers can skip Ingredient.test entirely. Check the actual result slot.
+        var input=player.inventoryMenu.getSlot(1);
+        input.set(player.getMainHandItem().copy());
+        input.setChanged();
+        check(player.inventoryMenu.getSlot(0).getItem().is(Items.OAK_BUTTON),"imprinted dirt did not craft an oak button");
+        check(input.getItem().is(Items.DIRT),"lookup mutated the live ingredient");
+        input.set(ItemStack.EMPTY);
+        input.setChanged();
+        check(player.inventoryMenu.getSlot(0).getItem().isEmpty(),"cached output after clearing grid");
         check(NativeMobMechanicEngine.castSkillSpec(level,player,skill)&&!match.test(player.getMainHandItem()),"erase imprint");
         ConceptKnifeDispatcher.severBorrowedTrait(level,player,player,"active_skill:"+skill);
         check(!NativeMobMechanicEngine.castSkillSpec(level,player,skill),"removed skill still active");
@@ -97,7 +115,31 @@ final class PaperGraftGameTestCases {
         check(returned,"lost ingredient paper");
     }
 
+    private static void failedDelivery(GameTestHelper h) {
+        var level=h.getLevel();
+        var pos=h.absolutePos(new BlockPos(2,4,2));
+        var state=Blocks.CHEST.defaultBlockState();
+        level.setBlock(pos,state,3);
+        var chest=(net.minecraft.world.Container)level.getBlockEntity(pos);
+        chest.setItem(0,new ItemStack(Items.DIAMOND,19));
+        for (boolean throwing : new boolean[]{false,true}) {
+            var tried=new java.util.concurrent.atomic.AtomicBoolean();
+            var result=MachineTransfer.cut(level,pos,state,"test",0,null,paper -> {
+                tried.set(!paper.isEmpty() && chest.isEmpty());
+                if (throwing) throw new IllegalStateException("Simulated delivery failure");
+                return false;
+            });
+            check(tried.get() && result.isEmpty(),"failed delivery must not issue a paper");
+            check(chest.getItem(0).is(Items.DIAMOND) && chest.getItem(0).getCount()==19,"lost inventory on failed delivery");
+            check(!BlockMechanicManager.hasFlag(level,pos,BlockMechanicManager.BLOCK_UI),"stale flag after rollback");
+        }
+        BlockMechanicManager.clearSpecificBlockFlag(level,pos,BlockMechanicManager.BLOCK_UI);
+        chest.clearContent();
+        level.removeBlock(pos,false);
+    }
+
     static void blockCallbacks(GameTestHelper h) {
+        failedDelivery(h);
         var level=h.getLevel();
         var player=survivor(h);
         var cow=h.spawn(net.minecraft.world.entity.EntityType.COW,new BlockPos(4,4,8));

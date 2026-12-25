@@ -1,6 +1,9 @@
 package com.abovethememe.core.conceptknife;
 
 import com.abovethememe.capability.sever.ISeveredCapability;
+import com.abovethememe.capability.sever.SeveredCapabilityProvider;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import com.abovethememe.item.JsonTraitPaperItem;
 import com.abovethememe.network.OpenTraitSeverScreenPacket;
 import net.minecraft.network.chat.Component;
@@ -53,6 +56,24 @@ public final class LivingAttributes {
         int operation = key.startsWith("op1|") ? 1 : key.startsWith("op2|") ? 2 : 0;
         var id = attributeId(operation == 0 ? key : key.substring(4));
         return id == null ? null : new Grant(id, operation, amount);
+    }
+
+    /** Some equipment attributes are read only from the tool's components, never from a living entity. */
+    static ItemStack tool(LivingEntity owner, ItemStack stack) {
+        var cap = SeveredCapabilityProvider.get(owner).orElse(null);
+        if (cap == null || cap.getBorrowedCustomAttributes().isEmpty()) return stack;
+        ItemStack view = stack;
+        for (var entry : cap.getBorrowedCustomAttributes().entrySet()) {
+            var grant = decode(entry.getKey(), entry.getValue());
+            if (grant == null || "minecraft".equals(grant.id().getNamespace())) continue;
+            var uuid = java.util.UUID.nameUUIDFromBytes(("tool:" + entry.getKey()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            var attribute = ForgeRegistries.ATTRIBUTES.getValue(grant.id());
+            if (attribute == null || owner.getAttribute(attribute) != null) continue;
+            if (view == stack) view = stack.isEmpty() ? new ItemStack(net.minecraft.world.item.Items.PAPER) : stack.copy();
+            view.addAttributeModifier(attribute, new AttributeModifier(uuid, "Borrowed tool bonus", grant.amount(),
+                    AttributeModifier.Operation.fromValue(grant.operation())), net.minecraft.world.entity.EquipmentSlot.MAINHAND);
+        }
+        return view;
     }
 
     public static void appendEntries(ISeveredCapability cap, List<OpenTraitSeverScreenPacket.TraitEntry> entries) {

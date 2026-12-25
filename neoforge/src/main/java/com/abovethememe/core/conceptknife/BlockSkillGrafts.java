@@ -547,7 +547,7 @@ public final class BlockSkillGrafts {
             if (ItemPowerActivation.spent(sheet.tag)) return false;
             if (sheet.returnable) {
                 ItemStack paper = sheet.stack();
-                if (receiver == null || !receiver.getInventory().add(paper)) Block.popResource(level, pos, paper);
+                if (!PaperCargo.storeCut(receiver, paper)) Block.popResource(level, pos, paper);
             }
             level.playSound(null, pos, SoundEvents.BOOK_PAGE_TURN, SoundSource.BLOCKS, 0.8f, 1.2f);
             return true;

@@ -182,7 +182,10 @@ public final class NativeMealUse {
         ItemStack result;
         try (var slot=open(target,InteractionHand.MAIN_HAND,meal)) {
             var copy=meal.copy();
-            if (ForgeEventFactory.onItemUseStart(target,meal,meal.getUseDuration())<=0) return Serving.FAILED;
+            // Instant foods can declare zero use ticks. Hand feeding is already immediate,
+            // but still let a cancelled start event veto the meal before finishUsingItem.
+            int duration = meal.getUseDuration();
+            if (duration < 0 || ForgeEventFactory.onItemUseStart(target,meal,Math.max(1,duration)) <= 0) return Serving.FAILED;
             result=ForgeEventFactory.onItemUseFinish(target,copy,0,meal.finishUsingItem(target.level(),target));
         } catch (RuntimeException | LinkageError e) {
             AboveTheMemeMod.LOGGER.warn("Cannot serve native meal {}",meal,e);

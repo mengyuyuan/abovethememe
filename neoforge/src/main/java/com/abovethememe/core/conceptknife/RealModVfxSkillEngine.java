@@ -1946,6 +1946,15 @@ public final class RealModVfxSkillEngine {
         if (pt == null) {
             return 0;
         }
+        if (ArsSpellCast.WATER_JET.equals(atkRl.toString())) {
+            try {
+                ArsSpellCast.waterJet(sl, caster, aimed, impactPos);
+                return 1;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError ex) {
+                logFailureOnce("water_jet_cast", ex);
+                return 0;
+            }
+        }
         String ap = atkRl.getPath().toLowerCase(Locale.ROOT);
         int spawned = 0;
         if (containsAny(ap, GROUND_FORMATION_KEYWORDS)) {
@@ -2140,6 +2149,8 @@ public final class RealModVfxSkillEngine {
     public static Entity instantiateAttackEntity(ServerLevel sl, EntityType<?> type, LivingEntity caster,
                                                  @Nullable LivingEntity target, Vec3 spawnPos, Vec3 look,
                                                  float damage, int durationTicks, int warmupTicks, boolean altFlag) {
+        // Replays and direct projectile casts must never bypass the native spell constructor.
+        if (ArsSpellCast.WATER_JET.equals(String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(type)))) return null;
         Entity bare;
         try {
             bare = type.create(sl);

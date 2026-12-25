@@ -3,6 +3,17 @@ import re
 
 
 def translate(name,s,calls):
+    if name == 'RecipeProjection':
+        s = s.replace('rows.getCompound(r).getString("keyId")', 'rows.getCompoundOrEmpty(r).getStringOr("keyId", "")')
+    if name == 'MaterialRecipe':
+        # 26.3 dropped the old grid-wide getRecipesFor lookup.
+        s = s[:s.index('    /** Mods also query all matches')] + s[s.index('    private CraftingInput project('):]
+        s = s.replace('manager.getAllRecipesFor(RecipeType.CRAFTING)', 'manager.recipes.byType(RecipeType.CRAFTING)')
+        s=s.replace(', net.minecraft.core.HolderLookup.Provider access)', ')').replace('project(grid), access)', 'project(grid))')
+        s=s.replace('getGroup()', 'group()').replace('RecipeSerializer<?> getSerializer()', 'RecipeSerializer<? extends CraftingRecipe> getSerializer()')
+        s=s[:s.index('    @Override public boolean canCraftInDimensions')] + '    @Override public PlacementInfo placementInfo() { return source.placementInfo(); }\n}\n'
+    if name == 'KindnessLootDispenser':
+        s = s.replace('key == null ? null : key.identifier();', 'key == null ? null : key.map(net.minecraft.resources.ResourceKey::identifier).orElse(null);')
     if name in ("PhotoVillagerMixin","MobDisplay","PhotoMob","ImpostorRoute"):
         s = re.sub(r'^(package .+;)',r'\1\nimport net.minecraft.world.entity.npc.villager.*;',s,flags=re.M)
     if name in ("InnerVoice","PhotoCues","ImpostorManager"):

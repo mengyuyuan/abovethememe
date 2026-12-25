@@ -112,8 +112,8 @@ public final class IngredientPower {
     // Leave special recipes and existing matches using a graft untouched. Only
     // try standard candidates actually advertising a material on this grid.
     public static CraftingRecipe preferMaterial(CraftingRecipe vanilla, CraftingContainer grid, Level world) {
-        if (!standard(vanilla) || !changed(grid) || world.isClientSide
-                || RecipeProjection.project(vanilla,grid)!=grid) return vanilla;
+        if (world.isClientSide || !changed(grid) || (vanilla != null
+                && (!standard(vanilla) || RecipeProjection.project(vanilla,grid) != grid))) return vanilla;
         for (int slot=0;slot<grid.getContainerSize();slot++) {
             var stack=grid.getItem(slot);
             var mark=PlayerMaterials.imprint(stack);
@@ -186,7 +186,7 @@ public final class IngredientPower {
         var paper=sever(donor,key);
         if (paper.isEmpty()) return false;
         BlockSkillGrafts.markIngredientCut(level,pos);
-        if (!player.getInventory().add(paper)) Block.popResource(level,pos,paper);
+        if (!PaperCargo.storeCut(player, paper)) Block.popResource(level,pos,paper);
         return true;
     }
 
@@ -237,7 +237,7 @@ public final class IngredientPower {
             if (!tag.contains(field)) continue;
             if (!tag.contains(field,Tag.TAG_COMPOUND) || !ItemPowerActivation.portable(tag.getCompound(field)))
                 return new CompoundTag();
-            out.put(field,tag.getCompound(field).copy());
+            out.put(field, MaterialState.identity(tag.getCompound(field)));
         }
         out.putString(TAG_PAPER_KIND,KIND_ITEM_SPECIAL);
         out.putString(TAG_KEY_ID,KEY+id);
@@ -276,7 +276,28 @@ public final class IngredientPower {
     private static ItemStack proxy(CompoundTag data) {
         var id = ResourceLocation.tryParse(data.getString(TAG_SOURCE_ITEM_ID));
         if (id==null || !ForgeRegistries.ITEMS.containsKey(id) || ForgeRegistries.ITEMS.getValue(id)==Items.AIR) return ItemStack.EMPTY;
-        return PlayerUniversalTraitHandler.createProxyFromEntry(InheritanceEngine.sourceEntry(data,false));
+        // Older imprints can carry a charged component. Recheck them on lookup too.
+        var clean = sanitize(data);
+        return clean.isEmpty() ? ItemStack.EMPTY
+                : PlayerUniversalTraitHandler.createProxyFromEntry(InheritanceEngine.sourceEntry(clean,false));
+    }
+
+    /** Index based recipe managers need the source stack, not just a successful Ingredient.test. */
+    static ItemStack primaryMaterial(ItemStack host) {
+        var mark = PlayerMaterials.imprint(host);
+        if (mark == null && !InheritanceEngine.tagged(host)) return ItemStack.EMPTY;
+        var rows = ConceptItemGrafting.getGraftedTraitsTag(host);
+        for (int i = mark == null ? 0 : -1; i < Math.min(64, rows.size()); i++) {
+            var row = i < 0 ? mark : rows.getCompound(i);
+            if (!row.getString("keyId").startsWith(KEY) || !descriptorMatches(row)) continue;
+            try {
+                ItemStack sample = proxy(row.getCompound("paperTag"));
+                if (!sample.isEmpty()) return sample;
+            } catch (RuntimeException | LinkageError unavailable) {
+                // A world may outlive the mod that provided this material.
+            }
+        }
+        return ItemStack.EMPTY;
     }
 
     public static boolean altered(ItemStack stack) {
