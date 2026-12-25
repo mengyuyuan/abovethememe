@@ -18,6 +18,13 @@ TEXTURE_IDS={
 def translate(name,s,calls):
     if name == "PaperHandMixin":
         s=s.replace("ItemInHandRenderer", "FirstPersonHandsAndItemsRenderer").replace("renderArmWithItem", "submitArmWithItem")
+        s=s.replace("MultiBufferSource buffers,int light","net.minecraft.client.renderer.SubmitNodeCollector collector,int light")
+        s=s.replace("HumanoidArm arm,CallbackInfo ci","HumanoidArm arm,net.minecraft.client.renderer.state.level.PlayerRenderState state,CallbackInfo ci")
+        s=s.replace("PaperFolio.draw(poses,buffers,arm,swing,above$holdingPaper);",
+                    "if (!above$holdingPaper && !PaperFolio.releasing()) return;\n"
+                    "        try (var scope=MultiBufferSource.enter(collector)) {\n"
+                    "            PaperFolio.draw(poses,scope.source(),arm,swing,above$holdingPaper);\n"
+                    "        }")
     if name == "InkHeadings":
         s=s.replace("texture.setFilter(true,false)",R+"Frames.linear(texture,false)")
         s=s.replace("g.setColor(1,1,1,1);","").replace("g.setColor(((tint>>16)&255)/255f,((tint>>8)&255)/255f,(tint&255)/255f,(tint>>>24)/255f);","")
@@ -26,11 +33,7 @@ def translate(name,s,calls):
     if name == "PhotoScreen":
         s=s.replace("com.mojang.math.Axis.ZP.rotation(angle)","angle")
     if name == "PaperTitle":
-        s=s.replace("Axis.ZP.rotation(-sheet.roll())","-sheet.roll()")
         s=s.replace("texture.setFilter(true,false)",R+"Frames.linear(texture,false)")
-        s=s.replace("g.setColor(1,1,1,opacity);","").replace("g.setColor(1,1,1,1);","")
-        s=s.replace("g.blit(ID,-W/2,-H/2,W,H,0f,0f,W,H,W,H);",
-                    "g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,ID,-W/2,-H/2,0f,0f,W,H,W,H,W,H,net.minecraft.util.ARGB.white(opacity));")
     if name == "ThreadSight":
         # 26.3 ItemEntityRenderState animates bobbing from ageInTicks, not pickup age.
         s=s.replace("drop.getAge()+partial", "drop.tickCount+partial")
