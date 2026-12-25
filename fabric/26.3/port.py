@@ -137,6 +137,7 @@ def adapt(path,s):
     if name == "HudMotionMixin":
         s = s.replace("gui.Gui;", "gui.Hud;").replace("@Mixin(Gui.class)", "@Mixin(Hud.class)")
         s = s.replace('"renderPlayerHealth"', '"extractPlayerHealth"')
+        s = s.replace('"renderSelectedItemName"','"extractSelectedItemName"')
         s = s.replace('"renderSlot"', '"extractSlot"').replace('"renderHeart"', '"extractHeart"')
     s = gameplay.translate(name,s,calls)
     s = persistence.translate(name,s,calls)

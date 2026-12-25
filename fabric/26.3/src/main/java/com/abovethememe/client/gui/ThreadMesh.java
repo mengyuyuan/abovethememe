@@ -5,6 +5,9 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import java.util.Arrays;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.network.chat.Component;
+import com.abovethememe.fabric.client.render.MultiBufferSource;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
@@ -12,6 +15,7 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3x2f;
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
@@ -22,6 +26,30 @@ final class ThreadMesh {
     private int count;
 
     ThreadMesh(GuiGraphicsExtractor gui) { this.gui = gui; }
+
+    static org.joml.Matrix4f handView() {
+        return com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
+    }
+
+    static void paperVertex(VertexConsumer out,float x,float y,float z,float u,float v,int color) {
+        out.addVertex(x,y,z).setColor(color).setUv(u,v).setOverlay(0xA0000).setLight(0xF000F0).setNormal(0,0,1);
+    }
+
+    static void paperText(MultiBufferSource buffers,Matrix4f pose,String text,float x,int color,boolean title) {
+        var font=Minecraft.getInstance().font;
+        int outline=(color&0xFF000000)|0x192331;
+        var visitor=new Font.GlyphVisitor() {
+            @Override public void acceptRenderable(net.minecraft.client.gui.font.TextRenderable glyph) {
+                glyph.render(pose,buffers.getBuffer(glyph.renderType(Font.DisplayMode.NORMAL)),0xF000F0,false);
+            }
+        };
+        if (title) {
+            var message=Component.literal(text).getVisualOrderText();
+            font.prepare8xTextOutline(message,x,-4,outline).visit(visitor);
+            pose.translate(0,0,.03f);
+        }
+        font.prepareText(text,x,-4,color,false,0).visit(visitor);
+    }
 
     void vertex(float x, float y, int color) {
         if (count == vertices.length) vertices = Arrays.copyOf(vertices,count * 2);

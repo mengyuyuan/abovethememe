@@ -2,6 +2,9 @@ package com.abovethememe.client.gui;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.network.chat.Component;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.world.phys.Vec3;
@@ -18,6 +21,23 @@ final class ThreadMesh {
         this.gui = gui;
         pose = gui.pose().last().pose();
         vertices = gui.bufferSource().getBuffer(RenderType.gui());
+    }
+
+    static org.joml.Matrix4f handView() {
+        return com.mojang.blaze3d.systems.RenderSystem.getModelViewMatrix();
+    }
+
+    static void paperVertex(VertexConsumer out,float x,float y,float z,float u,float v,int color) {
+        out.vertex(x,y,z).color(color).uv(u,v).overlayCoords(0xA0000).uv2(0xF000F0).normal(0,0,1).endVertex();
+    }
+
+    static void paperText(MultiBufferSource buffers,Matrix4f pose,String text,float x,int color,boolean title) {
+        var font=Minecraft.getInstance().font;
+        int outline=(color&0xFF000000)|0x192331;
+        if (title)
+            font.drawInBatch8xOutline(Component.literal(text).getVisualOrderText(),x,-4,color,outline,pose,buffers,0xF000F0);
+        else
+            font.drawInBatch(text,x,-4,color,false,pose,buffers,Font.DisplayMode.NORMAL,0,0xF000F0);
     }
 
     void vertex(float x, float y, int color) {

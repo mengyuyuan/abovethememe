@@ -57,6 +57,8 @@ com/abovethememe/client/gui/MinedEntityConfigScreen.java
 com/abovethememe/client/gui/OobArchiveRepository.java
 com/abovethememe/client/gui/OobTooltipHeaderComponent.java
 com/abovethememe/client/gui/PaperArt.java
+com/abovethememe/client/gui/PaperEtching.java
+com/abovethememe/client/gui/PaperFolio.java
 com/abovethememe/client/gui/PaperThreads.java
 com/abovethememe/client/gui/PaperTitle.java
 com/abovethememe/client/gui/RightClickScreen.java
@@ -188,6 +190,7 @@ com/abovethememe/core/conceptknife/MaterialState.java
 com/abovethememe/core/conceptknife/MemeInfections.java
 com/abovethememe/core/conceptknife/MotionClips.java
 com/abovethememe/core/conceptknife/PaperCargo.java
+com/abovethememe/core/conceptknife/PaperContent.java
 com/abovethememe/core/conceptknife/PaperDrop.java
 com/abovethememe/mixin/ArcaneExecutionMixin.java
 com/abovethememe/core/conceptknife/KnifeFocus.java

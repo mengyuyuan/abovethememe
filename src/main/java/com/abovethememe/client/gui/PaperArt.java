@@ -20,13 +20,6 @@ final class PaperArt {
         }
     }
 
-    static Sheet pose(int w,int h,int side,float t,float unfold) {
-        float s=Math.min(w/470f,h/312f);
-        return new Sheet(w*.5f+side*(Math.min(w*.278f,h*.493f)+s*1.85f*sin(t*1.17f)),
-                h*.649f+s*(3.45f*sin(t*1.52f)+.8f*cos(t*2.51f)+15*(1-unfold)),s*(.83f+.17f*unfold),
-                side*(.104f+.026f*sin(t*1.21f)),side);
-    }
-
     /** Both ends fold into the eye of the thread. The eye itself never jumps on release. */
     static void sheet(ThreadCanvas c,Sheet p,float fold,float opacity) {
         if (opacity<.01f || fold>=1) return;

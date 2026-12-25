@@ -12,18 +12,17 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PaperThreadsTest {
-    @Test void keepTheNameTogetherAndLeaveStatsInTheTooltip() {
-        assertEquals("微缩体型",PaperThreads.characters("微缩体型法则 (高1.0m · ×0.56)",6));
-        assertEquals("可食用",PaperThreads.characters("剥离特性纸 [可食用概念 (4饱食度)]",7));
-        assertEquals("无法破坏",PaperThreads.characters("【已嫁接】无法破坏 (Unbreakable)",0));
-        assertEquals("影袭",PaperThreads.characters("§d[技能] 影袭",2));
-        assertEquals("Speed",PaperThreads.characters("Severed Trait Paper [Speed Lv.3]",5));
-        assertEquals("药性",PaperThreads.characters("",5));
+    @Test void aLongInscriptionKeepsItsQualifierAndCodePoints() {
+        String name="⚔ 龙脊的真龙虚影与九龙拉棺 · 第九重";
+        String[] lines=PaperTitle.lines(name);
+        assertTrue(lines.length>1);
+        assertEquals(name,String.join("",lines));
+        assertEquals("鱿鱼外观",PaperTitle.lines("鱿鱼外观")[0]);
     }
 
     @Test void neitherEndpointMovesWhenTheThreadTightens() {
         for (int side:new int[]{1,-1}) {
-            var leaf=PaperArt.pose(534,300,side,2.7f,1);
+            var leaf=new PaperArt.Sheet(267+side*115,182,1,.11f*side,side);
             assertTrue((leaf.eyeX()-leaf.cx())*side<0);
             var loose=PaperArt.path(leaf.eyeX(),leaf.cy(),267,156,1,2.7f,0);
             var taut=PaperArt.path(leaf.eyeX(),leaf.cy(),267,156,1,2.7f,1);

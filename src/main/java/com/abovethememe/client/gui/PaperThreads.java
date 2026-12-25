@@ -28,7 +28,7 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 public final class PaperThreads {
     private PaperThreads() {}
     private static final int LIFE=890;
-    private record Flight(GraftWeave msg,String text,long start,Pin from) {}
+    private record Flight(GraftWeave msg,long start,Pin from) {}
     private static java.lang.ref.WeakReference<Slot> pickup=new java.lang.ref.WeakReference<>(null);
     private static Pin fromCell;
     private static long dragTime;
@@ -36,41 +36,21 @@ public final class PaperThreads {
     private static final ArrayList<Flight> flights=new ArrayList<>();
     private static Object level;
     private static int viewer;
-    private static long opened,aimed,sampled;
+    private static long aimed,sampled;
     private static KnifeFocus focus;
-    private static int inscription;
-    private static String words="",label="";
     private static ItemStack lastPaper;
-    private static long lastRead;
-    private static boolean holding;
     private static float reach;
     private static long frame;
 
     /** Use the regular first-person arm, without touching the stack the game is using. */
     public static boolean showPage(ItemStack rendered) {
-        if (!GraftWeave.sheet(rendered)) return false;
+        if (!GraftWeave.sheet(rendered) || !PaperTitle.available()) return false;
         var mc=Minecraft.getInstance();
         var p=mc.player;
         return p!=null && mc.screen==null && !mc.options.hideGui && mc.options.getCameraType().isFirstPerson()
                 && !PhotoView.active() && !com.abovethememe.photo.Viewer.lost()
-                && mc.getCameraEntity()==p && !p.isSpectator() && GraftWeave.sheet(p.getMainHandItem())
+                && mc.getCameraEntity()==p && !p.isSpectator() && !p.isInvisible() && GraftWeave.sheet(p.getMainHandItem())
                 && !GraftWeave.sheet(p.getOffhandItem()) && ConceptSight.canSee(p);
-    }
-
-    // Keep a short, intact name on the leaf. Durations and other numeric details remain in the tooltip.
-    static String characters(String name,int ink) {
-        String value=name.replaceAll("§.","").strip();
-        if (value.endsWith("]") && value.indexOf('[')>0)
-            value=value.substring(value.indexOf('[')+1,value.length()-1).strip();
-        value=value.replaceFirst("^(?:\\[[^\\]]*]|【[^】]*】)\\s*","")
-                .replaceFirst("^(?:方块法则|声音法则|方块特性|技能|特性|声音|药效)\\s*[：·:]\\s*","")
-                .replaceFirst("(?:[(（]| Lv\\.).*$","").strip();
-        if (value.length()>2 && (value.endsWith("法则") || value.endsWith("概念")))
-            value=value.substring(0,value.length()-2);
-        if (value.isBlank() || value.equals("剥离特性纸") || value.equals("Severed Trait Paper")) return GraftWeave.seal(ink);
-        int count=value.codePointCount(0,value.length());
-        int limit=value.codePoints().anyMatch(ch->ch>255)?7:14;
-        return count<=limit ? value : value.substring(0,value.offsetByCodePoints(0,limit-1))+"…";
     }
 
     private static boolean current(Minecraft mc,boolean sight,long now) {
@@ -81,10 +61,9 @@ public final class PaperThreads {
             pickup.clear();
             fromCell=null;
             focus=null;
-            words=label="";
+            PaperFolio.clear();
             lastPaper=null;
             reach=0;
-            holding=false;
             frame=0;
             level=ok ? mc.level : null;
             viewer=ok ? p.getId() : -1;
@@ -101,15 +80,14 @@ public final class PaperThreads {
             if (msg.actor()!=viewer) return;
             if (msg.mode()==MODE_CONTAINER_SLOT && msg.menu()!=mc.player.containerMenu.containerId) return;
         }
-        String chars=msg.actor()==viewer && now-lastRead<260 && !words.isEmpty() && msg.tone()==inscription
-                && msg.mode()!=MODE_CONTAINER_SLOT && !msg.offhand()
-                ? words : GraftWeave.seal(msg.tone());
+        if (msg.actor()==viewer && msg.mode()!=MODE_CONTAINER_SLOT && !msg.offhand())
+            PaperFolio.release(now);
         // Rapid use replaces the previous thread from that hand. Never double up on one paper.
         flights.removeIf(f->f.msg.actor()==msg.actor() && f.msg.offhand()==msg.offhand()
                 && (msg.mode()==MODE_CONTAINER_SLOT)==(f.msg.mode()==MODE_CONTAINER_SLOT));
         if (flights.size()>=12) flights.remove(0);
         Pin start=msg.mode()==MODE_CONTAINER_SLOT && now-dragTime<1250 ? fromCell : null;
-        flights.add(new Flight(msg,chars,now,start));
+        flights.add(new Flight(msg,now,start));
     }
 
     private static int side(Player player,boolean off) {
@@ -173,20 +151,11 @@ public final class PaperThreads {
         ItemStack stack=p.getMainHandItem();
         boolean paper=GraftWeave.sheet(stack) && !p.isSpectator();
         boolean first=mc.options.getCameraType().isFirstPerson();
-        boolean shown=paper && first && !GraftWeave.sheet(p.getOffhandItem());
-        if (paper && !holding) { opened=now; sampled=0; }
-        holding=paper;
         if (!paper) { focus=null; lastPaper=null; }
         if (!paper && flights.isEmpty()) return;
         if (paper) {
-            String next=GraftWeave.inscription(stack);
-            int tone=GraftWeave.ink(stack);
-            lastRead=now;
-            if (stack!=lastPaper || tone!=inscription || !next.equals(label) || words.isEmpty()) {
+            if (stack!=lastPaper) {
                 lastPaper=stack;
-                inscription=tone;
-                label=next;
-                words=characters(next.isEmpty() ? stack.getHoverName().getString() : next,tone);
                 sampled=0;
             }
             var hit=aim(mc,p,stack,now);
@@ -195,22 +164,15 @@ public final class PaperThreads {
                 aimed=now;
             }
         }
-        long elapsed=now-opened;
         float dt=frame==0 ? .05f : clamp((now-frame)*.001f,0,.08f);
         frame=now;
         reach=mix(reach,focus==null?0:1,1-(float)Math.exp(-dt*10));
         float s=Math.min(w/470f,h/312f);
         var c=new ThreadCanvas(g,mc.font,now%600000);
-        var page=PaperArt.pose(w,h,side(p,false),c.time,ease(elapsed/240f));
-        Pin root=new Pin(page.eyeX(),page.cy());
+        Pin root=new Pin(PaperFolio.originX(w,h,side(p,false)),PaperFolio.originY(h));
         Flight last=null;
         for (var f:flights) if (f.msg.actor()==viewer && f.msg.mode()!=MODE_CONTAINER_SLOT && !f.msg.offhand()) last=f;
         float progress=last==null ? 1 : (now-last.start)/(float)LIFE;
-        boolean releasing=first && progress<.33f;
-        boolean leaf=shown && progress>.62f || releasing;
-        float fold=releasing ? smooth(progress/.33f) : 0;
-        float alpha=releasing ? 1 : smooth((progress-.62f)/.26f)*ease(elapsed/180f);
-        if (leaf) PaperArt.sheet(c,page,fold,alpha);
         if (focus!=null && progress>=1) {
             Pin start=first?root:hand(p,false,w,h),end=aimPoint(focus,w,h);
             if (start!=null && end!=null) {
@@ -233,7 +195,6 @@ public final class PaperThreads {
                     1-smooth((t-.81f)/.19f),s,false,false);
         }
         c.submit();
-        if (leaf) PaperTitle.draw(g,page,releasing ? last.text : words,alpha*(1-smooth(fold*1.78f)));
     }
 
     private static Slot visibleSlot(AbstractContainerMenu menu,int id) {
