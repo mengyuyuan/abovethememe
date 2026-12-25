@@ -3,7 +3,9 @@ package com.abovethememe.client.gui;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.RenderType;
@@ -31,11 +33,17 @@ final class ThreadMesh {
         out.addVertex(x,y,z).setColor(color).setUv(u,v).setOverlay(0xA0000).setLight(0xF000F0).setNormal(0,0,1);
     }
 
-    static void paperText(MultiBufferSource buffers,Matrix4f pose,String text,float x,int color,boolean title) {
+    private static final Style SCRIPT=Style.EMPTY.withFont(ResourceLocation.fromNamespaceAndPath("minecraft","alt"));
+
+    static FormattedCharSequence script(String glyphs) {
+        return FormattedCharSequence.forward(glyphs,SCRIPT);
+    }
+
+    static void paperText(MultiBufferSource buffers,Matrix4f pose,FormattedCharSequence text,float x,int color,boolean title) {
         var font=Minecraft.getInstance().font;
         int outline=(color&0xFF000000)|0x192331;
         if (title)
-            font.drawInBatch8xOutline(Component.literal(text).getVisualOrderText(),x,-4,color,outline,pose,buffers,0xF000F0);
+            font.drawInBatch8xOutline(text,x,-4,color,outline,pose,buffers,0xF000F0);
         else
             font.drawInBatch(text,x,-4,color,false,pose,buffers,Font.DisplayMode.NORMAL,0,0xF000F0);
     }
