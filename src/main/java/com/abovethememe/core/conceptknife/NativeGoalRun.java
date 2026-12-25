@@ -126,9 +126,10 @@ public final class NativeGoalRun {
 
     private final Binding binding;
     private final LivingEntity caster;
-    private final LivingEntity target;
+    @Nullable private final LivingEntity target;
     private final Mob proxy;
-    private final Goal goal;
+    @Nullable private final Goal goal;
+    @Nullable private final BorrowedStrike strike;
     private final UUID owner;
     private final String sourceId;
     private final Vec3 offset;
@@ -136,13 +137,14 @@ public final class NativeGoalRun {
     private long next;
     private boolean closed;
 
-    private NativeGoalRun(Binding binding, LivingEntity caster, LivingEntity target, Mob proxy,
-                          Goal goal, String id, long now) {
+    private NativeGoalRun(Binding binding, LivingEntity caster, @Nullable LivingEntity target, Mob proxy,
+                          @Nullable Goal goal, String id, long now, @Nullable BorrowedStrike strike) {
         this.binding = binding;
         this.caster = caster;
         this.target = target;
         this.proxy = proxy;
         this.goal = goal;
+        this.strike = strike;
         owner = LivingSkillActivation.ownerOrSelf(caster);
         sourceId = id;
         offset = binding.host instanceof Entity anchor ? caster.position().subtract(anchor.position()) : Vec3.ZERO;
@@ -150,29 +152,48 @@ public final class NativeGoalRun {
         next = now + delay();
     }
 
-    private int delay() { return goal.requiresUpdateEveryTick() ? 1 : 2; }
+    private int delay() { return strike != null || goal.requiresUpdateEveryTick() ? 1 : 2; }
+
+    static boolean swing(ServerLevel level, LivingEntity caster, Mob proxy, MotionClips.Clip clip,
+                         String param, ResourceLocation id, Vec3 aim) {
+        Binding anchor = attachment(caster, NativeGoalInheritance.KIND + "|" + param + "|");
+        if (anchor == null || !anchor.attached.getAsBoolean()) return false;
+        long now = level.getGameTime();
+        var action = new BorrowedStrike(proxy,id,clip,caster,aim,now);
+        var run = new NativeGoalRun(anchor,caster,null,proxy,null,id.toString(),now,action);
+        var runs = ACTIVE.computeIfAbsent(level, k -> new HashMap<>());
+        if (runs.size() >= MAX_ACTIVE || runs.putIfAbsent(anchor.host,run) != null) return false;
+        try {
+            action.show(level,false);
+            return true;
+        } catch (RuntimeException | LinkageError unavailable) {
+            runs.remove(anchor.host,run);
+            throw unavailable;
+        }
+    }
 
     static boolean begin(ServerLevel level, LivingEntity caster, LivingEntity target, Mob proxy,
                          Goal goal, String param, ResourceLocation id) {
         Binding anchor = attachment(caster, NativeGoalInheritance.KIND + "|" + param + "|");
         if (anchor == null || !anchor.attached.getAsBoolean() || !target.isAlive() || proxy.getTarget() != target
                 || !proxy.isAlive() || !NativeGoalInheritance.valid(level, caster, target)) return false;
-        NativeGoalRun run = new NativeGoalRun(anchor, caster, target, proxy, goal, id.toString(), level.getGameTime());
+        NativeGoalRun run = new NativeGoalRun(anchor, caster, target, proxy, goal, id.toString(), level.getGameTime(), null);
         Map<Object, NativeGoalRun> runs = ACTIVE.computeIfAbsent(level, k -> new HashMap<>());
         return runs.size() < MAX_ACTIVE && runs.putIfAbsent(anchor.host, run) == null;
     }
 
     private boolean valid(ServerLevel level) {
         if (!binding.attached.getAsBoolean() || !owner.equals(LivingSkillActivation.ownerOrSelf(caster))
-                || !proxy.isAlive() || proxy.getTarget() != target || proxy.isAddedToWorld()) return false;
+                || !proxy.isAlive() || strike == null && proxy.getTarget() != target || proxy.isAddedToWorld()) return false;
         if (binding.host instanceof Entity anchor && anchor != caster) {
             if (anchor.level() != level || !anchor.isAlive() || anchor.isRemoved()) return false;
             caster.setPos(anchor.position().add(offset));
         }
         if (binding.actor != null && (binding.actor.level() != level || !binding.actor.isAlive()
                 || binding.actor.isRemoved() || binding.actor.isSpectator())) return false;
-        return level.isLoaded(caster.blockPosition()) && level.isLoaded(target.blockPosition())
-                && NativeGoalInheritance.valid(level, caster, target)
+        return level.isLoaded(caster.blockPosition()) && caster.level() == level && caster.isAlive()
+                && !caster.isRemoved() && !caster.isSpectator()
+                && (strike != null || level.isLoaded(target.blockPosition()) && NativeGoalInheritance.valid(level, caster, target))
                 && !WorldConceptHandler.isInsideActiveTimeStop(level, caster)
                 && !SeveredCapabilityProvider.get(caster).map(c -> c.getTimeFreezeTicks() > 0).orElse(false);
     }
@@ -184,6 +205,11 @@ public final class NativeGoalRun {
             return;
         }
         if (now < next) return;
+        if (strike != null) {
+            next = now + 1;
+            if (!strike.advance(level,(int)(now - started))) close(level, null);
+            return;
+        }
         proxy.moveTo(caster.getX(), caster.getY(), caster.getZ(), caster.getYRot(), caster.getXRot());
         proxy.setYHeadRot(caster.getYHeadRot());
         proxy.tickCount = (int)(now - started);
@@ -225,7 +251,8 @@ public final class NativeGoalRun {
             if (runs.isEmpty()) ACTIVE.remove(level);
         }
         try {
-            goal.stop();
+            if (strike != null) strike.show(level,true);
+            else goal.stop();
         } catch (RuntimeException | LinkageError ignored) {
         } finally {
             if (!proxy.isAddedToWorld()) proxy.discard();

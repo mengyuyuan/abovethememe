@@ -812,6 +812,7 @@ public class ModMechanicSeverHandler {
         ISeveredCapability cap = SeveredCapabilityProvider.get(entity).orElse(null);
 
         BorrowedFlightSpeed.refresh(entity,cap);
+        if (cap != null && entity instanceof Mob mob) MotionClips.suppress(mob,cap);
         // Victim suppressions (Colony strip, custom AI Goal scrub, SynchedEntityData suppression, Wither Storm laws)
         if (cap != null) {
             if (cap.hasSeveredTrait(ISeveredCapability.TRAIT_REGEN_COLONY) && (entity.tickCount + entity.getId()) % 10 == 0) {

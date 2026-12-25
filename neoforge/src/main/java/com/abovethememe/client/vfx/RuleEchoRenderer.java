@@ -38,13 +38,13 @@ public final class RuleEchoRenderer {
     private static final Vec3 UP = new Vec3(0,1,0);
     private RuleEchoRenderer() {}
 
-    static void clear() { ACTIVE.clear(); }
+    static void clear() { ACTIVE.clear(); StrikeProjection.clear(); }
     @SubscribeEvent public static void logout(ClientPlayerNetworkEvent.LoggingOut e) { clear(); }
     @SubscribeEvent public static void unload(LevelEvent.Unload e) {
         if (e.getLevel().isClientSide()) clear();
     }
 
-    private static boolean enabled() {
+    static boolean enabled() {
         return !ClientConfig.SPEC.isLoaded() || ClientConfig.ENABLE_RULE_ECHO.get();
     }
 
@@ -81,7 +81,9 @@ public final class RuleEchoRenderer {
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES || ACTIVE.isEmpty()) return;
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
+        StrikeProjection.render(event.getPoseStack(),event.getCamera().getPosition(),event.getPartialTick().getGameTimeDeltaPartialTick(false));
+        if (ACTIVE.isEmpty()) return;
         var mc = Minecraft.getInstance();
         if (mc.level == null || !enabled()) { clear(); return; }
         long now = mc.level.getGameTime();

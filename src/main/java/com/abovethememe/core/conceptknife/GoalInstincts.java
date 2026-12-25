@@ -24,7 +24,20 @@ final class GoalInstincts {
 
     static String capture(Mob mob, String className, String simple) {
         String name = simple.toLowerCase(Locale.ROOT);
-        if (name.contains("avoid") || name.contains("runaway") || name.contains("flee"))
+        if (name.contains("diveforitem")) return spec("pickup", "潜游拾物", className, simple);
+        if (name.endsWith("aijump") || name.endsWith("jumpgoal") || name.contains("keeponjumping")
+                || name.endsWith("leapgoal") || name.endsWith("pouncegoal"))
+            return spec("leap", "纵跃", className, simple);
+        if (name.endsWith("divegoal") || name.endsWith("aidive"))
+            return spec("dive", "俯冲", className, simple);
+        // Avoid mapping energy storage, reload and bow charging callbacks to a physical rush.
+        if (name.endsWith("aitackle") || name.endsWith("tacklegoal") || name.endsWith("chargeattack")
+                || name.endsWith("aichargelooker") || name.endsWith("aichargefurthest")
+                || name.endsWith("chargegoal") && !name.contains("recharge") && !name.contains("energy")
+                && !name.contains("bow") && !name.contains("weapon") && !name.contains("spell"))
+            return spec("rush", "冲锋", className, simple);
+        if (name.contains("avoid") || name.contains("runaway") || name.contains("flee")
+                || name.contains("runfrom") || name.contains("runwhenafraid"))
             return spec("evade", "避敌后撤", className, simple);
         if (name.contains("follow") && !name.contains("attack"))
             return spec("follow", "跟随冲刺", className, simple);
@@ -57,10 +70,23 @@ final class GoalInstincts {
                 + label + " · " + simple.substring(0, Math.min(96, simple.length()));
     }
 
-    static boolean cast(ServerLevel level, LivingEntity caster, LivingEntity target, String param) {
+    static boolean cast(ServerLevel level, LivingEntity caster, LivingEntity target, String param, Vec3 look) {
         String action = param.split(";", 2)[0];
         Vec3 delta;
         switch (action) {
+            case "leap", "dive", "rush" -> {
+                Vec3 aim = target != null && target != caster && target.level() == level && target.isAlive()
+                        && caster.hasLineOfSight(target) ? target.position().subtract(caster.position()) : look;
+                Vec3 flat = new Vec3(aim.x,0,aim.z).normalize();
+                boolean dive = action.equals("dive"), leap = action.equals("leap");
+                double speed = dive ? .82 : leap ? .72 : 1.45;
+                double up = dive ? Math.min(-.45, aim.normalize().y * 1.4) : leap ? .78 : .18;
+                if (dive && caster.onGround() && !caster.isInWater()) return false;
+                if (flat.lengthSqr() == 0 && !leap && !dive) return false;
+                caster.setDeltaMovement(flat.x * speed, up, flat.z * speed);
+                caster.hurtMarked = true;
+                return true;
+            }
             case "hunt", "evade", "follow" -> {
                 if (target == null || target == caster || target.level() != level || !target.isAlive()
                         || target.isSpectator() || !caster.hasLineOfSight(target)) return false;

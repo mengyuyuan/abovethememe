@@ -19,6 +19,7 @@ import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -62,13 +63,22 @@ public final class PlayerMeleeSkill {
     private static final class Contact {
         final ServerPlayer attacker;
         final LivingEntity victim;
+        final CombatItemCheck weapon;
         final List<MobEffectInstance> effects = new ArrayList<>();
         boolean landed;
 
         Contact(ServerPlayer attacker, LivingEntity victim) {
             this.attacker = attacker;
+            this.weapon = CombatItemCheck.begin(attacker);
             this.victim = victim;
         }
+    }
+
+    public static ItemStack eventHand(LivingEntity owner, ItemStack held) {
+        if (!(owner instanceof ServerPlayer)) return held;
+        Contact contact = ACTIVE.get();
+        return contact != null && contact.attacker == owner && contact.weapon != null
+                ? contact.weapon.read(contact.attacker,held) : held;
     }
 
     /** Scope observations to this Player.attack invocation, never to a time window around the victim. */

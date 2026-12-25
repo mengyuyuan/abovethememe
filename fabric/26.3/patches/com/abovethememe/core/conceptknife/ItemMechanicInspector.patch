@@ -49,9 +49,9 @@
 +                if (!target.has(net.minecraft.core.component.DataComponents.DAMAGE_RESISTANT) || tag.getBooleanOr(TAG_SEVERED_FIRE_RESIST, false)) {
                      return ItemStack.EMPTY;
                  }
-@@ -1639,5 +1639,5 @@
-                     continue;
-                 }
+@@ -1645,5 +1645,5 @@
+                 // The slot/operation filter below still removes the selected entry at query time.
+                 if (!Double.isFinite(entry.getValue().amount())) return;
 -                CompoundTag mTag = entry.getValue().save();
 +                CompoundTag mTag = (CompoundTag)net.minecraft.world.entity.ai.attributes.AttributeModifier.CODEC.encodeStart(net.minecraft.nbt.NbtOps.INSTANCE, entry.getValue()).getOrThrow();
                  mTag.putString("AttributeName", attrId.toString());

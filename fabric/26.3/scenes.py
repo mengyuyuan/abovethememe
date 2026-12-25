@@ -35,7 +35,7 @@ def translate(name,s,calls):
         s=s.replace('model.getParticleIcon()', 'model.particle()')
     if name=='CalligraphyEntityDissolveRenderer':
         s=s.replace('renderer.getTextureLocation(entity)',R+'texture(renderer,entity,pt)')
-    if name=='ActorSurface':
+    if name in ('ActorSurface','StrikeProjection'):
         s=re.sub(r'(mc\.getEntityRenderDispatcher\(\)\.getRenderer\((\w+)\))\.getTextureLocation\(\2\)',R+r'texture(\1,\2,1)',s)
         s=s.replace('net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getTexture()','mc.getTextureManager().byPath.get(net.minecraft.client.renderer.texture.MissingTextureAtlasSprite.getLocation())')
     if name=='FilmCapture':

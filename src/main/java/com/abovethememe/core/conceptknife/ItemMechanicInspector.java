@@ -352,6 +352,8 @@ public final class ItemMechanicInspector {
                         continue;
                     }
                     String attrName = Component.translatable(attr.getDescriptionId()).getString();
+                    boolean saturated = Double.isInfinite(total);
+                    total = AttributeAmounts.transferable(attr, op.toValue(), total);
                     if (!Double.isFinite(total)) {
                         entries.add(new OpenTraitSeverScreenPacket.TraitEntry(
                                 OpenTraitSeverScreenPacket.KIND_ITEM_ATTR, op.toValue(), opKey,
@@ -359,7 +361,8 @@ public final class ItemMechanicInspector {
                                 "该装备的属性值不是有限数值，保留在原装备上", true));
                         continue;
                     }
-                    String valStr = switch (op) {
+                    String valStr = saturated ? String.format(Locale.ROOT,
+                            "原装备为无穷加成，按该属性的有效范围提取 %+.2f", total) : switch (op) {
                         case ADDITION -> String.format(Locale.ROOT, "当前加成 %+.2f（切下提取并可跨物品赋予）", total);
                         case MULTIPLY_BASE -> String.format(Locale.ROOT, "当前基础倍率 %+.1f%%（切下提取并可跨物品赋予）", total * 100.0);
                         case MULTIPLY_TOTAL -> String.format(Locale.ROOT, "当前总倍率 %+.1f%%（切下提取并可跨物品赋予）", total * 100.0);
@@ -918,6 +921,7 @@ public final class ItemMechanicInspector {
                     extractedVal += m.getAmount();
                 }
             }
+            extractedVal = AttributeAmounts.transferable(attr, opVal, extractedVal);
             if (!hasModForOp || !Double.isFinite(extractedVal) || extractedVal == 0.0) {
                 return ItemStack.EMPTY;
             }
@@ -940,7 +944,7 @@ public final class ItemMechanicInspector {
                 }
                 filtered.add(entry);
             }
-            tag.put("AttributeModifiers", filtered);
+            if (tag.contains("AttributeModifiers", Tag.TAG_LIST)) tag.put("AttributeModifiers", filtered);
 
             // Record severed native/event slot+attr+op so ItemAttributeModifierEvent items cannot be infinitely duplicated
             ListTag severedList = tag.getList(TAG_SEVERED_ATTRS, Tag.TAG_STRING);
@@ -1660,6 +1664,9 @@ public final class ItemMechanicInspector {
                 if (attrId == null) {
                     continue;
                 }
+                // Keep the default stack implicit when any sibling uses an infinite value.
+                // The slot/operation filter below still removes the selected entry at query time.
+                if (!Double.isFinite(entry.getValue().getAmount())) return;
                 CompoundTag mTag = entry.getValue().save();
                 mTag.putString("AttributeName", attrId.toString());
                 mTag.putString("Slot", slot.getName());

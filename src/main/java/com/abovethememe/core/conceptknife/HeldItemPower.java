@@ -112,9 +112,11 @@ public final class HeldItemPower {
         if (runs.size() >= MAX_ACTIVE || runs.putIfAbsent(binding.anchor, this) != null) return false;
         item = stack;
         remaining = user.getUseItemRemainingTicks();
-        limit = remaining > MAX_FINITE_USE ? AUTO_RELEASE : MAX_FINITE_USE;
-        if (user instanceof ItemPowerActivation.PowerUser && remaining>MAX_FINITE_USE) {
-            limit=ObservedItemUse.automaticRelease(stack,AUTO_RELEASE,MAX_FINITE_USE);
+        limit = MAX_FINITE_USE;
+        if (remaining > MAX_FINITE_USE) {
+            int hold = user instanceof ItemPowerActivation.PowerUser
+                    ? ObservedItemUse.automaticRelease(stack,AUTO_RELEASE,MAX_FINITE_USE) : AUTO_RELEASE;
+            limit = Math.min(remaining, WeaponUseProfile.releaseAt(stack,hold));
         }
         lastTick = level.getGameTime();
         running = true;
