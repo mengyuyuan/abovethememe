@@ -108,7 +108,7 @@ public final class SharedActionGameTest {
                     h.assertTrue(ActionRoutes.ticket(a)==null && ActionRoutes.ticket(b)==null
                             && !ConceptRules.apply(other,loose) && book.find(id)==null,"Whole cut leaked an endpoint");
                     attach(h,held(p,hammer),back);
-                    h.assertTrue(ConceptItemGrafting.createGraftedProxyStack(hammer).getDamageValue()==0
+                    h.assertTrue(restored(hammer).getDamageValue()==0
                             && book.supplies(cell.key()).isEmpty(),"Residual cost");
                     System.out.println("SHARE_DOORS_OK simultaneous=1 FE=80>60>40>20 cooldown=shared independentTriggers=true detach=one reclaim=all");
                     h.succeed();
@@ -186,7 +186,7 @@ public final class SharedActionGameTest {
                     && book.find(inherited).heir==null && skills(heir)==1,"Missing or repeated grant");
             var claim=cut(h,ConceptRules.self(heir));
             attach(h,held(p,hammer),claim);
-            h.assertTrue(skills(heir)==0 && ConceptItemGrafting.createGraftedProxyStack(hammer).getDamageValue()==1,
+            h.assertTrue(skills(heir)==0 && restored(hammer).getDamageValue()==1,
                     "Wrong wear or skill left behind");
             System.out.println("SHARE_HEIR_OK canceled=kept replacement=1 missing=wait save=kept claims=1 cooldown=kept wear=1 stale=0");
             h.succeed();

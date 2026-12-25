@@ -929,7 +929,7 @@ public final class LivingLiquefactionHandler {
         if (type == null) {
             return null;
         }
-        Entity created = type.create(sl);
+        Entity created = com.abovethememe.util.EntityFactory.create(type,sl);
         if (!(created instanceof Mob mob)) {
             return null;
         }

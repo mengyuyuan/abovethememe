@@ -456,7 +456,7 @@ public final class CalligraphyDeathLedger {
         if (type == null) {
             return null;
         }
-        Entity raw = type.create(sl);
+        Entity raw = com.abovethememe.util.EntityFactory.create(type,sl);
         if (!(raw instanceof LivingEntity living)) {
             if (raw != null) {
                 raw.discard();

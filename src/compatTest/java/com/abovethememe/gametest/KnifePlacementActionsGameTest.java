@@ -208,6 +208,7 @@ public final class KnifePlacementActionsGameTest {
 
     @GameTest(template="arena",batch="knife_real_placements",timeoutTicks=2400)
     public static void compareModBlockPlacementsInSurvival(GameTestHelper h) {
+        com.abovethememe.gametest.GameTestProfiles.install(h.getLevel().getServer());
         // Keep enough block light even if random game time changes during the batch.
         // The lamp is outside the reset area and has time to propagate before the first crop.
         var lamp = h.absolutePos(new BlockPos(5,3,5)).south(2).east(2);

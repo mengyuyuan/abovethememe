@@ -90,7 +90,10 @@ public final class SkillProofGameTest {
                 System.out.println("SKILL_PROOF blind="+id+" origin=1 cut=0 stick=1 bookNoAmmo=0 resupply=1 wear=3 itemCost=1 type="
                         +ForgeRegistries.ENTITY_TYPES.getKey(type)+" observed="+row.detail().split("\\n")[0]);
                 var returned=ItemMechanicInspector.severItemTrait(book,OpenTraitSeverScreenPacket.KIND_ITEM_SPECIAL,0,"ungraft:0");
-                h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(source,returned),"Cannot return the original mechanism");
+                h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(source,returned)
+                    && !ItemMechanicInspector.isSpecialSevered(source)
+                    && ConceptItemGrafting.getGraftedTraitsTag(source).isEmpty(),
+                    "Original mechanism must be restored without an extra graft");
                 user.setItemInHand(MAIN_HAND,source);
                 user.getInventory().setItem(5,new ItemStack(Items.SAND,1));
                 // The FakePlayer is not in the server player list. Its vanilla item timers do not tick with the world.
@@ -100,7 +103,7 @@ public final class SkillProofGameTest {
                     var restored=shots(user);
                     h.assertTrue(restored.size()==1 && restored.get(0).getType()==type
                             && user.getInventory().countItem(Items.SAND)==0
-                            && ConceptItemGrafting.createGraftedProxyStack(source).getDamageValue()==4,"Return shots="+restored.size()+" wear="+ConceptItemGrafting.createGraftedProxyStack(source).getDamageValue()+" cooldown="+user.getCooldowns().isOnCooldown(source.getItem()));
+                            && source.getDamageValue()==4,"Return shots="+restored.size()+" wear="+source.getDamageValue()+" cooldown="+user.getCooldowns().isOnCooldown(source.getItem()));
                     restored.forEach(Entity::discard);
                     System.out.println("SKILL_RETURN "+id+" origin=1 stick=1 book=1 returned=1 wear=4");
                     h.succeed();

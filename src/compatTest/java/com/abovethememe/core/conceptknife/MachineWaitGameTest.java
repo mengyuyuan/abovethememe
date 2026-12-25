@@ -241,7 +241,9 @@ public final class MachineWaitGameTest {
     public static void realChunkReload(GameTestHelper h) {
         var origin=at(h);
         // Full access without a ticking ticket, away from the arena and forced spawn.
-        int x=(origin.getX()>>4)+(origin.getX()>0 ? -96 : 96), z=origin.getZ()>>4;
+        int x=(origin.getX()>>4)+(origin.getX()>0 ? -96 : 96);
+        // Forge lays out earlier batches along X and keeps their chunks forced.
+        int z=(origin.getZ()>>4)+(origin.getZ()>0 ? -128 : 128);
         var pos=new BlockPos(x*16+6,200,z*16+6);
         var r=new Rig(h,pos);
         var timer=(MachineWait.Hopper)r.hopper;

@@ -132,6 +132,7 @@ com/abovethememe/core/authorbrush/SceneCompat.java
 com/abovethememe/core/authorbrush/SceneHistory.java
 com/abovethememe/core/authorbrush/SceneLaws.java
 com/abovethememe/core/authorbrush/SceneMachine.java
+com/abovethememe/core/authorbrush/RealityLogFile.java
 com/abovethememe/core/authorbrush/SceneMatter.java
 com/abovethememe/core/authorbrush/SceneObjects.java
 com/abovethememe/core/authorbrush/SceneTanks.java
@@ -463,6 +464,7 @@ com/abovethememe/mixin/client/TooltipRenderUtilMixin.java
 com/abovethememe/network/PacketWireUtil.java
 com/abovethememe/network/ToolPages.java
 com/abovethememe/registry/ModDamageTypes.java
+com/abovethememe/util/EntityFactory.java
 com/abovethememe/util/LightLevelAccessor.java
 com/abovethememe/util/LivingEntityJumpAccessor.java
 com/abovethememe/util/SutherlandHodgmanClipper.java
@@ -488,6 +490,7 @@ com/abovethememe/mixin/client/PhotoInputMixin.java
 com/abovethememe/mixin/client/PhotoViewAreaMixin.java
 com/abovethememe/mixin/client/PhotoKeyMixin.java
 com/abovethememe/mixin/client/PhotoHandsViewMixin.java
+com/abovethememe/photo/BlockSnapshots.java
 com/abovethememe/photo/FrameHistory.java
 com/abovethememe/photo/AnimalHistory.java
 com/abovethememe/photo/PhotoCues.java

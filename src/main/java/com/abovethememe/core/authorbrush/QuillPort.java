@@ -35,7 +35,7 @@ public final class QuillPort {
         return ItemStack.of(tag);
     }
     static CompoundTag machineData(BlockEntity be) {
-        return be.saveWithFullMetadata();
+        return com.abovethememe.photo.PhotoPort.save(be);
     }
     static void loadMachine(BlockEntity be,CompoundTag tag) {
         be.load(tag);
@@ -139,7 +139,7 @@ public final class QuillPort {
         else stack.setHoverName(Component.literal(label));
     }
     static Entity create(EntityType<?> type,ServerLevel level,Vec3 at,float yaw,float pitch) {
-        Entity fresh=type.create(level);
+        Entity fresh=com.abovethememe.util.EntityFactory.create(type,level);
         if (fresh!=null) fresh.moveTo(at.x,at.y,at.z,yaw,pitch);
         return fresh;
     }

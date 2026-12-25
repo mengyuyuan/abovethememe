@@ -250,6 +250,7 @@ public final class IngredientPower {
             String name = tag.getString(field);
             if (!name.isEmpty()) out.putString(field,name.substring(0,Math.min(128,name.length())));
         }
+        ItemReturn.copySpecialOrigin(tag,out);
         return out;
     }
 

@@ -167,10 +167,11 @@ public final class KnifeMountCoverageGameTest {
                 check(after.retrieved.is(Items.STICK) && after.retrieved.getCount()==1,"wrong_host");
                 var projected=MountArmor.effective(after.retrieved);
                 check(ItemStack.matches(original.retrieved,projected),"native_state_"+original.retrieved.serializeNBT()+"_vs_"+projected.serializeNBT());
-                var expectedPaper=ItemMechanicInspector.severItemTrait(original.retrieved.copy(),entry.kind(),entry.traitBit(),key);
                 var returned=ItemMechanicInspector.severItemTrait(after.retrieved,KIND_ITEM_SPECIAL,0,"ungraft:0");
-                check(!expectedPaper.isEmpty() && ItemStack.matches(expectedPaper,returned) && !MountArmor.has(after.retrieved)
+                check(ItemStack.matches(sheet,returned) && !MountArmor.has(after.retrieved)
                         && !station.menu.getSlot(station.slot).mayPlace(after.retrieved),"cutback");
+                check(ConceptItemGrafting.graftTraitOntoItem(donor,saved(returned))
+                    && !MountArmor.cut(donor) && !MountArmor.has(donor),"origin_restore");
                 passed++;
                 check(ItemMechanicInspector.severItemTrait(after.retrieved,KIND_ITEM_SPECIAL,0,"ungraft:0").isEmpty(),"duplicate_return");
                 passed++;

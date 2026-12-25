@@ -171,6 +171,10 @@ public abstract class ItemStackMixin implements StackData.TagOwner {
     private void abovethememe$blockSeveredUse(Level level, Player player, InteractionHand hand,
                                               CallbackInfoReturnable<InteractionResultHolder<ItemStack>> cir) {
         ItemStack self = (ItemStack) (Object) this;
+        if (com.abovethememe.core.conceptknife.ItemPowerActivation.restoredCooling(self,level)) {
+            cir.setReturnValue(InteractionResultHolder.fail(self));
+            return;
+        }
         if (NativeMeal.has(self)) {
             cir.setReturnValue(NativeMealUse.start(player,hand,self));
             return;
@@ -225,6 +229,10 @@ public abstract class ItemStackMixin implements StackData.TagOwner {
     @Inject(method = "useOn", at = @At("HEAD"), cancellable = true)
     private void abovethememe$blockSeveredUseOn(UseOnContext context, CallbackInfoReturnable<InteractionResult> cir) {
         ItemStack self = (ItemStack) (Object) this;
+        if (com.abovethememe.core.conceptknife.ItemPowerActivation.restoredCooling(self,context.getLevel())) {
+            cir.setReturnValue(InteractionResult.FAIL);
+            return;
+        }
         if (StackData.hasTag(self)) {
             InteractionResult placement = PlacementPower.held(self,context);
             if (placement != InteractionResult.PASS) {
@@ -257,6 +265,10 @@ public abstract class ItemStackMixin implements StackData.TagOwner {
     @Inject(method = "onItemUseFirst", at = @At("HEAD"), cancellable = true, remap = false, require = 0)
     private void abovethememe$blockSeveredUseFirst(UseOnContext context, CallbackInfoReturnable<InteractionResult> cir) {
         ItemStack self = (ItemStack) (Object) this;
+        if (com.abovethememe.core.conceptknife.ItemPowerActivation.restoredCooling(self,context.getLevel())) {
+            cir.setReturnValue(InteractionResult.FAIL);
+            return;
+        }
         if (!ConceptItemGrafting.isInItemPowerProxy()
                 && ConceptItemGrafting.hasGraftedItemPower(self)
                 && context.getPlayer() != null) {
@@ -275,6 +287,10 @@ public abstract class ItemStackMixin implements StackData.TagOwner {
     private void abovethememe$blockSeveredInteractLiving(Player player, LivingEntity entity, InteractionHand hand,
                                                          CallbackInfoReturnable<InteractionResult> cir) {
         ItemStack self = (ItemStack) (Object) this;
+        if (com.abovethememe.core.conceptknife.ItemPowerActivation.restoredCooling(self,player.level())) {
+            cir.setReturnValue(InteractionResult.FAIL);
+            return;
+        }
         if (!ConceptItemGrafting.isInItemPowerProxy()
                 && ConceptItemGrafting.hasGraftedItemPower(self)) {
             InteractionResult res = ConceptItemGrafting.executeGraftedInteractLiving(player, entity, hand, self);

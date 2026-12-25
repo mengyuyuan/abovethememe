@@ -75,7 +75,7 @@ public final class CustodyRouteGameTest {
             var paper=one(h,book,p);
             h.assertTrue(book.find(ActionRoutes.ticket(held(p,paper))).source.equals(paid),"Wear or cooldown reset");
             attach(h,held(p,hammer),paper);
-            h.assertTrue(ConceptItemGrafting.createGraftedProxyStack(hammer).getDamageValue()==1,"Wrong wear");
+            h.assertTrue(restored(hammer).getDamageValue()==1,"Wrong wear");
 
             var mode=new ActionSettings(0).with(CUSTODY,PARASITE).with(FILTER,1);
             var empty=stick(h,p,new ItemStack(ItemPowerActivation.resolve(HAMMER)),mode.bits());
@@ -127,7 +127,7 @@ public final class CustodyRouteGameTest {
             friend.getInventory().setItem(6,reloaded);
             ActionCustody.collect(saved,friend);
             ActionCustody.collect(saved,friend);
-            h.assertTrue(ConceptItemGrafting.getGraftedTraitsTag(reloaded).size()==1 && !saved.waiting(),"Lost original or duplicate");
+            h.assertTrue(restored(reloaded)==reloaded && ActionCustody.watch(reloaded)==null && !saved.waiting(),"Lost original or duplicate");
             // Settle the live ledger too, so no test leaves pending records behind.
             var original=ActionCustody.watch(hammer).original();
             destroy(h,hammer);

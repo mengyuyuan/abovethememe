@@ -29,7 +29,7 @@ final class CrosshairTest {
     static void begin(GameTestHelper h,ServerPlayer p) {
         var world=h.getLevel();
         var origin=h.absolutePos(new BlockPos(2,2,3));
-        if(!world.isPositionEntityTicking(origin) || !world.isPositionEntityTicking(origin.offset(6,0,5))) {
+        if(!InchDriveTest.arenaReady(h)) {
             h.runAfterDelay(1,()->begin(h,p));
             return;
         }

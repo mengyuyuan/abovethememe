@@ -90,7 +90,7 @@ public final class BatchRulesGameTest {
                 start(saved,()->{draws[0]++;return 1-sample;});
                 h.assertTrue(id.equals(saved.getUUID("batch")) && draws[0]==1 && loaded.eggTime==1,"Redrew pending batch");
                 loaded.aiStep();
-                var drops=level.getEntitiesOfClass(ItemEntity.class,new AABB(pos).inflate(2),e->e.getItem().is(Items.EGG));
+                var drops=level.getEntitiesOfClass(ItemEntity.class,new AABB(pos).inflate(2),ActionRouteGameTest::laidEgg);
                 int n=sample<.25 ? 3 : 1;
                 h.assertTrue(drops.size()==1 && drops.get(0).getItem().getCount()==n && loaded.eggTime>=6000
                         && !saved.hasUUID("batch"),"Expected one drop of "+n+" got "+drops);
@@ -98,6 +98,15 @@ public final class BatchRulesGameTest {
                 hen=loaded;
                 System.out.println("BATCH_EGG sample="+sample+" eggs="+n+" draws=1 drops=1 recut+reload="+id);
             }
+            var alternate=net.minecraft.core.registries.BuiltInRegistries.ITEM
+                    .getOptional(net.minecraft.resources.ResourceLocation.tryParse("iceandfire:rotten_egg")).orElse(Items.TURTLE_EGG);
+            var product=new ItemStack(alternate);
+            var substituted=new ItemEntity(level,pos.getX(),pos.getY(),pos.getZ(),product.copy());
+            var next=hen.getPersistentData().getCompound(ROLL);
+            start(next,()->0);
+            BatchPlan.laid(hen,substituted);
+            h.assertTrue(ItemStack.matches(product.copyWithCount(3),substituted.getItem()) && !next.hasUUID("batch"),
+                    "Modded output lost its identity or the batch was left pending");
             put(h,held(p,bow),take(h,ConceptRules.entity(p,hen),"count/take"));
             put(h,held(p,old),take(h,ConceptRules.entity(p,hen),"chance/take"));
             h.assertTrue(ItemEnchantments.rows(bow).size()==1 && FoodEffectTransfer.chance(ConceptRules.data(old))==.25f,

@@ -202,19 +202,19 @@ public final class WaveCuesGameTest {
                         var other=new ItemStack(hammer.getItem());
                         h.assertTrue(!ConceptRules.apply(held(p,other),sound),"Wrong hammer reclaimed the sound");
                         attach(h,held(p,hammer),sound);
-                        var actual=ConceptItemGrafting.createGraftedProxyStack(hammer);
+                        var actual=restored(hammer);
                         h.assertTrue(actual.getDamageValue()==3,"Expected three real uses, got "+actual.getDamageValue());
                         for (int i=0;i<28;i++) p.getCooldowns().tick();
                         p.setItemInHand(MAIN_HAND,hammer);
-                        h.assertTrue(!ConceptItemGrafting.executeGraftedUseOn(context(p,at),hammer).consumesAction(),
+                        h.assertTrue(!hammer.useOn(context(p,at)).consumesAction(),
                                 "Original tool ignored remaining cooldown");
                         h.runAfterDelay(14,()->{
                             var fourth=witness(h,at);
-                            hear(h,1,()->h.assertTrue(ConceptItemGrafting.executeGraftedUseOn(context(p,at),hammer).consumesAction(),
+                            hear(h,1,()->h.assertTrue(hammer.useOn(context(p,at)).consumesAction(),
                                     "Reassembled tool did not activate"));
                             tickHammer(p);
                             h.assertTrue(fourth.getHealth()<fourth.getMaxHealth()
-                                    && ConceptItemGrafting.createGraftedProxyStack(hammer).getDamageValue()==4,
+                                    && restored(hammer).getDamageValue()==4,
                                     "Restored strike did not settle correctly");
                             System.out.println("WAVE_RETURN_OK appleSound=0 eggSound=1 restoredSound=1 wear=1/2/3/4 cooldown="
                                     +due+"/"+ready+" eggHP="+third.getHealth()+" restoredHP="+fourth.getHealth());

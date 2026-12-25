@@ -1,8 +1,8 @@
 --- a/com/abovethememe/photo/Scene.java
 +++ b/com/abovethememe/photo/Scene.java
 @@ -223,5 +223,5 @@
-         copy.putInt("z",pos.getZ());
-         PhotoPort.restore(be,copy);
+             return;
+         }
 -        chunk.setUnsaved(true);
 +        chunk.markUnsaved();
          if (chunk.getLevel() instanceof ServerLevel sl) sl.getChunkSource().blockChanged(pos);
@@ -14,10 +14,9 @@
 +        chunk.markUnsaved();
          var watching=level.getChunkSource().chunkMap.getPlayers(chunk.getPos(),false);
          if (!watching.isEmpty()) {
-@@ -340,5 +340,5 @@
-             body.putIntArray("block_pos",new int[]{point.getX(),point.getY(),point.getZ()});
-         }
--        Entity entity=EntityType.create(body,sl).orElse(null);
-+        Entity entity=EntityType.create(com.abovethememe.fabric.StorageIO.input(body,sl.registryAccess()),sl,new net.minecraft.world.entity.EntitySpawnRequest(net.minecraft.world.entity.EntitySpawnReason.LOAD,true)).orElse(null);
-         if (entity==null || entity instanceof Player || entity.getType()==net.minecraft.world.entity.EntityTypes.COMMAND_BLOCK_MINECART) return null;
-         entity.setUUID(UUID.randomUUID());
+@@ -396,4 +396,4 @@
+         Entity entity;
+         try {
+-            entity=EntityType.create(body,sl).orElse(null);
++            entity=EntityType.create(com.abovethememe.fabric.StorageIO.input(body,sl.registryAccess()),sl,new net.minecraft.world.entity.EntitySpawnRequest(net.minecraft.world.entity.EntitySpawnReason.LOAD,true)).orElse(null);
+         } catch (RuntimeException | LinkageError | StackOverflowError failure) {

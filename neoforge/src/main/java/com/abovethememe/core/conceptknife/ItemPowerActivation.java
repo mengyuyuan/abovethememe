@@ -47,6 +47,10 @@ public final class ItemPowerActivation {
     private static final String SKILL = "item_power_cast|";
     private static final String CAPS = "source_item_caps";
     static final String READY = "power_ready";
+
+    public static boolean restoredCooling(ItemStack stack,net.minecraft.world.level.Level level) {
+        return ItemReturn.cooling(stack,level);
+    }
     static final String SPENT = "power_spent";
     private static final ThreadLocal<CompoundTag> RUNNING = new ThreadLocal<>();
 

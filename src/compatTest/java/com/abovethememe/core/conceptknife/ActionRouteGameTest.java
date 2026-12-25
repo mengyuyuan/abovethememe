@@ -86,6 +86,14 @@ public final class ActionRouteGameTest {
         else if (h.getTick()<40) h.runAfterDelay(1,()->ready(h,task));
         else h.fail("No entity tracking");
     }
+    static ItemStack restored(ItemStack original) {
+        if (original.isEmpty() || !HAMMER.equals(net.minecraft.core.registries.BuiltInRegistries.ITEM
+                .getKey(original.getItem()).toString()) || ItemMechanicInspector.isSpecialSevered(original)
+                || !ConceptItemGrafting.getGraftedTraitsTag(original).isEmpty())
+            throw new AssertionError("Expected a native hammer without duplicate components");
+        return original;
+    }
+
     static void tickHammer(ServerPlayer user) {
         try {
             var c=Class.forName("fuzs.mutantmonsters.handler.PlayerEventsHandler");
@@ -171,7 +179,7 @@ public final class ActionRouteGameTest {
                             "Chicken did not release the original mod's wave "+birdAction.source);
                     var back=cut(h,bird);
                     attach(h,held(p,hammer),back);
-                    var actual=ConceptItemGrafting.createGraftedProxyStack(hammer);
+                    var actual=restored(hammer);
                     h.assertTrue(!actual.isEmpty() && actual.getDamageValue()==2,"Original tool payment "+actual);
                     System.out.println("ROUTE_HAMMER_OK apple="+max+"->"+first+" egg="+second.getMaxHealth()
                             +"->"+second.getHealth()+" wear="+actual.getDamageValue()+" oldTicket=invalid");
@@ -324,13 +332,18 @@ public final class ActionRouteGameTest {
         cow.setNoAi(true);
         return cow;
     }
+    // Ice and Fire can replace the output of the same chicken laying call.
+    static boolean laidEgg(net.minecraft.world.entity.item.ItemEntity item) {
+        return item.getItem().is(Items.EGG) || "iceandfire:rotten_egg".equals(
+                net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item.getItem().getItem()).toString());
+    }
     static void lay(GameTestHelper h,net.minecraft.world.entity.animal.Chicken hen,BlockPos at) {
         hen.moveTo(at.getX()+.5,at.getY(),at.getZ()+.5,0,0);
         hen.setYHeadRot(0);
         hen.eggTime=1;
         hen.aiStep();
         h.assertTrue(hen.eggTime>1 && h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
-                hen.getBoundingBox().inflate(1.5),e->e.getItem().is(Items.EGG)).size()>0,"Egg did not drop");
+                hen.getBoundingBox().inflate(1.5),ActionRouteGameTest::laidEgg).size()>0,"Egg did not drop");
     }
 
     @GameTest(template="arena",batch="door_link",timeoutTicks=190)
@@ -419,7 +432,7 @@ public final class ActionRouteGameTest {
                                     new net.minecraft.world.phys.AABB(base).inflate(2),e->ActionRoutes.routed(e.getItem()));
                             h.assertTrue(drops.size()==1,"Expected exactly one recovered ability "+drops.size());
                             attach(h,held(p,hammer),drops.get(0).getItem());
-                            var wear=ConceptItemGrafting.createGraftedProxyStack(hammer).getDamageValue();
+                            var wear=restored(hammer).getDamageValue();
                             h.assertTrue(wear==4,"Expected one payment per wave, got "+wear);
                             System.out.println("DOOR_LINK_OK local=1 remote=1 feet=1 rejoin=1 wear="+wear+" replacement=clean");
                             h.succeed();
@@ -462,7 +475,7 @@ public final class ActionRouteGameTest {
                     h.assertTrue(cow.getHealth()==10 && !p.getCooldowns().isOnCooldown(hammer.getItem()),"Charged on no wave");
                     var back=mode==1 ? cut(h,ConceptRules.self(p)) : receipt.get(0);
                     attach(h,held(p,hammer),back);
-                    var original=ConceptItemGrafting.createGraftedProxyStack(hammer);
+                    var original=restored(hammer);
                     h.assertTrue(!original.isEmpty() && original.getDamageValue()==0,"Missing or charged unused tool");
                 }
             }

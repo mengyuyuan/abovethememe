@@ -89,7 +89,8 @@ public final class ConceptSightGameTest {
                 giver.setItemInHand(InteractionHand.MAIN_HAND, paper);
                 paper.interactLivingEntity(giver, target, InteractionHand.MAIN_HAND);
                 h.assertTrue(cap.hasBorrowedTrait(bit) && cap.getBorrowedBlockHardness()==4.5f, "Graft changed with visibility");
-                h.assertTrue(carried == !giver.seen.isEmpty(), "Wrong sender feedback "+giver.seen);
+                h.assertTrue(carried == ConceptSight.canSee(giver) && giver.seen.isEmpty(),
+                        "Graft visibility should follow knife ownership without sending a chat hint "+giver.seen);
                 h.assertTrue(target.seen.isEmpty() && !ConceptSight.canSee(target), "Receiver got a concept hint");
                 target.carry(new ItemStack(ModItems.CONCEPT_KNIFE.get()));
                 h.assertTrue(ConceptSight.canSee(target) && cap.hasBorrowedTrait(bit), "Picking up a knife lost the graft");

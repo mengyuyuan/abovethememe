@@ -53,12 +53,11 @@ public final class DragonSpineGameTest {
 
     private static void ready(GameTestHelper h) {
         var sl=h.getLevel();
-        for(int i:new int[]{0,11}) for(int j:new int[]{0,11})
-            if(!sl.isPositionEntityTicking(h.absolutePos(new BlockPos(i,2,j)))) {
-                if(h.getTick()>40) h.fail("Arena not entity-ticking");
-                else h.runAfterDelay(1,()->ready(h));
-                return;
-            }
+        if(!InchDriveTest.arenaReady(h)) {
+            if(h.getTick()>60) h.fail("Arena not entity-ticking");
+            else h.runAfterDelay(1,()->ready(h));
+            return;
+        }
         var actor=new FakePlayer(sl,new GameProfile(UUID.randomUUID(),"Longji"));
         actor.setGameMode(GameType.SURVIVAL);
         Vec3 pos=Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(1,2,1)));

@@ -129,6 +129,7 @@ public final class ArmorShell {
             var value=tag.getString(field);
             if (!value.isEmpty()) result.putString(field,value.substring(0,Math.min(value.length(),128)));
         }
+        ItemReturn.copySpecialOrigin(tag,result);
         return result;
     }
     static ItemStack proxy(CompoundTag tag) {

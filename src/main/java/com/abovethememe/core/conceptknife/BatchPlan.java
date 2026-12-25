@@ -7,7 +7,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Chicken;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BeaconBlockEntity;
 
@@ -68,7 +67,9 @@ public final class BatchPlan {
     public static void laid(Chicken hen,ItemEntity drop) {
         if (hen.level().isClientSide) return;
         var data=hen.getPersistentData();
-        if (!data.contains(COUNT) || drop==null || !drop.getItem().is(Items.EGG) || drop.getItem().getCount()!=1) return;
+        // EggClockMixin passes the actual output of the laying call. A mod can
+        // replace the vanilla egg, so finish this batch against that stack.
+        if (!data.contains(COUNT) || drop==null || drop.getItem().isEmpty()) return;
         if (data.contains(ROLL)) {
             var roll=data.getCompound(ROLL);
             start(roll,hen.getRandom()::nextFloat);
@@ -77,7 +78,8 @@ public final class BatchPlan {
             roll.remove("hit");
             if (!won) return;
         }
-        drop.setItem(drop.getItem().copyWithCount(3));
+        var result=drop.getItem();
+        if (result.getCount()==1 && result.getMaxStackSize()>=3) drop.setItem(result.copyWithCount(3));
     }
 
     /** Snapshot before the last bite empties the stack. Keep the original, independent ingredient rolls. */

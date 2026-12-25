@@ -785,7 +785,7 @@ public final class AuthorCalligraphyManager {
                 continue;
             }
             BlockState nextState = spec.material().toBlockState();
-            batch.putIfAbsent(bp.immutable(), AuthorRollbackManager.createSnapshotRecord(sl, bp, oldState, "calligraphy_mountain"));
+            if (!AuthorRollbackManager.rememberBeforeChange(batch, sl, bp, oldState, "calligraphy_mountain")) continue;
             if (sl.setBlock(bp, nextState, 2 | 16)) {
                 placedCount++;
                 if (spec.dx() == casterDx && spec.dz() == casterDz && spec.dy() > casterColTopDy) {
@@ -806,7 +806,7 @@ public final class AuthorCalligraphyManager {
                             || isNetherPortalFrame(sl, belowBp, belowOld)) {
                         break;
                     }
-                    batch.putIfAbsent(belowBp.immutable(), AuthorRollbackManager.createSnapshotRecord(sl, belowBp, belowOld, "calligraphy_mountain"));
+                    if (!AuthorRollbackManager.rememberBeforeChange(batch, sl, belowBp, belowOld, "calligraphy_mountain")) break;
                     if (sl.setBlock(belowBp, foundationState, 2 | 16)) {
                         placedCount++;
                     }

@@ -21,7 +21,7 @@ import java.lang.reflect.Method;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Optional Curios 5 interface. No Curios class is resolved on a vanilla-only install. */
+/** Optional Curios 9 interface. No Curios class is resolved on a vanilla-only install. */
 @net.neoforged.fml.common.EventBusSubscriber(modid = AboveTheMemeMod.MOD_ID)
 public final class CurioApiBridge {
     private CurioApiBridge() {}
@@ -50,8 +50,8 @@ public final class CurioApiBridge {
         final Method tick = curio.getMethod("curioTick",context);
         final Method equip = curio.getMethod("onEquip",context,ItemStack.class);
         final Method unequip = curio.getMethod("onUnequip",context,ItemStack.class);
-        final Method modifiers = api.getMethod("getAttributeModifiers",context,UUID.class,ItemStack.class);
-        final Method uuid = api.getMethod("getSlotUuid",context);
+        final Method modifiers = api.getMethod("getAttributeModifiers",context,net.minecraft.resources.ResourceLocation.class,ItemStack.class);
+        final Method slotId = api.getMethod("getSlotId",context);
         final Method slotName = slotAttribute.getMethod("getIdentifier");
         final Method add = handler.getMethod("addTransientSlotModifiers",Multimap.class);
         final Method remove = handler.getMethod("removeSlotModifiers",Multimap.class);
@@ -211,7 +211,11 @@ public final class CurioApiBridge {
     static Multimap<Attribute,AttributeModifier> modifiers(Object result) {
         var a = OptionalApi.INSTANCE;
         Object ctx = context(result);
-        return (Multimap<Attribute,AttributeModifier>)call(a.modifiers,null,ctx,call(a.uuid,null,ctx),stack(result));
+        var modifiers = (Multimap<net.minecraft.core.Holder<Attribute>,AttributeModifier>)
+                call(a.modifiers,null,ctx,call(a.slotId,null,ctx),stack(result));
+        Multimap<Attribute,AttributeModifier> values = com.google.common.collect.LinkedHashMultimap.create();
+        modifiers.forEach((type,modifier) -> values.put(type.value(),modifier));
+        return values;
     }
 
     static String slotAttribute(Attribute attribute) {

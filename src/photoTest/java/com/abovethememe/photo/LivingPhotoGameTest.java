@@ -31,6 +31,59 @@ public final class LivingPhotoGameTest {
         for (var dot:dots) dot.put(buf);
         return buf.array();
     }
+    @GameTest(template="arena",batch="photo_snapshot",timeoutTicks=80)
+    public static void brokenChestDoesNotReplaceAnotherInventory(GameTestHelper h) {
+        var level=h.getLevel();
+        var at=h.absolutePos(new BlockPos(5,3,5));
+        var near=(at.getX()&15)<8 ? at.east(2) : at.west(2);
+        var state=Blocks.CHEST.defaultBlockState();
+        level.setBlock(at,state,18);
+        level.setBlock(near,state,18);
+        level.removeBlockEntity(at);
+        var chest=new SnapshotFixture(at);
+        level.setBlockEntity(chest);
+        try {
+            var other=(ChestBlockEntity)level.getBlockEntity(near);
+            other.setItem(0,new ItemStack(Items.DIAMOND,19));
+            FrameHistory.remember(chest);
+            h.assertTrue(PhotoPort.save(chest)!=null,"Healthy chest was skipped");
+            chest.unavailable=true;
+            h.assertTrue(PhotoPort.save(chest)==null,"Failed save became blank data");
+            var result=Scene.capture(level.getChunkAt(at));
+            boolean marker=false;
+            for (var t:result.getList("Palette",10)) {
+                var entry=(CompoundTag)t;
+                if (entry.getBoolean("SnapshotUnavailable") && "minecraft:chest".equals(entry.getString("Name"))) {
+                    var block=new FilmObjects(new CompoundTag()).resolve(level,entry);
+                    marker=block.is(com.abovethememe.registry.ModBlocks.FILM_BLOCK.get());
+                }
+            }
+            h.assertTrue(marker,"Unreadable container would become an empty live chest");
+            boolean diamonds=false;
+            for (var t:result.getList("Blocks",10)) {
+                var entry=(CompoundTag)t;
+                if (entry.getInt("x")!=(near.getX()&15) || entry.getInt("y")!=near.getY()
+                        || entry.getInt("z")!=(near.getZ()&15)) continue;
+                var saved=new ChestBlockEntity(near,state);
+                saved.setLevel(level);
+                PhotoPort.restore(saved,entry.copy());
+                diamonds=saved.getItem(0).is(Items.DIAMOND) && saved.getItem(0).getCount()==19;
+            }
+            h.assertTrue(diamonds,"A failing block lost a healthy neighbor's contents");
+            h.assertTrue(com.abovethememe.core.authorbrush.AuthorRollbackManager
+                    .createSnapshotRecord(level,at,state,"test")==null,"Accepted an incomplete rollback");
+            chest.unavailable=false;
+            h.assertTrue(PhotoPort.save(chest)!=null,"Temporary failure permanently disabled recording");
+            chest.unavailable=true;
+            h.assertTrue(level.setBlock(at,Blocks.AIR.defaultBlockState(),18),"Failure interrupted block removal");
+        } finally {
+            chest.unavailable=false;
+            level.setBlock(at,Blocks.AIR.defaultBlockState(),18);
+            level.setBlock(near,Blocks.AIR.defaultBlockState(),18);
+        }
+        h.succeed();
+    }
+
     @GameTest(template="arena",timeoutTicks=100)
     public static void portableParticleTracks(GameTestHelper h) {
         byte[] red={1,1,1,-1,0,0,-1},blue={1,1,1,-1,-1,0,0};
@@ -2881,7 +2934,8 @@ public final class LivingPhotoGameTest {
         var floor=h.absolutePos(new BlockPos(3,2,3));
         level.setBlockAndUpdate(floor,Blocks.STONE.defaultBlockState());
         var ground=Vec3.atBottomCenterOf(floor.above()).add(.16,0,-.08);
-        var air=ground.add(0,24.125,0);
+        // Stay below the optional NeoForge test-arena roof. Check a blocked ticket separately.
+        var air=ground.add(0,12.125,0);
         var player=new FakePlayer(level,new GameProfile(UUID.randomUUID(),"visitor"));
         var exits=new PhotoExits(Photos.current,new CompoundTag());
         var ticket=new CompoundTag();
@@ -2894,6 +2948,13 @@ public final class LivingPhotoGameTest {
         player.getAbilities().flying=false;
         var back=exits.resolve(null,ticket,player,null,Photos.returnFlying(player,ticket));
         h.assertTrue(back!=null && back.level()==level && back.pos().equals(air),"Lost the floating entrance");
+        var obstacle=BlockPos.containing(air);
+        level.setBlockAndUpdate(obstacle,Blocks.BARRIER.defaultBlockState());
+        var rerouted=exits.resolve(null,ticket,player,null,true);
+        h.assertTrue(rerouted!=null && rerouted.level()==level && !rerouted.pos().equals(air)
+                && rerouted.pos().distanceToSqr(air)<16 && level.noCollision(player.getBoundingBox()
+                .move(player.position().scale(-1)).move(rerouted.pos())),"Unsafe fallback at an obstructed entrance");
+        level.removeBlock(obstacle,false);
         var door=new PhotoExits.Point(level,ground);
         var cut=exits.resolve(null,ticket,player,door,true);
         h.assertTrue(door.equals(cut),"A cut at a specific print should win over the personal ticket");
@@ -3468,20 +3529,15 @@ public final class LivingPhotoGameTest {
     public static void equipmentAppearanceAndWorldAudio(GameTestHelper h) {
         var stack=new ItemStack(Items.LEATHER_HELMET);
         stack.setDamageValue(11);
-        stack.getOrCreateTag().putInt("CustomModelData",128);
-        stack.getOrCreateTag().putString("skin","test:storm");
-        stack.getOrCreateTag().putString("PrivatePayload","do not publish");
-        stack.getOrCreateTagElement("display").putInt("color",0xa32652);
+        WardrobeFixture.dress(stack,128);
         var image=new CompoundTag();
         PhotoWardrobe.capture(image,EquipmentSlot.HEAD,stack);
-        stack.getOrCreateTag().putInt("CustomModelData",129);
+        WardrobeFixture.dress(stack,129);
         var later=new CompoundTag();
         PhotoWardrobe.capture(later,EquipmentSlot.HEAD,stack);
         var shown=new ItemStack(Items.LEATHER_HELMET);
         PhotoWardrobe.dress(image,EquipmentSlot.HEAD,shown);
-        h.assertTrue(shown.getDamageValue()==11 && shown.getTag().getInt("CustomModelData")==128
-                && shown.getTag().getCompound("display").getInt("color")==0xa32652
-                && shown.getTag().getString("skin").equals("test:storm")
+        h.assertTrue(shown.getDamageValue()==11 && WardrobeFixture.matches(shown,128)
                 && !image.toString().contains("PrivatePayload") && !image.equals(later),
                 "Lost visible variant or retained private data");
         var id=net.minecraft.resources.ResourceLocation.tryParse("example:skill.wings.unfold");

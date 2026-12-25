@@ -1324,6 +1324,17 @@ public final class NativeMobMechanicEngine {
     }
 
     public static boolean castSkillSpec(ServerLevel sl, ServerPlayer player, String spec) {
+        if (sl == null || player == null || spec == null || spec.isBlank()) return false;
+        try {
+            return castPlayerSkill(sl, player, spec);
+        } catch (RuntimeException | LinkageError incompatibleMod) {
+            // A third-party hit/death listener can fail after applying damage. Never replay the action.
+            AboveTheMemeMod.LOGGER.debug("Player skill interrupted by a gameplay callback", incompatibleMod);
+            return false;
+        }
+    }
+
+    private static boolean castPlayerSkill(ServerLevel sl, ServerPlayer player, String spec) {
         if (RightClickBinding.skill(spec)) return RightClickBinding.cast(player,spec);
         if (UseGrants.skill(spec)) return UseGrants.cast(player,spec);
         if (ActionRoutes.skill(spec)) return ActionRoutes.cast(player,spec);
@@ -1332,9 +1343,6 @@ public final class NativeMobMechanicEngine {
         if (PlayerMeasures.skill(spec)) return PlayerMeasures.cast(player,spec);
         if (PlayerMaterials.skill(spec)) return PlayerMaterials.cast(player,spec);
         if (PistonDrive.skill(spec)) return PistonDrive.cast(player,spec);
-        if (spec == null || spec.isEmpty()) {
-            return false;
-        }
         if (!SkillAssessment.ready(spec)) return false;
         if (spec.startsWith("item_power_cast|") && HeldItemPower.release(player, spec)) return true;
         long now = sl.getGameTime();
@@ -2650,7 +2658,7 @@ public final class NativeMobMechanicEngine {
 
     @Nullable
     private static Entity instantiateModProjectile(ServerLevel sl, EntityType<?> type, LivingEntity caster, Vec3 spawnPos, Vec3 look) {
-        Entity bare = type.create(sl);
+        Entity bare = com.abovethememe.util.EntityFactory.create(type,sl);
         if (bare == null) {
             return null;
         }
@@ -3230,11 +3238,21 @@ public final class NativeMobMechanicEngine {
     private static boolean castCreeperBlastEntity(ServerLevel sl, LivingEntity caster) {
         float radius = (caster instanceof Creeper c && c.isPowered()) ? 6.0f : 3.0f;
         if (caster instanceof Player p) {
-            p.getPersistentData().putLong("abovethememe:self_blast_immune_until", sl.getGameTime() + 2L);
+            String immunity = "abovethememe:self_blast_immune_until";
+            var data = p.getPersistentData();
+            boolean hadImmunity = data.contains(immunity);
+            long previous = data.getLong(immunity);
             Vec3 forward = p.getLookAngle();
             Vec3 safeForward = forward.lengthSqr() > 1e-6 ? forward.normalize().scale(0.8) : Vec3.ZERO;
-            sl.explode(caster, p.getX() + safeForward.x, p.getY() + p.getBbHeight() * 0.5 + safeForward.y,
-                    p.getZ() + safeForward.z, radius, Level.ExplosionInteraction.NONE);
+            data.putLong(immunity, sl.getGameTime() + 2L);
+            try {
+                sl.explode(caster, p.getX() + safeForward.x, p.getY() + p.getBbHeight() * 0.5 + safeForward.y,
+                        p.getZ() + safeForward.z, radius, Level.ExplosionInteraction.NONE);
+            } catch (RuntimeException | LinkageError interrupted) {
+                if (hadImmunity) data.putLong(immunity,previous);
+                else data.remove(immunity);
+                throw interrupted;
+            }
             return true;
         }
         boolean allowGrief = ForgeEventFactory.getMobGriefingEvent(sl, caster);

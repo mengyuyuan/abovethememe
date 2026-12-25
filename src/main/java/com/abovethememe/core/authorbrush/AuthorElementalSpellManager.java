@@ -955,7 +955,7 @@ public final class AuthorElementalSpellManager {
                             if (isWaterUprootablePlant(st)
                                     && st.getCollisionShape(sl, bp).isEmpty()
                                     && canRemoveEnvBlock(sl, bp, st)) {
-                                uprootSnaps.put(bp.immutable(), AuthorRollbackManager.createSnapshotRecord(sl, bp, st, "calligraphy_water"));
+                                if (!AuthorRollbackManager.rememberBeforeChange(uprootSnaps, sl, bp, st, "calligraphy_water")) continue;
                                 sl.setBlock(bp, Blocks.AIR.defaultBlockState(), 2 | 16);
                                 uprooted++;
                             }
@@ -1169,7 +1169,7 @@ public final class AuthorElementalSpellManager {
                         if (!sl.isLoaded(bp)) continue;
                         BlockState st = sl.getBlockState(bp);
                         if (isWindUprootableFoliage(st) && canRemoveEnvBlock(sl, bp, st)) {
-                            foliageSnaps.put(bp.immutable(), AuthorRollbackManager.createSnapshotRecord(sl, bp, st, "calligraphy_wind"));
+                            if (!AuthorRollbackManager.rememberBeforeChange(foliageSnaps, sl, bp, st, "calligraphy_wind")) continue;
                             sl.setBlock(bp, Blocks.AIR.defaultBlockState(), 2 | 16);
                             budgetThisWave--;
                         }
@@ -1409,7 +1409,7 @@ public final class AuthorElementalSpellManager {
                             && !AuthorBlockAnnotationManager.isIndestructible(sl, bp)
                             && !VoidPrisonManager.isPosInsideAnyPrison(sl, bp)
                             && !isNetherPortalBlock(sl, bp, old)) {
-                        rollbackSnaps.put(bp.immutable(), AuthorRollbackManager.createSnapshotRecord(sl, bp, old, "calligraphy_fire"));
+                        if (!AuthorRollbackManager.rememberBeforeChange(rollbackSnaps, sl, bp, old, "calligraphy_fire")) continue;
                         sl.setBlock(bp, Blocks.AIR.defaultBlockState(), 2 | 16);
                         if (i % 3 == 0) {
                             sl.playSound(null, bp, SoundEvents.SAND_BREAK, SoundSource.BLOCKS, 0.85f, 0.58f);
@@ -1571,7 +1571,7 @@ public final class AuthorElementalSpellManager {
                 if (craterSnaps.size() >= 24) break;
                 BlockState old = sl.getBlockState(bp);
                 if (canRemoveEnvBlock(sl, bp, old)) {
-                    craterSnaps.put(bp, AuthorRollbackManager.createSnapshotRecord(sl, bp, old, "calligraphy_lightning"));
+                    if (!AuthorRollbackManager.rememberBeforeChange(craterSnaps, sl, bp, old, "calligraphy_lightning")) continue;
                     sl.setBlock(bp, Blocks.AIR.defaultBlockState(), 2 | 16);
                 }
             }
@@ -1781,6 +1781,7 @@ public final class AuthorElementalSpellManager {
                         if (!sl.isLoaded(cur)) continue;
                         BlockState old = sl.getBlockState(cur);
                         if (canRemoveEnvBlock(sl, cur, old)) {
+                            if (!AuthorRollbackManager.rememberBeforeChange(snaps, sl, cur, old, "calligraphy_death")) continue;
                             // The central block has a leading erosion wave. Each neighbouring block
                             // now releases its own ash when it actually disappears.
                             if (i > 0) {
@@ -1794,7 +1795,6 @@ public final class AuthorElementalSpellManager {
                                         28, cur.asLong() ^ casterUuid.getLeastSignificantBits(),
                                         blockId == null ? "" : blockId.toString()));
                             }
-                            snaps.put(cur, AuthorRollbackManager.createSnapshotRecord(sl, cur, old, "calligraphy_death"));
                             sl.setBlock(cur, Blocks.AIR.defaultBlockState(), 2 | 16);
                             if (i == 0 || i % 2 == 0) {
                                 sl.playSound(null, cur, SoundEvents.SAND_BREAK, SoundSource.BLOCKS, 1.0f, 0.55f);

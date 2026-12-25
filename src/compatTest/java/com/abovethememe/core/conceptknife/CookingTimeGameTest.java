@@ -123,7 +123,7 @@ public final class CookingTimeGameTest {
             var area=new AABB(pos).inflate(2);
             h.assertTrue(loaded.eggTime==1 && level.getEntitiesOfClass(ItemEntity.class,area).isEmpty(),"Early egg");
             loaded.aiStep();
-            var eggs=level.getEntitiesOfClass(ItemEntity.class,area,e->e.getItem().is(Items.EGG));
+            var eggs=level.getEntitiesOfClass(ItemEntity.class,area,ActionRouteGameTest::laidEgg);
             h.assertTrue(loaded.eggTime==150 && eggs.size()==1 && eggs.get(0).getItem().getCount()==1,"Wrong egg/batch");
             var carried=take(h,ConceptRules.entity(pair.player,loaded),"",150);
             h.assertTrue(loaded.eggTime==7200,"Original bird countdown missing");

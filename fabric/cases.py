@@ -31,13 +31,7 @@ def collect(root, source, modern):
             s=s.replace("        p.setGameMode(", "        p.connection = FakePlayer.get(h.getLevel(),p.getGameProfile()).connection;\n        p.setGameMode(")
         yield java.relative_to(paths).as_posix(),s
     prefix="com/abovethememe/gametest/"
-    # GameTestServer places batches at random offsets. A template can straddle
-    # four chunks. Ticket each corner while waiting for its first entity tick.
-    arena=(root/"compatTest/java"/prefix/"CarrierArena.java").read_text(encoding="utf-8-sig")
-    ticket="""                helper.getLevel().getChunkSource().addRegionTicket(
-                        net.minecraft.server.level.TicketType.POST_TELEPORT,new net.minecraft.world.level.ChunkPos(pos),2,pos.hashCode());
-"""
-    yield prefix+"CarrierArena.java",arena.replace("                if (helper.getTick()",ticket+"                if (helper.getTick()")
+    yield prefix+"CarrierArena.java",(root/"compatTest/java"/prefix/"CarrierArena.java").read_text(encoding="utf-8-sig")
     respawn="com/abovethememe/core/conceptknife/PlayerTraitRespawnGameTestCases.java"
     yield respawn,(root/"compatTest/shared"/respawn).read_text(encoding="utf-8-sig")
     # These two helpers send the same real sever packet as the original tests.

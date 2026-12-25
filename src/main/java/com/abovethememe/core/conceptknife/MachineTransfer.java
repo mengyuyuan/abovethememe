@@ -38,7 +38,14 @@ final class MachineTransfer {
             var buf = new net.minecraft.network.FriendlyByteBuf(bytes);
             buf.writeItem(paper);
             var decoded = buf.readItem();
-            return !buf.isReadable() && ItemStack.matches(paper,decoded);
+            if (buf.isReadable()) return false;
+            if (ItemStack.matches(paper,decoded)) return true;
+            // Some Forge share tags add an empty root on receipt. Never discard real
+            // tags or silently accept a change to the container's Forge capabilities.
+            if (paper.getTag()!=null || decoded.getTag()==null || !decoded.getTag().isEmpty()) return false;
+            decoded.setTag(null);
+            return ItemStack.matches(paper,decoded)
+                    && paper.save(new CompoundTag()).equals(decoded.save(new CompoundTag()));
         } catch (RuntimeException | LinkageError unreadable) {
             return false;
         } finally {

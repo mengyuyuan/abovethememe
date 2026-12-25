@@ -5,6 +5,8 @@ import com.abovethememe.registry.ModItems;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
@@ -16,10 +18,24 @@ import net.minecraft.world.phys.Vec3;
 /** Test the actual Player.attack injection and server-bound riding inputs, on both loaders. */
 final class InchDriveTest {
     private InchDriveTest() {}
+    // A template can span four chunks. Request them before starting the timed inputs.
+    static boolean arenaReady(GameTestHelper h) {
+        var world=h.getLevel();
+        boolean ready=true;
+        for(int x:new int[]{0,11}) for(int z:new int[]{0,11}) {
+            var pos=h.absolutePos(new BlockPos(x,2,z));
+            if(world.isPositionEntityTicking(pos)) continue;
+            world.getChunkSource().addRegionTicket(TicketType.PORTAL,new ChunkPos(pos),3,pos);
+            world.getChunkAt(pos);
+            ready=false;
+        }
+        return ready;
+    }
+
     static void begin(GameTestHelper h,ServerPlayer p) {
         var world=h.getLevel();
         var origin=h.absolutePos(new BlockPos(5,2,2));
-        if(!world.isPositionEntityTicking(origin) || !world.isPositionEntityTicking(origin.offset(0,0,8))) {
+        if(!arenaReady(h)) {
             h.runAfterDelay(1,()->begin(h,p));
             return;
         }

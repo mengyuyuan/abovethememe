@@ -45,7 +45,7 @@ public final class NineFormGameTest {
     public static void rideAndCancel(GameTestHelper h) {
         var sl=h.getLevel();
         var pos=h.absolutePos(new BlockPos(4,2,4));
-        if(!sl.isPositionEntityTicking(pos)) {
+        if(!InchDriveTest.arenaReady(h)) {
             h.runAfterDelay(1,()->rideAndCancel(h));
             return;
         }

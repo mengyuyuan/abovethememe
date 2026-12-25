@@ -74,7 +74,9 @@ public final class KnifeUpgradeCoverageGameTest {
             host=ItemStack.of(host.serializeNBT());
             graft=graft && ItemStack.matches(original,UpgradePart.effective(host)) && !ConceptItemGrafting.canGraft(host,sheet);
             var back=ItemMechanicInspector.severItemTrait(host,KIND_ITEM_SPECIAL,0,"ungraft:0");
-            boolean restored=graft && ItemStack.matches(sheet,back) && !UpgradePart.has(host) && host.is(Items.COBBLESTONE)
+            boolean restored=graft && ItemStack.matches(sheet,back)
+                    && ConceptItemGrafting.graftTraitOntoItem(donor,back.copy()) && !UpgradePart.cut(donor)
+                    && !UpgradePart.has(donor) && !UpgradePart.has(host) && host.is(Items.COBBLESTONE)
                     && ItemMechanicInspector.severItemTrait(host,KIND_ITEM_SPECIAL,0,"ungraft:0").isEmpty();
             results.add(id+"\t1\t"+(cut?1:0)+"\t"+(graft?1:0)+"\t"+(restored?1:0));
             if (!restored) errors.add(id.toString());

@@ -99,11 +99,30 @@ final class Scene {
     static CompoundTag capture(LevelChunk chunk) {
         CompoundTag out=new CompoundTag();
         ListTag palette=new ListTag(), blocks=new ListTag();
+        // Keep the appearance of an unreadable block without creating a live, empty machine on replay.
+        BitSet missing=null;
+        for (BlockEntity be:new ArrayList<>(chunk.getBlockEntities().values())) {
+            if (be.isRemoved()) continue;
+            CompoundTag tag=PhotoPort.save(be);
+            if (tag==null) {
+                var at=be.getBlockPos();
+                if (at.getY()>=LOW && at.getY()<HIGH) {
+                    if (missing==null) missing=new BitSet();
+                    missing.set(((at.getY()-LOW)<<8)|((at.getZ()&15)<<4)|(at.getX()&15));
+                }
+                continue;
+            }
+            tag.putInt("x",be.getBlockPos().getX()&15);
+            tag.putInt("z",be.getBlockPos().getZ()&15);
+            blocks.add(tag);
+        }
         var ids=new IdentityHashMap<BlockState,Integer>();
+        var inert=missing==null?null:new IdentityHashMap<BlockState,Integer>();
         var runs=runBuffer.get();
         if (runs==null) runs=new IntArrayList();
         else runBuffer.remove(); // A mod callback can capture another column on this thread.
         BlockState last=null;
+        boolean lastInert=false;
         int len=0;
         for (int y=LOW;y<HIGH;y+=16) {
             int index=chunk.getSectionIndex(y);
@@ -111,10 +130,14 @@ final class Scene {
             boolean empty=section==null || section.hasOnlyAir();
             for (int i=0;i<4096;i+=empty?4096:1) {
                 BlockState state=empty?Blocks.AIR.defaultBlockState():section.getBlockState(i&15,i>>8,(i>>4)&15);
-                if (state!=last) {
+                boolean unavailable=missing!=null && missing.get(((y-LOW)<<8)+i);
+                if (state!=last || unavailable!=lastInert) {
                     if (last!=null) runs.add(len);
-                    runs.add(ids.computeIfAbsent(state,s -> {
-                        palette.add(NbtUtils.writeBlockState(s));
+                    lastInert=unavailable;
+                    runs.add((unavailable?inert:ids).computeIfAbsent(state,s -> {
+                        var entry=NbtUtils.writeBlockState(s);
+                        if (unavailable) entry.putBoolean("SnapshotUnavailable",true);
+                        palette.add(entry);
                         return palette.size()-1;
                     }).intValue());
                     last=state;
@@ -128,13 +151,6 @@ final class Scene {
         if (runs.elements().length<=32768) {
             runs.clear();
             runBuffer.set(runs);
-        }
-        for (BlockEntity be:chunk.getBlockEntities().values()) {
-            if (be.isRemoved()) continue;
-            CompoundTag tag=PhotoPort.save(be);
-            tag.putInt("x",be.getBlockPos().getX()&15);
-            tag.putInt("z",be.getBlockPos().getZ()&15);
-            blocks.add(tag);
         }
         out.put("Palette",palette);
         out.putIntArray("Runs",packed);
@@ -220,15 +236,41 @@ final class Scene {
         return out;
     }
 
+    // Old photos may predate the missing-snapshot marker. Some mods throw while
+    // constructing a default block entity, before any saved tag can be restored.
+    static void projectBlock(Photo f,LevelChunk chunk,BlockPos pos,BlockState target,boolean sync) {
+        try {
+            FrameHistory.project(chunk,pos,target,sync);
+        } catch (RuntimeException | LinkageError | StackOverflowError failure) {
+            if (!target.hasBlockEntity() || chunk.getLevel().dimension()!=Photos.STUDIO) throw failure;
+            BlockSnapshots.warn(target.getBlock().getClass().getName(),pos,"create",failure);
+            projectInert(f,chunk,pos,target,sync);
+        }
+    }
+
+    private static void projectInert(Photo f,LevelChunk chunk,BlockPos pos,BlockState target,boolean sync) {
+        var state=NbtUtils.writeBlockState(target);
+        state.putBoolean("SnapshotUnavailable",true);
+        FrameHistory.project(chunk,pos,f.film.resolve(chunk.getLevel(),state),sync);
+    }
+
     static void restoreBe(Photo f,LevelChunk chunk, BlockPos pos, CompoundTag saved) {
-        var be=chunk.getBlockEntity(pos);
-        if (be==null || !BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType()).toString().equals(saved.getString("id"))) return;
-        CompoundTag copy=saved.copy();
-        f.film.inventory(copy);
-        copy.putInt("x",pos.getX());
-        copy.putInt("y",pos.getY());
-        copy.putInt("z",pos.getZ());
-        PhotoPort.restore(be,copy);
+        var state=chunk.getBlockState(pos);
+        if (!state.hasBlockEntity()) return;
+        try {
+            var be=chunk.getBlockEntity(pos);
+            if (be==null || !BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType()).toString().equals(saved.getString("id"))) return;
+            CompoundTag copy=saved.copy();
+            f.film.inventory(copy);
+            copy.putInt("x",pos.getX());
+            copy.putInt("y",pos.getY());
+            copy.putInt("z",pos.getZ());
+            PhotoPort.restore(be,copy);
+        } catch (RuntimeException | LinkageError | StackOverflowError failure) {
+            BlockSnapshots.warn(state.getBlock().getClass().getName(),pos,"load",failure);
+            if (chunk.getLevel().dimension()==Photos.STUDIO) projectInert(f,chunk,pos,state,true);
+            return;
+        }
         chunk.setUnsaved(true);
         if (chunk.getLevel() instanceof ServerLevel sl) sl.getChunkSource().blockChanged(pos);
     }
@@ -257,7 +299,7 @@ final class Scene {
                 if (state.is(Blocks.MOVING_PISTON) && PhotoPistons.projected(f,f.toSource(pos)))
                     target=Blocks.AIR.defaultBlockState();
                 if (old!=target) {
-                    FrameHistory.project(chunk,pos.immutable(),target,false);
+                    projectBlock(f,chunk,pos.immutable(),target,false);
                 }
             }
         }
@@ -303,7 +345,12 @@ final class Scene {
 
     static CompoundTag animal(Entity e,int dx,int dz,boolean captive) {
         CompoundTag c=new CompoundTag(), body=new CompoundTag();
-        if (!e.saveAsPassenger(body)) return null;
+        try {
+            if (!e.saveAsPassenger(body)) return null;
+        } catch (RuntimeException | LinkageError | StackOverflowError failure) {
+            com.abovethememe.util.EntityFactory.warn(e.getType(),failure);
+            return null;
+        }
         body.remove("UUID");
         body.remove("Passengers");
         if (!captive && e.level().dimension()!=Photos.STUDIO) PhotoContents.imprint(body);
@@ -346,7 +393,14 @@ final class Scene {
             body.putInt("TileZ",point.getZ());
             body.putIntArray("block_pos",new int[]{point.getX(),point.getY(),point.getZ()});
         }
-        Entity entity=EntityType.create(body,sl).orElse(null);
+        Entity entity;
+        try {
+            entity=EntityType.create(body,sl).orElse(null);
+        } catch (RuntimeException | LinkageError | StackOverflowError failure) {
+            var id=net.minecraft.resources.ResourceLocation.tryParse(body.getString("id"));
+            if (id!=null) com.abovethememe.util.EntityFactory.warn(BuiltInRegistries.ENTITY_TYPE.get(id),failure);
+            return null;
+        }
         if (entity==null || entity instanceof Player || entity.getType()==EntityType.COMMAND_BLOCK_MINECART) return null;
         entity.setUUID(UUID.randomUUID());
         if (!inside) {
@@ -406,7 +460,10 @@ final class Scene {
     // generate or force-load a distant column just to save it.
     static void addResident(Photo f,ServerLevel sl,CompoundTag row,Vec3 position) {
         var e=spawn(f,sl,row,position,true);
-        if (e!=null) {
+        var identity=FilmObjects.identity(row);
+        if (e==null) f.unavailableResidents.add(identity);
+        else {
+            f.unavailableResidents.remove(identity);
             f.residents.put(e.getUUID(),e);
             f.lastGround.put(e.getUUID(),e.position());
         }
@@ -455,12 +512,17 @@ final class Scene {
         if (keys.isEmpty()) return;
         ListTag live=new ListTag();
         Set<UUID> migrated=new HashSet<>();
+        Set<UUID> failedSaves=new HashSet<>();
         List<Entity> sleep=new ArrayList<>();
         for (Entity e:current(f,sl)) {
             long current=f.key(f.toSource(e.blockPosition()));
             if (!f.loaded.contains(current)) continue;
             var saved=animal(e,f.dx,f.dz,e.getPersistentData().getBoolean("OobInFrame"));
-            if (saved==null) continue;
+            if (saved==null) {
+                var tag=e.getPersistentData();
+                if (tag.hasUUID("OobPhotoRole")) failedSaves.add(tag.getUUID("OobPhotoRole"));
+                continue;
+            }
             // Rewrite all current residents together, including animals crossing from a
             // resting column into one that is staying awake.
             if (e instanceof LivingEntity living) {
@@ -475,7 +537,9 @@ final class Scene {
         for (Tag t:f.list(f.data.contains("Live")?"Live":"Creatures")) {
             CompoundTag a=(CompoundTag)t;
             long at=f.key(BlockPos.containing(a.getDouble("X"),0,a.getDouble("Z")));
-            if (FilmObjects.missingMob(a.getCompound("Body")) || !f.loaded.contains(at) && (!a.hasUUID("Resident") || !migrated.contains(a.getUUID("Resident")))) live.add(a);
+            if (FilmObjects.missingMob(a.getCompound("Body")) || f.unavailableResidents.contains(FilmObjects.identity(a))
+                    || a.hasUUID("Role") && failedSaves.contains(a.getUUID("Role"))
+                    || !f.loaded.contains(at) && (!a.hasUUID("Resident") || !migrated.contains(a.getUUID("Resident")))) live.add(a);
         }
         f.data.put("Live",live);
         f.data.putBoolean("VisitSnapshot",true);
