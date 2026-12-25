@@ -7,7 +7,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -94,6 +93,6 @@ public final class MiningException implements RuleLayer {
         if (!level.getServer().isSameThread() || !hasGraftFlag(level,pos,GRAFT_MINING_EXCEPTION)) return;
         clearSpecificGraftFlag(level,pos,GRAFT_MINING_EXCEPTION);
         if (!old.is(Blocks.BEDROCK))
-            Block.popResource(level,pos,ConceptRules.paper(PREFIX+"mine",TITLE,HINT));
+            BlockHarvest.drop(level,pos,ConceptRules.paper(PREFIX+"mine",TITLE,HINT));
     }
 }

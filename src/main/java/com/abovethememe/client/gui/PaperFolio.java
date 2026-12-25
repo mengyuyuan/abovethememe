@@ -14,7 +14,7 @@ import org.joml.Vector3f;
 
 import static com.abovethememe.client.gui.ThreadCanvas.*;
 
-/** First-person vellum anchored in hand space. Text uses the same Minecraft glyphs as the HUD. */
+/** Shared vellum, glyphs and starlight for the first-person arm and the player model. */
 public final class PaperFolio {
     private PaperFolio() {}
     // Vanilla's hand projection is 70 degrees, independently of the camera's world FOV.
@@ -29,16 +29,16 @@ public final class PaperFolio {
     private static float eyeX,eyeY;
     private static long seen,released,checked,raised;
     private static java.lang.ref.WeakReference<ItemStack> selected=new java.lang.ref.WeakReference<>(null);
-    private static PaperContent content;
+    private static PaperTitle heldTitle;
 
     static void clear() {
         seen=checked=released=0;
         selected.clear();
-        content=null;
+        heldTitle=null;
     }
 
     static void release(long now) {
-        if (content!=null && now-seen<300) released=now;
+        if (heldTitle!=null && now-seen<300) released=now;
     }
 
     public static boolean releasing() {
@@ -67,10 +67,10 @@ public final class PaperFolio {
             if (selected.get()!=stack || now-checked>=200) {
                 if (selected.get()!=stack) selected=new java.lang.ref.WeakReference<>(stack);
                 checked=now;
-                content=PaperContent.read(stack);
+                heldTitle=PaperTitle.prepare(heldTitle,PaperContent.read(stack));
             }
         }
-        if (content==null || !PaperTitle.prepare(content)) return;
+        if (heldTitle==null) return;
         int side=arm==HumanoidArm.RIGHT ? 1 : -1;
         poses.last().pose().transformPosition(-.5f*side,.75f,-.125f,palm);
         // Since 1.21 the arm stack contains the inverse camera rotation. Project the grip
@@ -103,13 +103,21 @@ public final class PaperFolio {
         seen=now;
         float cx=mix(x,eyeX,shut);
         float cy=mix(y,eyeY,shut);
-        var mesh=new Page(buffers.getBuffer(RenderType.entityTranslucentEmissive(PaperTitle.ID)),
-                cx,cy,depth,c,s,roll,scale,t,side,a,shut,dx,dy);
+        var mesh=new Page(buffers.getBuffer(RenderType.entityTranslucentEmissive(heldTitle.texture)),
+                cx,cy,depth,c,s,roll,scale,t,side,a,shut,dx,dy,heldTitle,null,true);
         mesh.draw(buffers);
     }
 
+    static void world(MultiBufferSource buffers,PaperTitle art,Matrix4f plane,float time,int side,
+                      float alpha,float shut,float dx,float dy,boolean heading) {
+        if (alpha<.01f) return;
+        new Page(buffers.getBuffer(RenderType.entityTranslucentEmissive(art.texture)),
+                0,0,1,1,0,0,1,time,side,alpha,shut,dx,dy,art,plane,heading).draw(buffers);
+    }
+
     private record Page(VertexConsumer out,float cx,float cy,float depth,float cos,float sin,float roll,float scale,
-                        float time,int side,float opacity,float shut,float dx,float dy) {
+                        float time,int side,float opacity,float shut,float dx,float dy,
+                        PaperTitle art,Matrix4f plane,boolean showName) {
         private void draw(MultiBufferSource buffers) {
             for (int j=0;j<ROWS;j++) for(int i=0;i<COLS;i++) {
                 corner(i,j+1);
@@ -121,8 +129,8 @@ public final class PaperFolio {
             if (fade<.02f) return;
             // One bright knot at the centre, a faint reflection over the hand.
             float pulse=ThreadCanvas.sin(time*1.92f);
-            layer(0,.0095f,.086f+.008f*pulse,.092f,112,657,108,108,0xFFEAA7,fade*.66f,.05f);
-            star(0,.0095f,.078f+.009f*pulse,fade,.075f);
+            layer(0,.0095f,.086f+.008f*pulse,.092f,112,657,108,108,0xFFEAA7,fade*.66f,plane==null?.05f:.013f);
+            star(0,.0095f,.078f+.009f*pulse,fade,plane==null?.075f:.018f);
             layer(-dx,-dy+.008f,.079f,.019f,112,657,108,108,0xFFE3A0,fade*.62f,.04f);
             for (int i=0;i<5;i++) {
                 float u=(time*.49f+i*.20f)%1;
@@ -147,9 +155,10 @@ public final class PaperFolio {
 
         private void orbit(float fade) {
             int n=52;
+            float span=plane==null ? 4.42f : TAU;
             for(int i=0;i<n;i++) {
-                float a=4.42f*(i/(float)n-.5f);
-                float b=4.42f*((i+1)/(float)n-.5f);
+                float a=span*(i/(float)n-.5f);
+                float b=span*((i+1)/(float)n-.5f);
                 orbitEdge(a,-1,fade);
                 orbitEdge(b,-1,fade);
                 orbitEdge(b,1,fade);
@@ -157,20 +166,21 @@ public final class PaperFolio {
             }
             // A finer second thread leaves the writing at the turn of the orbit.
             for(int i=0;i<n;i++) {
-                float a=4.42f*(i/(float)n-.5f);
-                float b=4.42f*((i+1)/(float)n-.5f);
+                float a=span*(i/(float)n-.5f);
+                float b=span*((i+1)/(float)n-.5f);
                 traceEdge(a,-1,fade);
                 traceEdge(b,-1,fade);
                 traceEdge(b,1,fade);
                 traceEdge(a,1,fade);
             }
             for (int i=0;i<8;i++) {
-                float a=4.4f*((time*.12f+i/8f)%1-.5f);
-                float fadeIn=smooth((2.2f-Math.abs(a))*2.9f);
+                float a=span*((time*.12f+i/8f)%1-.5f);
+                float fadeIn=plane==null ? smooth((2.2f-Math.abs(a))*2.9f) : 1;
                 float y=i%2==0?traceY(a):arcY(a)+.013f;
                 float x=(i%2==0?.161f:.151f)*ThreadCanvas.sin(a);
                 float size=i%2==0?.028f:.017f;
-                star(x*.84f,y*.84f,size*fadeIn,fade*fadeIn,.16f);
+                if (plane==null) star(x*.84f,y*.84f,size*fadeIn,fade*fadeIn,.16f);
+                else star(x,y,size,fade,.008f+(i%2==0?.13f:.11f)*ThreadCanvas.cos(a));
             }
         }
 
@@ -180,6 +190,10 @@ public final class PaperFolio {
 
         private void traceEdge(float a,int edge,float fade) {
             float x=.161f*ThreadCanvas.sin(a), y=traceY(a)+edge*.009f;
+            if (plane!=null) {
+                vertex(x,y,.13f*ThreadCanvas.cos(a),310,711-52*edge,0xC6F8FF,fade*.88f);
+                return;
+            }
             float z=.057f+.096f*ThreadCanvas.cos(a);
             float alpha=smooth((2.21f-Math.abs(a))*3.8f);
             vertex(x*(1-z),y*(1-z),z,310,711-52*edge,0xC6F8FF,fade*alpha*.88f);
@@ -189,58 +203,80 @@ public final class PaperFolio {
             float rear=ThreadCanvas.cos(a);
             float x=.151f*ThreadCanvas.sin(a);
             float y=arcY(a)+edge*(.014f+.008f*rear);
+            if (plane!=null) {
+                vertex(x,y,.11f*rear,250,711-52*edge,0xFFFFFF,fade*.97f);
+                return;
+            }
             float z=.034f+.102f*rear;
             float alpha=smooth((2.21f-Math.abs(a))*3.8f);
             vertex(x*(1-z),y*(1-z),z,250,711-52*edge,0xFFFFFF,fade*alpha*.97f);
         }
 
         private void letters(MultiBufferSource buffers,float fade) {
-            int ink=PaperEtching.ink(content);
+            int ink=art.ink;
             // Short lines of fixed writing, the orbiting ring and the free strand share the same alphabet.
             for(int i=0;i<4;i++) {
                 boolean top=i<2;
                 float y=top ? .101f-(i%2)*.013f : -.112f+(i%2)*.013f;
                 float x=side*.002f*ThreadCanvas.sin(i*2.3f+time);
                 float w=(i==0||i==3) ? .125f : .151f;
-                text(buffers,PaperTitle.verse(i),x,y*foldHeight(),w,.011f*foldHeight(),0,ink,fade*.75f,false);
+                text(buffers,art.verse(i),x,y*foldHeight(),w,.011f*foldHeight(),0,ink,fade*.75f,false);
             }
             for(int i=0;i<24;i++) {
                 float a=TAU*i/24+.25f*time;
-                text(buffers,PaperTitle.rune(i),.053f*ThreadCanvas.sin(a),(.0095f+.053f*ThreadCanvas.cos(a))*foldHeight(),
+                text(buffers,art.rune(i),.053f*ThreadCanvas.sin(a),(.0095f+.053f*ThreadCanvas.cos(a))*foldHeight(),
                         .011f,.0118f,-a,ink,fade*.98f,false);
             }
             for(int i=0;i<24;i++) {
                 float a=TAU*((i/24f+time*.06f)%1-.5f);
-                if (Math.abs(a)>2.19f) continue;
+                if (plane==null && Math.abs(a)>2.19f) continue;
                 float c=ThreadCanvas.cos(a),s=ThreadCanvas.sin(a);
-                float alpha=fade*smooth((2.19f-Math.abs(a))/.24f);
+                float alpha=plane==null ? fade*smooth((2.19f-Math.abs(a))/.24f) : fade;
                 float angle=(float)Math.atan2(.054f*c+.066f*s+.008f*ThreadCanvas.cos(1.31f*time+a),.151f*c);
-                text(buffers,PaperTitle.rune(i+24),.151f*s,arcY(a),.012f+.006f*c,.013f+.005f*c,angle,
-                        i%4==0 ? 0xFFE3A7 : 0xEFFFFF,alpha,false);
+                text(buffers,art.rune(i+24),.151f*s,arcY(a),.012f+.006f*c,.013f+.005f*c,angle,
+                        i%4==0 ? 0xFFE3A7 : 0xEFFFFF,alpha,false,.012f+.11f*c);
             }
-            heading(buffers,fade);
+            if (showName) heading(buffers,fade);
         }
 
         private void heading(MultiBufferSource buffers,float fade) {
-            float h=PaperTitle.nameHeight();
+            float h=art.nameHeight();
             float offset=HEIGHT*.5f+.021f+h*.5f+.003f*ThreadCanvas.sin(time*1.8f);
             if (cy+scale*(offset+h*.5f)>.48f) offset=-offset;
+            if (plane!=null) {
+                var lines=art.heading();
+                for (int i=0;i<lines.length;i++)
+                    text(buffers,lines[i],0,offset+.046f*((lines.length-1)*.5f-i),
+                            .35f,.037f,0,0xFFF2CB,fade,true);
+                return;
+            }
             var window=Minecraft.getInstance().getWindow();
             float limit=.5f*window.getWidth()/Math.max(1,window.getHeight())-.014f;
             float x=cx-offset*sin*scale;
             float margin=limit-Math.abs(x);
-            float shift=Math.max(0,PaperTitle.nameWidth()*.5f-margin/scale);
-            var lines=PaperTitle.heading();
+            float shift=Math.max(0,art.nameWidth()*.5f-margin/scale);
+            var lines=art.heading();
             for (int i=0;i<lines.length;i++)
                 text(buffers,lines[i],-Math.copySign(shift,x),offset+.035f*((lines.length-1)*.5f-i),
-                        PaperTitle.nameWidth(),.028f,0,0xFFF2CB,fade,true);
+                        art.nameWidth(),.028f,0,0xFFF2CB,fade,true);
         }
 
         private void text(MultiBufferSource buffers,FormattedCharSequence value,float x,float y,
                           float w,float h,float angle,int rgb,float alpha,boolean title) {
+            text(buffers,value,x,y,w,h,angle,rgb,alpha,title,.012f);
+        }
+
+        private void text(MultiBufferSource buffers,FormattedCharSequence value,float x,float y,
+                          float w,float h,float angle,int rgb,float alpha,boolean title,float z) {
             if(alpha<.025f) return;
             int width=Minecraft.getInstance().font.width(value);
             if (width<=0) return;
+            if (plane!=null) {
+                float size=Math.min(w/width,h/8f);
+                Matrix4f pose=letterPose.set(plane).translate(x,y,z).rotateZ(angle).scale(size,-size,size);
+                ThreadMesh.paperText(buffers,pose,value,-width*.5f,color(rgb,alpha),title);
+                return;
+            }
             float d=depth*.83f;
             float size=Math.min(w/width,h/8f)*d*SPAN*scale;
             Matrix4f pose=letterPose.set(toHand)
@@ -270,7 +306,7 @@ public final class PaperFolio {
             float py=(y*HEIGHT+.34f*bend-.023f*x*x)*foldHeight();
             float shade=.99f-arch*.72f+.041f*ThreadCanvas.sin(8*u+time*1.3f);
             int tint=Math.round(clamp(shade,.79f,1)*255);
-            vertex(px,py,arch,u*511+.5f,v*655+.5f,tint*0x010101,opacity);
+            vertex(px,py,plane==null?arch:arch*.12f,u*511+.5f,v*655+.5f,tint*0x010101,opacity);
         }
 
         private void layer(float x,float y,float w,float h,int u,int v,int du,int dv,int rgb,float a,float dz) {
@@ -281,6 +317,11 @@ public final class PaperFolio {
         }
 
         private void vertex(float x,float y,float z,float u,float v,int rgb,float a) {
+            if (plane!=null) {
+                plane.transformPosition(x,y,z,vertexPos);
+                ThreadMesh.paperVertex(out,vertexPos.x,vertexPos.y,vertexPos.z,u/512f,v/768f,color(rgb,a));
+                return;
+            }
             float d=depth*(1-z);
             float px=(cx*d+(x*cos-y*sin)*scale*depth)*SPAN;
             float py=(cy*d+(x*sin+y*cos)*scale*depth)*SPAN;

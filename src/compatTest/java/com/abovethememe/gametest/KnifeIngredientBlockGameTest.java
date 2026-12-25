@@ -404,19 +404,32 @@ public final class KnifeIngredientBlockGameTest {
     }
 
     @GameTest(template="arena",batch="knife_ingredient_block",timeoutTicks=140)
-    public static void stoneDropsPlainCobblestoneAndOneRecoverableIngredientSheet(GameTestHelper h) {
+    public static void changedLootKeepsTheGraftThroughPlacementWithoutLooseSheets(GameTestHelper h) {
         setup(h,s -> {
-            place(s,attach(s,Items.STONE,paper(s)));
-            var loot = mine(s,false);
-            h.assertTrue(loot.size()==2 && loot.stream().anyMatch(stack -> stack.is(Items.COBBLESTONE))
-                            && loot.stream().anyMatch(stack -> stack.getItem() instanceof JsonTraitPaperItem),
-                    "Changed loot should return the original ingredient separately " + loot);
-            var cobble = loot.stream().filter(stack -> stack.is(Items.COBBLESTONE)).findFirst().orElseThrow();
-            var returned = loot.stream().filter(stack -> stack.getItem() instanceof JsonTraitPaperItem).findFirst().orElseThrow();
-            h.assertTrue(!ConceptItemGrafting.hasAnyGraft(cobble),"Unrelated cobblestone inherited a stone alias");
-            craft(s,cobble,false);
-            craft(s,attach(s,Items.STICK,returned),true);
-            AboveTheMemeMod.LOGGER.info("INGREDIENT_BLOCK_CHANGED_PASS stone=cobblestone paper=1 aliasOnLoot=0 planks=4");
+            for (Item source : List.of(Items.STONE,Items.GRASS_BLOCK)) {
+                Item result = source==Items.STONE ? Items.COBBLESTONE : Items.DIRT;
+                place(s,attach(s,source,paper(s)));
+                var loot = mine(s,false);
+                h.assertTrue(loot.size()==1 && loot.get(0).is(result),"Expected one replacement and no paper " + loot);
+                var recovered = cycle(s,loot.get(0),false);
+                var rows = ConceptItemGrafting.getGraftedTraitsTag(recovered);
+                h.assertTrue(rows.size()==1 && KEY.equals(rows.getCompound(0).getString("keyId"))
+                        && "oregon".equals(rows.getCompound(0).getCompound("paperTag")
+                                .getCompound(JsonTraitPaperItem.TAG_SOURCE_ITEM_NBT).getString("batch")),
+                        "Lost or duplicated the original donor " + rows);
+                craft(s,recovered,true);
+                craft(s,cycle(s,new ItemStack(result),false),false);
+            }
+            AboveTheMemeMod.LOGGER.info("INGREDIENT_BLOCK_CHANGED_PASS stone=cobblestone grass=dirt paper=0 aliasOnLoot=1 planks=4");
+        });
+    }
+
+    @GameTest(template="arena",batch="knife_ingredient_block",timeoutTicks=140)
+    public static void emptyLootDoesNotCreatePaperOrContaminateTheNextDrop(GameTestHelper h) {
+        setup(h,s -> {
+            place(s,attach(s,Items.GLASS,paper(s)));
+            h.assertTrue(mine(s,false).isEmpty(),"Glass without silk touch manufactured a carrier");
+            craft(s,cycle(s,new ItemStack(Items.DIRT),false),false);
         });
     }
 

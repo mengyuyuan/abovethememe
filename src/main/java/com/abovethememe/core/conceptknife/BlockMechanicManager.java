@@ -2850,9 +2850,11 @@ public final class BlockMechanicManager {
                 }
                 if (ItemPowerActivation.spent(pTag) || ItemPowerActivation.inUse(pTag)) continue;
                 boolean installed;
-                if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(pKind)) {
+                if (pTag.contains(ConceptRules.MOUNT)) {
+                    installed = placer instanceof ServerPlayer sp && ConceptRules.remount(sp,pos,paperProxy);
+                } else if (JsonTraitPaperItem.KIND_BLOCK_UI.equals(pKind)) {
                     installed = placer instanceof ServerPlayer sp
-                            && BlockUiGraftManager.graftUiPaperOntoBlock(sl,sp,pos,paperProxy);
+                            && PaperCargo.place(sl,sp,pos,paperProxy,pTag,refund);
                 } else {
                     installed = JsonTraitPaperItem.isBlockGraftableTrait(pKind,pTraitBit,pKeyId)
                             && JsonTraitPaperItem.applyBlockGraftFromPaperSilent(sl,placer,pos,paperProxy,pTraitBit,pKeyId,pTag);

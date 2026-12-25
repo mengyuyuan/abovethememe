@@ -272,11 +272,17 @@ public final class KnifeBlockBorrowGameTest {
         return items;
     }
 
-    private static ItemStack one(GameTestHelper h, List<ItemStack> loot, String kind) {
-        var matches = loot.stream().filter(s -> s.getItem() instanceof JsonTraitPaperItem && s.hasTag()
-                && kind.equals(s.getTag().getString(TAG_PAPER_KIND))).toList();
-        h.assertTrue(matches.size()==1 && matches.get(0).getCount()==1,"Expected a single " + kind + " paper in " + loot);
-        return matches.get(0);
+    private static ItemStack take(GameTestHelper h, ItemStack carrier, String kind) {
+        var rows=ConceptItemGrafting.getGraftedTraitsTag(carrier);
+        for (int i=0;i<rows.size();i++) {
+            if (kind.equals(rows.getCompound(i).getString("graftKind"))) {
+                var sheet=ConceptItemGrafting.ungraftAt(carrier,i,"planks");
+                h.assertTrue(sheet.getItem() instanceof JsonTraitPaperItem && sheet.getCount()==1
+                        && kind.equals(sheet.getOrCreateTag().getString(TAG_PAPER_KIND)),"Failed to cut " + kind);
+                return sheet;
+            }
+        }
+        throw new AssertionError("Missing " + kind + " on " + carrier);
     }
 
     @GameTest(template="arena",batch="knife_block_borrow",timeoutTicks=100)
@@ -310,11 +316,11 @@ public final class KnifeBlockBorrowGameTest {
             speed(h,visitor,speed);
             var loot = collect(level,pos);
             var carrier = loot.stream().filter(s -> s.is(Items.OAK_PLANKS)).findFirst().orElseThrow();
-            h.assertTrue(loot.size()==3 && carrier.getCount()==1 && !carrier.isEnchanted()
-                    && !ConceptItemGrafting.hasAnyGraft(carrier) && owner.getInventory().isEmpty()
+            h.assertTrue(loot.size()==1 && carrier.getCount()==1 && !carrier.isEnchanted()
+                    && ConceptItemGrafting.getGraftedTraitsTag(carrier).size()==2 && owner.getInventory().isEmpty()
                     && !hasGraftFlag(level,pos,GRAFT_ABILITY),"Double delivery or stale block " + loot);
-            var returnedEnchant = one(h,loot,KIND_ITEM_ENCH);
-            var returnedAttr = one(h,loot,KIND_ITEM_ATTR);
+            var returnedEnchant = take(h,carrier,KIND_ITEM_ENCH);
+            var returnedAttr = take(h,carrier,KIND_ITEM_ATTR);
             h.assertTrue("minecraft:respiration".equals(returnedEnchant.getTag().getString(TAG_ITEM_ENCH_ID))
                     && returnedEnchant.getTag().getInt(TAG_ITEM_ENCH_LVL)==3
                     && returnedAttr.getTag().getInt(TAG_ITEM_OP)==1

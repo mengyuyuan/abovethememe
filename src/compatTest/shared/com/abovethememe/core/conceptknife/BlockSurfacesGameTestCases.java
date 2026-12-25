@@ -139,27 +139,26 @@ final class BlockSurfacesGameTestCases {
         h.assertTrue(at(h,target).equals("-"),"Did not restore brick");
         world.setBlockAndUpdate(target,Blocks.STONE.defaultBlockState());
         var issued=sheet(h,held(p,new ItemStack(Items.GOLD_BLOCK)),true);
-        var original=ConceptRules.key(issued);
         give(h,f,issued);
-        // Placing the brick emptied the hand. With no pick only the sheet should survive.
         h.assertTrue(p.getMainHandItem().isEmpty() && p.gameMode.destroyBlock(target),"Bare hand harvest");
-        var returned=drops(h,target);
-        h.assertTrue(returned.size()==1 && original.equals(ConceptRules.key(returned.get(0).getItem())),"Bare hand refund");
-        var recovered=returned.get(0).getItem().copy();
-        returned.get(0).discard();
+        h.assertTrue(drops(h,target).isEmpty(),"No carrier should produce neither cobblestone nor a sheet");
         world.setBlockAndUpdate(target,Blocks.STONE.defaultBlockState());
+        var recovered=sheet(h,held(p,new ItemStack(Items.GOLD_BLOCK)),true);
         p.setItemInHand(MAIN_HAND,recovered);
         var hit=new BlockHitResult(Vec3.atBottomCenterOf(target.above()),Direction.UP,target,false);
         recovered.useOn(new UseOnContext(p,MAIN_HAND,hit));
         h.assertTrue(recovered.isEmpty() && at(h,target).equals("minecraft:gold_block"),"Right click paper");
         p.setItemInHand(MAIN_HAND,new ItemStack(Items.DIAMOND_PICKAXE));
         h.assertTrue(p.gameMode.destroyBlock(target),"Stone harvest");
-        var collected=drops(h,target).stream().map(ItemEntity::getItem).toList();
-        h.assertTrue(collected.size()==2 && collected.stream().anyMatch(s->s.is(Items.COBBLESTONE) && ItemLooks.surface(s,p)==null)
-                && collected.stream().filter(s->original.equals(ConceptRules.key(s))).count()==1,"Wrong refund "+collected);
-        world.setBlockAndUpdate(target,Blocks.STONE.defaultBlockState());
-        h.assertTrue(at(h,target).equals("-"),"Leaked to replacement");
-        System.out.println("COAT_RETURN brick=cut/harvest/place/return bare=paper pick=cobble+1 old=0");
+        var collected=drops(h,target);
+        h.assertTrue(collected.size()==1 && collected.get(0).getItem().is(Items.COBBLESTONE)
+                && "minecraft:gold_block".equals(ItemLooks.surface(collected.get(0).getItem(),p)),
+                "Expected one gold-coated cobblestone and no sheet");
+        var cobble=reload(collected.get(0).getItem());
+        collected.get(0).discard();
+        place(h,p,cobble,target.below());
+        h.assertTrue(at(h,target).equals("minecraft:gold_block"),"Lost coating after re-placement");
+        System.out.println("COAT_RETURN brick=cut/harvest/place/return bare=none pick=coated-cobble old=0");
         h.succeed();
     }
 

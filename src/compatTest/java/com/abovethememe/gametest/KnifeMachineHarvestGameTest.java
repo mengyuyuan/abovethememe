@@ -1,5 +1,6 @@
 package com.abovethememe.gametest;
 
+import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.core.conceptknife.BlockAmbience;
 import com.abovethememe.core.conceptknife.BlockEssence;
@@ -138,10 +139,14 @@ public final class KnifeMachineHarvestGameTest {
     }
 
     private static ItemStack sheet(GameTestHelper h, List<ItemStack> drops, String kind) {
-        var matches = drops.stream().filter(st -> st.getItem() instanceof JsonTraitPaperItem && st.hasTag()
-                && kind.equals(st.getTag().getString(TAG_PAPER_KIND))).toList();
-        h.assertTrue(matches.size() == 1 && matches.get(0).getCount() == 1, "Expected one " + kind + " in " + drops);
-        return matches.get(0);
+        var host = drops.stream().filter(st -> st.is(Items.BARREL)).findFirst().orElseThrow().copy();
+        var traits = ConceptItemGrafting.getGraftedTraitsTag(host);
+        h.assertTrue(traits.size()==2,"Expected the furnace and effect on a single barrel");
+        int index = kind.equals(traits.getCompound(0).getString("graftKind")) ? 0 : 1;
+        var paper = ConceptItemGrafting.ungraftAt(host,index,"barrel");
+        h.assertTrue(paper.getItem() instanceof JsonTraitPaperItem && paper.hasTag()
+                && kind.equals(paper.getTag().getString(TAG_PAPER_KIND)),"Could not cut back " + kind);
+        return paper;
     }
 
     private static List<ItemStack> harvest(GameTestHelper h, Setup s) {
@@ -149,8 +154,8 @@ public final class KnifeMachineHarvestGameTest {
         s.detached(h);
         var drops = s.collect();
         h.assertTrue(count(drops, Items.BARREL) == 1 && count(drops, Items.EMERALD) == 5
-                        && count(drops, Items.RAW_IRON) == 0 && drops.stream().mapToInt(ItemStack::getCount).sum() == 8,
-                "Expected barrel, five emeralds and two papers without loose furnace inputs, got " + drops);
+                        && count(drops, Items.RAW_IRON) == 0 && drops.stream().mapToInt(ItemStack::getCount).sum() == 6,
+                "Expected mounted barrel and five emeralds without loose papers or furnace inputs, got " + drops);
         sheet(h, drops, KIND_BLOCK_UI);
         sheet(h, drops, KIND_EFFECT);
         return drops;
@@ -264,8 +269,9 @@ public final class KnifeMachineHarvestGameTest {
                 h.assertTrue(s.actor.gameMode.destroyBlock(s.pos) && s.level.isEmptyBlock(s.pos), "Creative case did not remove barrel");
                 s.detached(h);
                 var drops = s.collect();
+                if (installed) sheet(h,drops,KIND_BLOCK_UI);
                 h.assertTrue(drops.stream().noneMatch(st -> st.getItem() instanceof JsonTraitPaperItem)
-                                && count(drops, Items.RAW_IRON) == 1 && count(drops, Items.EMERALD) == 5
+                                && count(drops, Items.RAW_IRON) == (installed ? 0 : 1) && count(drops, Items.EMERALD) == 5
                                 && count(drops, Items.BARREL) == (installed ? 1 : 0),
                         "Creative installation=" + installed + " duplicated a paper or lost contents " + drops);
             }

@@ -298,7 +298,7 @@ public final class BlockSkillGrafts {
                         : MountArmor.paper(tag) ? "站上方块借坐骑护甲，离开解除"
                         : NativeMeal.paper(tag) ? "潜行空主手右键享用一份，保留方块"
                         : ArmorShell.paper(tag) ? "站上方块借用原甲，离开解除，共用剩余耐久"
-                        : IngredientPower.paper(tag) ? "生存模式挖回同种方块即可作材料，异种掉落退纸"
+                        : IngredientPower.paper(tag) ? "挖下后材料特性随掉落物转移，重新放置后继续生效"
                         : ItemPowerActivation.lends(tag) ? "站上借用 · " + ItemPowerActivation.loanHint(tag)
                         : EquipmentLoans.passive(tag) ? "站上或进入方块时生效，离开后解除"
                         : KIND_EFFECT.equals(tag.getString(TAG_PAPER_KIND)) && edible(level,pos)
@@ -409,7 +409,7 @@ public final class BlockSkillGrafts {
             }
             if (IngredientPower.paper(p.tag)) {
                 title = "[配方材料] " + p.tag.getString(TAG_SOURCE_NAME);
-                detail = "挖回同种方块即可作材料，异种掉落退纸。";
+                detail = "挖下的掉落物可作材料，放回后仍保留特性。";
             }
             if (ItemPowerActivation.lends(p.tag)) {
                 String name = p.tag.getString(TAG_SOURCE_NAME);
@@ -577,12 +577,12 @@ public final class BlockSkillGrafts {
         return host!=null && host.materialCuts>0 && host.matches(level.getBlockState(pos));
     }
 
-    static int harvestIngredients(ServerLevel level, BlockPos pos, List<ItemStack> papers) {
+    static int harvestPapers(ServerLevel level, BlockPos pos, List<ItemStack> papers) {
         if (!hasGraftFlag(level,pos,GRAFT_ABILITY)) return 0;
         var host = BlockSeverSavedData.get(level).abilities.hosts.get(pos.asLong());
         if (host==null || !host.matches(level.getBlockState(pos))) return 0;
         for (var paper : host.papers)
-            if (paper.returnable && IngredientPower.paper(paper.tag)) papers.add(paper.stack());
+            if (!ItemPowerActivation.inUse(paper.tag) && !ItemPowerActivation.spent(paper.tag)) papers.add(paper.stack());
         return host.materialCuts;
     }
 
@@ -613,13 +613,6 @@ public final class BlockSkillGrafts {
             }
         }
         if (host.papers.stream().anyMatch(p -> EquipmentLoans.passive(p.tag))) EquipmentLoans.changed(level,pos);
-        if (BlockHarvest.survival(level, pos)) {
-            for (Paper paper : host.papers) {
-                if (paper.returnable && !IngredientPower.paper(paper.tag) && !ItemPowerActivation.inUse(paper.tag) && !ItemPowerActivation.spent(paper.tag)) {
-                    Block.popResource(level, pos, paper.stack());
-                }
-            }
-        }
     }
 
     @Nullable

@@ -12,7 +12,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -64,7 +63,7 @@ final class MagneticBlocks {
     }
 
     void removed(ServerLevel level,BlockPos pos) {
-        if (bound(pos)) Block.popResource(level,pos,take(level,pos));
+        if (bound(pos)) BlockHarvest.drop(level,pos,take(level,pos));
     }
 
     void tick(ServerLevel level) {

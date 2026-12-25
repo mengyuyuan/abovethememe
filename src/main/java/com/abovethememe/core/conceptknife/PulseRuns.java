@@ -407,7 +407,7 @@ final class PulseRuns {
         if (data.live.isEmpty()) return;
         data.live.values().removeIf(run->{
             if (run.busy || !run.here(level,pos)) return false;
-            Block.popResource(level,pos,data.seal(run));
+            BlockHarvest.drop(level,pos,data.seal(run));
             dirty(level);
             return true;
         });

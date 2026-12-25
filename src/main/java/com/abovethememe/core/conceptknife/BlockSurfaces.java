@@ -276,7 +276,7 @@ public final class BlockSurfaces {
     }
     static void snapshot(ServerLevel level,BlockPos pos,Deque<CompoundTag> out) {
         var site=get(level).sites.get(pos.asLong());
-        if (site!=null) out.addAll(site.units);
+        if (site!=null) for (var unit:site.units) out.add(unit.copy());
     }
     static void attach(ItemStack item,CompoundTag unit) {
         var data=ConceptRules.write(item);
@@ -308,7 +308,7 @@ public final class BlockSurfaces {
         if (actual.is(net.minecraft.world.level.block.Blocks.MOVING_PISTON)
                 && (site.host.equals("minecraft:piston") || site.host.equals("minecraft:sticky_piston"))) return;
         set(level,pos,null);
-        if (!BlockHarvest.survival(level,pos) && !BlockFallTransfer.moving(level,pos))
+        if (!BlockHarvest.removing(level,pos) && !BlockFallTransfer.moving(level,pos))
             refund(level,pos,site.units);
     }
 

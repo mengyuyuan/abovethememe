@@ -630,6 +630,19 @@ public final class ConceptItemGrafting {
         root.put(TAG_GRAFTED_ATTRS, list);
     }
 
+    /** Transport an already-installed block trait without reapplying it as an item upgrade.
+     * In particular, carrying one fluid or a full set of skills must not displace its neighbours. */
+    static void carryBlockTrait(ItemStack target, ItemStack paper) {
+        var tag = ConceptRules.data(paper);
+        if (tag == null || tag.isEmpty()) return;
+        var kind = tag.getString(JsonTraitPaperItem.TAG_PAPER_KIND);
+        var key = JsonTraitPaperItem.KIND_BLOCK_UI.equals(kind) ? "block_ui" : tag.getString(JsonTraitPaperItem.TAG_KEY_ID);
+        int bit = tag.getInt(JsonTraitPaperItem.TAG_TRAIT_BIT);
+        String label = tag.getString(JsonTraitPaperItem.TAG_DISPLAY_LABEL);
+        appendDescriptor(target, kind, bit, key, label.isEmpty() ? paper.getHoverName().getString() : label,
+                tag.getString(JsonTraitPaperItem.TAG_EFFECT_ID), bit == ISeveredCapability.TRAIT_BLOCK_SPECIAL ? key : "", tag, "", true);
+    }
+
     private static void recordGraftedDescriptor(ItemStack target, int traitBit, String keyId, String label,
                                                 String effectId, String specialKind, CompoundTag sourcePaperTag) {
         recordGraftedDescriptor(target, "", traitBit, keyId, label, effectId, specialKind, sourcePaperTag, "");
@@ -642,11 +655,14 @@ public final class ConceptItemGrafting {
 
     private static void recordGraftedDescriptor(ItemStack target, String graftKind, int traitBit, String keyId, String label,
                                                 String effectId, String specialKind, CompoundTag sourcePaperTag, String graftAttrId) {
-        CompoundTag root = StackData.getOrCreateTag(target);
+        appendDescriptor(target,graftKind,traitBit,keyId,label,effectId,specialKind,sourcePaperTag,graftAttrId,false);
+    }
+
+    private static void appendDescriptor(ItemStack target, String graftKind, int traitBit, String keyId, String label,
+                                         String effectId, String specialKind, CompoundTag sourcePaperTag, String graftAttrId, boolean carrying) {
+        CompoundTag root = ConceptRules.write(target);
         ListTag list = root.getList(TAG_GRAFTED_TRAITS, Tag.TAG_COMPOUND);
-        if (list.size() >= 64) {
-            return;
-        }
+        if (!carrying && list.size() >= 64) return;
         CompoundTag desc = new CompoundTag();
         desc.putString("graftKind", graftKind == null ? "" : graftKind);
         desc.putInt("traitBit", traitBit);

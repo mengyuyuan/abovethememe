@@ -1,5 +1,6 @@
 package com.abovethememe.gametest;
 
+import com.abovethememe.core.conceptknife.ConceptItemGrafting;
 import com.abovethememe.AboveTheMemeMod;
 import com.abovethememe.capability.sever.SeveredCapabilityProvider;
 import com.abovethememe.core.conceptknife.ConceptKnifeDispatcher;
@@ -367,11 +368,11 @@ public final class KnifeLoomBorrowGameTest {
             var drops = s.level().getEntitiesOfClass(ItemEntity.class, new AABB(s.floor()).inflate(1), e -> !e.isRemoved());
             var loot = drops.stream().map(e -> ItemStack.of(e.getItem().save(new CompoundTag()))).toList();
             drops.forEach(ItemEntity::discard);
-            h.assertTrue(loot.size() == 2 && loot.stream().anyMatch(i -> i.is(Items.POLISHED_BLACKSTONE_BRICKS)
+            h.assertTrue(loot.size() == 1 && loot.stream().anyMatch(i -> i.is(Items.POLISHED_BLACKSTONE_BRICKS)
                             && i.getCount() == 1) && p.getInventory().countItem(ModItems.JSON_TRAIT_PAPER.get()) == 0
                             && s.owner().getInventory().isEmpty(), "Unexpected platform drops " + loot);
-            loom.checkPaper(loot.stream().filter(i -> i.getItem() instanceof JsonTraitPaperItem).findFirst().orElseThrow());
-            AboveTheMemeMod.LOGGER.info("LOOM_BLOCK_PASS pattern=piglin pickup=denied block_drop=1 paper=1");
+            loom.checkPaper(ConceptItemGrafting.ungraftAt(loot.get(0),0,"loom host"));
+            AboveTheMemeMod.LOGGER.info("LOOM_BLOCK_PASS pattern=piglin pickup=denied block_drop=1 paper=0");
         });
     }
 }

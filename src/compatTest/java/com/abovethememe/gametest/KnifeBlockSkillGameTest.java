@@ -155,7 +155,7 @@ public final class KnifeBlockSkillGameTest {
     }
 
     @GameTest(template = "arena", batch = "knife_block_place", timeoutTicks = 80)
-    public static void actualPlacedStackFiresFromBlockAndReturnsPaperOnce(GameTestHelper h) {
+    public static void actualPlacedStackFiresAndKeepsItsSkillWhenMined(GameTestHelper h) {
         var level = h.getLevel();
         BlockPos pos = h.absolutePos(new BlockPos(5, 3, 5));
         var actor = player(level, pos);
@@ -186,13 +186,18 @@ public final class KnifeBlockSkillGameTest {
                 e -> e.getItem().getItem() instanceof JsonTraitPaperItem).isEmpty(), "Refund before harvest");
         h.assertTrue(actor.gameMode.destroyBlock(pos) && level.getBlockState(pos).isAir(),
                 "Actual survival harvest failed");
-        level.setBlockAndUpdate(pos, Blocks.OAK_PLANKS.defaultBlockState());
-        var papers = level.getEntitiesOfClass(ItemEntity.class, box,
-                e -> e.getItem().getItem() instanceof JsonTraitPaperItem);
-        h.assertTrue(papers.size() == 1 && papers.get(0).getItem().getCount() == 1
-                && VOLLEY.equals(papers.get(0).getItem().getOrCreateTag().getString(JsonTraitPaperItem.TAG_KEY_ID))
-                && !hasGraftFlag(level, pos, GRAFT_ABILITY), "Duplicate, missing or stale paper on replacement");
-        papers.forEach(ItemEntity::discard);
+        var drops = level.getEntitiesOfClass(ItemEntity.class, box);
+        h.assertTrue(drops.size()==1 && drops.get(0).getItem().is(Items.OAK_PLANKS)
+                && !hasGraftFlag(level,pos,GRAFT_ABILITY),"Expected one grafted plank and no loose paper");
+        var recovered = drops.get(0).getItem().copy();
+        drops.get(0).discard();
+        var rows = ConceptItemGrafting.getGraftedTraitsTag(recovered);
+        h.assertTrue(rows.size()==1 && VOLLEY.equals(rows.getCompound(0).getString("keyId")),
+                "Plank lost its volley ability on harvest");
+        actor.setItemInHand(InteractionHand.MAIN_HAND,recovered);
+        use(actor,pos.below(),false);
+        h.assertTrue(recovered.useOn(new UseOnContext(actor,InteractionHand.MAIN_HAND,hit(pos.below()))).consumesAction()
+                && recovered.isEmpty() && hasGraftFlag(level,pos,GRAFT_ABILITY),"Plank lost volley on re-placement");
         level.removeBlock(pos, false);
         actor.getInventory().clearContent();
         h.succeed();

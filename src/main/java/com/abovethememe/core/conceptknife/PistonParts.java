@@ -203,7 +203,7 @@ public final class PistonParts implements RuleLayer {
         data.setDirty();
         for (Part part:Part.values()) {
             if ((stored&part.bit)!=0 && !part.nativeTo(stored&7))
-                Block.popResource(level,pos,part.sheet());
+                BlockHarvest.drop(level,pos,part.sheet());
         }
     }
 }

@@ -62,6 +62,7 @@ public final class PaperThreads {
             fromCell=null;
             focus=null;
             PaperFolio.clear();
+            PaperPalm.clear();
             lastPaper=null;
             reach=0;
             frame=0;
@@ -82,6 +83,8 @@ public final class PaperThreads {
         }
         if (msg.actor()==viewer && msg.mode()!=MODE_CONTAINER_SLOT && !msg.offhand())
             PaperFolio.release(now);
+        if (msg.mode()!=MODE_CONTAINER_SLOT && mc.level.getEntity(msg.actor()) instanceof Player caster)
+            PaperPalm.release(caster,msg.offhand(),now);
         // Rapid use replaces the previous thread from that hand. Never double up on one paper.
         flights.removeIf(f->f.msg.actor()==msg.actor() && f.msg.offhand()==msg.offhand()
                 && (msg.mode()==MODE_CONTAINER_SLOT)==(f.msg.mode()==MODE_CONTAINER_SLOT));
@@ -110,6 +113,8 @@ public final class PaperThreads {
     }
 
     private static Pin hand(Player caster,boolean off,int w,int h) {
+        var projected=PaperPalm.anchor(caster,off);
+        if (projected!=null) return new Pin(projected.x*w,projected.y*h);
         float s=side(caster,off);
         Vec3 front=Vec3.directionFromRotation(0,caster.getYRot());
         Vec3 right=Vec3.directionFromRotation(0,caster.getYRot()+90);
@@ -117,6 +122,34 @@ public final class PaperThreads {
                 .add(front.scale(.25)).add(right.scale(.36*s));
         var at=ThreadMesh.project(palm,w,h);
         return at==null ? null : new Pin(at.x,at.y);
+    }
+
+    // In rear view the crosshair often lies on our own head. Move the knot to the exposed
+    // upper edge of the target, or hide it when the target fits entirely behind the avatar.
+    private static Pin exposed(ThreadSight.Anchor at,int w,int h) {
+        var mc=Minecraft.getInstance();
+        var p=mc.player;
+        if (mc.options.getCameraType()!=net.minecraft.client.CameraType.THIRD_PERSON_BACK)
+            return new Pin(at.x(),at.y());
+        var base=p.getPosition(ThreadMesh.partial());
+        var top=base.add(0,p.getBbHeight(),0);
+        var head=ThreadMesh.project(top,w,h);
+        var feet=ThreadMesh.project(base,w,h);
+        if (head==null || feet==null) return new Pin(at.x(),at.y());
+        double half=p.getBbWidth()*.54;
+        var east=ThreadMesh.project(top.add(half,0,0),w,h);
+        var south=ThreadMesh.project(top.add(0,0,half),w,h);
+        if (east==null || south==null) return new Pin(at.x(),at.y());
+        float r=(float)Math.hypot(east.x-head.x,south.x-head.x);
+        if (r<1 || at.y()>feet.y+r*.4f) return new Pin(at.x(),at.y());
+        float dx=at.x()-head.x;
+        float overlap=smooth(1.6f-Math.abs(dx)/r)*smooth((at.y()-head.y)/r+1);
+        float hand=side(p,false);
+        float dir=hand*(1-2*smooth((-hand*dx/r-.17f)*2));
+        float x=at.x()+dir*at.radius()*.73f*overlap;
+        float y=at.y()-at.span()*1.1f*overlap;
+        if (Math.abs(x-head.x)<r && y>head.y-r*.16f) return null;
+        return new Pin(x,y);
     }
 
     private static Pin target(int mode,int id,Vec3 point,int w,int h) {
@@ -128,10 +161,12 @@ public final class PaperThreads {
                 return new Pin(w*.5f+side(mc.player,false)*Math.min(w*.11f,h*.16f),h*.89f);
             if (ThreadMesh.project(e.getBoundingBox().getCenter(),w,h)==null) return null;
             var at=ThreadSight.project(mode==MODE_ITEM_ENTITY ? mode : MODE_ENTITY,id,null,w,h);
-            return new Pin(at.x(),at.y());
+            return e==mc.player ? new Pin(at.x(),at.y()) : exposed(at,w,h);
         }
         if (mode==MODE_OFFHAND_ITEM) return new Pin(w*.5f-side(mc.player,false)*Math.min(w*.3f,h*.54f),h*.77f);
         if (point==null) return null;
+        if (mode==MODE_BLOCK && mc.options.getCameraType()==net.minecraft.client.CameraType.THIRD_PERSON_BACK)
+            return exposed(ThreadSight.project(mode,-1,net.minecraft.core.BlockPos.containing(point),w,h),w,h);
         var p=ThreadMesh.project(point,w,h);
         if (p==null) return null;
         return new Pin(p.x,p.y);
@@ -140,7 +175,7 @@ public final class PaperThreads {
     private static Pin aimPoint(KnifeFocus hit,int w,int h) {
         if (hit.mode()!=MODE_BLOCK) return target(hit.mode(),hit.id(),null,w,h);
         var a=ThreadSight.project(MODE_BLOCK,-1,hit.pos(),w,h);
-        return new Pin(a.x(),a.y());
+        return exposed(a,w,h);
     }
 
     static void world(GuiGraphics g,int w,int h,boolean sight) {

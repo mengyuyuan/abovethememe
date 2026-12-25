@@ -16,18 +16,18 @@ final class PaperEtching {
     private final int ink;
     private final Random random;
 
-    private PaperEtching(Graphics2D g,PaperContent text) {
+    private PaperEtching(Graphics2D g,int ink) {
         this.g=g;
-        ink=ink(text);
-        random=new Random(text.hashCode()*733L);
+        this.ink=ink;
+        random=new Random(ink*733L);
     }
 
-    static BufferedImage paint(PaperContent text) {
+    static BufferedImage paint(int ink) {
         var image=new BufferedImage(512,768,BufferedImage.TYPE_INT_ARGB);
         var g=image.createGraphics();
         try {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
-            var pen=new PaperEtching(g,text);
+            var pen=new PaperEtching(g,ink);
             pen.paper();
             pen.whorl();
             pen.lights();

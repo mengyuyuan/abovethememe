@@ -298,8 +298,8 @@ final class CircuitBook {
         dirty(level);
         if (node.loan!=null) borrowed.remove(node.loan);
         for (var p:node.ports) if (p.projected) borrowed.remove(p.sheet);
-        if (node.timer!=null) Block.popResource(level,pos,node.timer.paper());
-        for (var p:node.ports) if (!p.retired && !p.projected) Block.popResource(level,pos,p.sheet.paper());
+        if (node.timer!=null) BlockHarvest.drop(level,pos,node.timer.paper());
+        for (var p:node.ports) if (!p.retired && !p.projected) BlockHarvest.drop(level,pos,p.sheet.paper(),p.face);
     }
 
     void save(CompoundTag root) {

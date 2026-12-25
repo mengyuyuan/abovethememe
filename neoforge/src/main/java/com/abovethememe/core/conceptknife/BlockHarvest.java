@@ -3,9 +3,12 @@ package com.abovethememe.core.conceptknife;
 import com.abovethememe.port.*;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -29,6 +32,7 @@ public final class BlockHarvest {
     private final BlockPos pos;
     private final boolean survival;
     private final List<ItemStack> papers = new ArrayList<>();
+    private final List<Runnable> unclaimedMachines = new ArrayList<>();
     private BlockState state;
     private BlockPos partner;
     private boolean removing;
@@ -129,31 +133,80 @@ public final class BlockHarvest {
     private void snapshot(BlockPos at) {
         if (at.equals(pos)) BlockSeverSavedData.get(level).returns.save(at.asLong(), cuts);
         BlockSurfaces.snapshot(level,at,surfaces);
-        materialCuts += BlockSkillGrafts.harvestIngredients(level,at,papers);
-        int creative = BlockSeverSavedData.get(level).creative(at);
-        BlockPhysicalTraits.sheets(level,at).forEach((flag,paper) -> {
-            if ((creative & flag) == 0) papers.add(paper);
-        });
+        materialCuts += BlockSkillGrafts.harvestPapers(level,at,papers);
+        papers.addAll(BlockPhysicalTraits.sheets(level,at).values());
+    }
+
+    static boolean removing(ServerLevel level, BlockPos pos) {
+        BlockHarvest h = CURRENT.get();
+        return h != null && h.removing && h.level == level && (h.pos.equals(pos) || pos.equals(h.partner));
     }
 
     public static boolean survival(ServerLevel level, BlockPos pos) {
-        BlockHarvest h = CURRENT.get();
-        return h != null && h.removing && h.survival && h.level == level
-                && (h.pos.equals(pos) || pos.equals(h.partner));
+        return removing(level,pos) && CURRENT.get().survival;
     }
 
-    /** Only the original block's own player loot may receive a severed mask. One carrier per
-     * break, even if the loot table produced a stack (e.g. a double slab). */
+    // These attachments are unmounted by their own removal callbacks. Let pistons, explosions
+    // and explicit cuts keep their normal handling outside this player's removal.
+    static void drop(ServerLevel level, BlockPos pos, ItemStack paper) {
+        drop(level,pos,paper,null);
+    }
+
+    static void drop(ServerLevel level, BlockPos pos, ItemStack paper, @Nullable Direction face) {
+        if (paper.isEmpty()) return;
+        if (!removing(level,pos)) {
+            Block.popResource(level,pos,paper);
+            return;
+        }
+        if (!CURRENT.get().survival) return;
+        if (ConceptRules.special(paper) || MagneticBlocks.supports(paper))
+            ConceptRules.write(paper).putString(ConceptRules.MOUNT,face==null ? "" : face.getSerializedName());
+        CURRENT.get().papers.add(paper);
+    }
+
+    /** Capture a mounted inventory after viewers close, before the host is cleared. */
+    static void machine(ItemStack paper, Runnable spill) {
+        var h = CURRENT.get();
+        h.papers.add(0,paper);
+        h.unclaimedMachines.add(spill);
+    }
+
+    /** Prefer the exact host, then its placeable replacement, then a real item from this loot roll.
+     * Missing native parts and their return identities belong to the original block type only. */
+    @Nullable private Item carrier(List<ItemStack> drops) {
+        Item original = state.getBlock().asItem();
+        Item replacement = null;
+        for (var drop : drops) {
+            if (drop.isEmpty()) continue;
+            if (drop.is(original)) return original;
+            if (drop.getItem() instanceof com.abovethememe.item.JsonTraitPaperItem) continue;
+            if (replacement == null || !(replacement instanceof BlockItem) && drop.getItem() instanceof BlockItem)
+                replacement = drop.getItem();
+        }
+        if (replacement == null || forceDrop) return null;
+        // A cut in stone does not remove the corresponding native part of cobblestone.
+        surfaces.removeIf(unit -> {
+            unit.remove(Adhesion.HOLE);
+            return unit.isEmpty();
+        });
+        if (papers.isEmpty() && surfaces.isEmpty()) return null;
+        materialCuts = 0;
+        return replacement;
+    }
+
+    /** One carrier per break, even if the loot table produced a stack (e.g. a double slab). */
     public static List<ItemStack> loot(List<ItemStack> drops, BlockState state, ServerLevel level, BlockPos pos,
                                        @Nullable Entity miner) {
         BlockHarvest h = CURRENT.get();
         if (h == null || h.claimed || !h.removed || !h.survival || h.level != level || h.player != miner
                 || !h.pos.equals(pos) || !state.is(h.state.getBlock())
                 || h.severed == 0 && h.materialCuts == 0 && h.papers.isEmpty() && h.surfaces.isEmpty() && !h.forceDrop) return drops;
+        Item carrier = h.carrier(drops);
+        if (carrier == null) return drops;
         if (!h.surfaces.isEmpty()) {
             var separated=new ArrayList<ItemStack>();
             for (var drop:drops) {
-                if (h.surfaces.isEmpty() || !drop.is(state.getBlock().asItem())) {
+                if (h.surfaces.isEmpty() || !drop.is(carrier)) {
                     separated.add(drop);
                     continue;
                 }
@@ -173,7 +226,7 @@ public final class BlockHarvest {
         if (h.materialCuts<2) {
             for (int i=0;i<drops.size();i++) {
                 ItemStack stack=drops.get(i);
-                if (stack.isEmpty() || !stack.is(state.getBlock().asItem())) continue;
+                if (stack.isEmpty() || !stack.is(carrier)) continue;
                 var result=new ArrayList<>(drops);
                 result.set(i,h.attach(stack.copyWithCount(1)));
                 if (stack.getCount()>1) result.add(stack.copyWithCount(stack.getCount()-1));
@@ -183,7 +236,7 @@ public final class BlockHarvest {
         }
         var result = new ArrayList<ItemStack>(drops.size());
         for (ItemStack stack : drops) {
-            if (stack.isEmpty() || !stack.is(state.getBlock().asItem()) || (h.claimed && h.materialCuts==0)) {
+            if (stack.isEmpty() || !stack.is(carrier) || (h.claimed && h.materialCuts==0)) {
                 result.add(stack);
                 continue;
             }
@@ -232,13 +285,20 @@ public final class BlockHarvest {
 
     private ItemStack attach(ItemStack target) {
         claimed = true;
-        if (materialCuts>0) {
-            StackData.getOrCreateTag(target).putBoolean(IngredientPower.CUT,true);
-            --materialCuts;
+        if (target.is(state.getBlock().asItem())) {
+            if (materialCuts>0) {
+                ConceptRules.write(target).putBoolean(IngredientPower.CUT,true);
+                --materialCuts;
+            }
+            if (severed != 0) writeSevered(ConceptRules.write(target),severed);
+            ItemReturn.carry(target, cuts);
         }
-        if (severed != 0) writeSevered(StackData.getOrCreateTag(target),severed);
-        ItemReturn.carry(target, cuts);
-        papers.removeIf(p -> ConceptItemGrafting.graftTraitOntoItem(target,p));
+        for (var paper : papers) ConceptItemGrafting.carryBlockTrait(target,paper);
+        if (!unclaimedMachines.isEmpty()) {
+            PaperCargo.archive(level,target);
+            unclaimedMachines.clear();
+        }
+        papers.clear();
         return target;
     }
 
@@ -251,9 +311,8 @@ public final class BlockHarvest {
                 Block.popResource(level,pos,attach(stack));
             }
         }
-        // Stone dropping cobblestone, a missing loot table or an incompatible host must never
-        // turn the next unrelated drop into a carrier. Give back any unassigned traits instead.
-        BlockSurfaces.refund(level,pos,surfaces);
-        for (ItemStack paper : papers) Block.popResource(level,pos,paper);
+        // No loot (e.g. glass without Silk Touch): never manufacture a block or a paper.
+        // The machine's real inventory is still owed to the player.
+        unclaimedMachines.forEach(Runnable::run);
     }
 }

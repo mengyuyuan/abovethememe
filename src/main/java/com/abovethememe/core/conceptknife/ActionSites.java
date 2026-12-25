@@ -239,7 +239,7 @@ public final class ActionSites {
             return;
         }
         var nextId=book.transfer(site.id,ActionBook.BLOCK,ActionBook.PAPER);
-        if (nextId!=null) Block.popResource(level,pos,ActionRoutes.sheet(book,nextId));
+        if (nextId!=null) BlockHarvest.drop(level,pos,ActionRoutes.sheet(book,nextId),site.face);
     }
 
     static void flush(ServerLevel level) {

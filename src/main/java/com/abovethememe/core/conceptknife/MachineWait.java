@@ -6,7 +6,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
@@ -273,7 +272,7 @@ public final class MachineWait implements RuleLayer {
         else {
             c.issue(AFTER);
             book.dirty.run();
-            Block.popResource(level,pos,write(c,AFTER));
+            BlockHarvest.drop(level,pos,write(c,AFTER));
         }
     }
 }
