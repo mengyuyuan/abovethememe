@@ -28,6 +28,8 @@ final class Photo {
     final Set<Long> loaded = new HashSet<>();
     final Map<UUID,Vec3> lastGround = new HashMap<>();
     final Map<UUID,net.minecraft.world.entity.Entity> residents = new HashMap<>();
+    // Keep original rows when a registered entity cannot be created in this installation.
+    final Set<UUID> unavailableResidents = new HashSet<>();
     final Set<Long> edited = new HashSet<>();
     final NavigableMap<Integer,List<CompoundTag>> frames = new TreeMap<>(), changes = new TreeMap<>();
     final NavigableMap<Integer,List<CompoundTag>> cues=new TreeMap<>();

@@ -64,7 +64,7 @@ public final class QuillPort {
         return copy;
     }
     static CompoundTag machineData(BlockEntity be) {
-        return Port.saveWithFullMetadata(be);
+        return com.abovethememe.photo.PhotoPort.save(be);
     }
     static void loadMachine(BlockEntity be,CompoundTag tag) {
         Port.load(be,tag);
@@ -172,7 +172,7 @@ public final class QuillPort {
         else stack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal(label));
     }
     static Entity create(EntityType<?> type,ServerLevel level,Vec3 at,float yaw,float pitch) {
-        Entity fresh=type.create(level);
+        Entity fresh=com.abovethememe.util.EntityFactory.create(type,level);
         if (fresh!=null) fresh.moveTo(at.x,at.y,at.z,yaw,pitch);
         return fresh;
     }

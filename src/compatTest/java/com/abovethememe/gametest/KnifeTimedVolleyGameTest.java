@@ -114,7 +114,8 @@ public final class KnifeTimedVolleyGameTest {
             ItemStack paper = source.getInventory().items.stream().filter(s -> s.getItem() instanceof JsonTraitPaperItem)
                     .findFirst().orElseThrow();
             String spec = paper.getTag().getString(JsonTraitPaperItem.TAG_KEY_ID);
-            ItemStack host = new ItemStack(Items.APPLE);
+            // Food activates this volley when eaten. Use an ordinary non-food host for the held selector.
+            ItemStack host = new ItemStack(Items.STICK);
             h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(host, paper), "Timed skill was not graftable");
             learner.setItemInHand(InteractionHand.OFF_HAND, ItemStack.of(host.save(new CompoundTag())));
             second.setItemInHand(InteractionHand.OFF_HAND, ItemStack.of(host.save(new CompoundTag())));

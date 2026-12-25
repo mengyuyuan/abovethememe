@@ -186,9 +186,12 @@ public final class AuthorRollbackManager {
         }
     }
 
+    /** A null record means the original cannot be restored. Do not overwrite that cell. */
+    @Nullable
     public static BlockChangeRecord createSnapshotRecord(ServerLevel sl, BlockPos pos, BlockState oldState, String cause) {
-        BlockEntity be = sl.getBlockEntity(pos);
-        CompoundTag beTag = be != null ? Port.saveWithFullMetadata(be) : null;
+        BlockEntity be = com.abovethememe.photo.BlockSnapshots.find(sl,pos);
+        CompoundTag beTag = be != null ? com.abovethememe.photo.PhotoPort.save(be) : null;
+        if (beTag==null && (be!=null || oldState.hasBlockEntity())) return null;
         return new BlockChangeRecord(
                 sl.dimension().location().toString(),
                 pos.immutable(),
@@ -204,17 +207,17 @@ public final class AuthorRollbackManager {
         if (SUPPRESS_HISTORY.get() || sl == null || pos == null || oldState == null) {
             return;
         }
-        BlockEntity be = sl.getBlockEntity(pos);
-        CompoundTag beTag = be != null ? Port.saveWithFullMetadata(be) : null;
-        pushBlockRecord(new BlockChangeRecord(
-                sl.dimension().location().toString(),
-                pos.immutable(),
-                NbtUtils.writeBlockState(oldState),
-                beTag,
-                sl.getGameTime(),
-                cause == null ? "manual" : cause,
-                0
-        ));
+        var snapshot = createSnapshotRecord(sl,pos,oldState,cause);
+        if (snapshot!=null) pushBlockRecord(snapshot);
+    }
+
+    static boolean rememberBeforeChange(Map<BlockPos,BlockChangeRecord> batch,ServerLevel level,
+                                        BlockPos pos,BlockState before,String cause) {
+        if (batch.containsKey(pos)) return true;
+        var snapshot=createSnapshotRecord(level,pos,before,cause);
+        if (snapshot==null) return false;
+        batch.put(pos.immutable(),snapshot);
+        return true;
     }
 
     private static void pushBlockRecord(BlockChangeRecord rec) {
@@ -748,8 +751,10 @@ public final class AuthorRollbackManager {
         return ok[0];
     }
 
+    @Nullable
     public static ChapterBookmark createBookmark(ServerLevel level, BlockPos center, int radius, String name,
                                                  @Nullable ServerPlayer actor) {
+        if (!RealityLogRewriter.canSpendTension(actor)) return null;
         int r = Math.max(3, Math.min(12, radius));
         String cleanName = (name == null || name.isBlank()) ? ("书签@" + center.toShortString()) : name.trim();
         List<SavedBlockSnapshot> snaps = new ArrayList<>();
@@ -761,12 +766,18 @@ public final class AuthorRollbackManager {
                     if (st.isAir()) {
                         continue;
                     }
-                    BlockEntity be = level.getBlockEntity(bp);
+                    BlockEntity be = com.abovethememe.photo.BlockSnapshots.find(level,bp);
+                    CompoundTag content = be==null ? null : com.abovethememe.photo.PhotoPort.save(be);
+                    if (content==null && (be!=null || st.hasBlockEntity())) {
+                        if (actor!=null) actor.displayClientMessage(Component.literal("书签未写入，无法保存方块 " + bp.toShortString()),true);
+                        return null;
+                    }
                     snaps.add(new SavedBlockSnapshot(bp.getX(), bp.getY(), bp.getZ(),
-                            NbtUtils.writeBlockState(st), be != null ? Port.saveWithFullMetadata(be) : null));
+                            NbtUtils.writeBlockState(st), content));
                 }
             }
         }
+        if (!RealityLogRewriter.consumeTension(actor,14)) return null;
         String id = "bm_" + UUID.randomUUID().toString().substring(0, 6);
         ChapterBookmark bm = new ChapterBookmark(id, cleanName, level.dimension().location().toString(),
                 center.getX(), center.getY(), center.getZ(), r, snaps);

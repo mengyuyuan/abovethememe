@@ -185,9 +185,13 @@ final class FilmCapture {
         }
     }
     static Sample sample(Entity mob) {
+        // Renderers can ask the dispatcher for its camera before the first world frame.
+        // Do not cache a miss during a dimension change. Retry with the next prepared frame.
+        if (mc.level==null || mob.level()!=mc.level || mc.getEntityRenderDispatcher().camera==null) return null;
         var hit=sampled.get(mob.getUUID());
         if (hit!=null && hit.tick==mc.level.getGameTime()) return hit;
         var renderer=mc.getEntityRenderDispatcher().getRenderer(mob);
+        if (renderer==null) return null;
         var atlas=new FilmAtlas();
         var faces=new ArrayList<FilmArt.Quad>();
         var stream=new FilmVertices(faces);

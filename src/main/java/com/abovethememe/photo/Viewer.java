@@ -29,6 +29,7 @@ public final class Viewer {
     private static final Minecraft mc=Minecraft.getInstance();
     private static final Map<UUID,PhotoDouble> ghosts=new HashMap<>();
     private static final Map<UUID,LivingEntity> animals=new HashMap<>();
+    private static final Set<EntityType<?>> unavailableActors=new HashSet<>();
     private record Transfer(ItemStack item,PhotoDouble actor,Vec3 box,int start,boolean taking) {
         Prop at(double frame) {
             double age=Math.max(0,Math.min(1,(frame-start)/12.0));
@@ -170,7 +171,7 @@ public final class Viewer {
         GrayRoad.clear();
         GrayHorizon.clear();
         ghosts.clear();
-        animals.clear();
+        animals.clear(); unavailableActors.clear();
         walls.clear();
         PhotoPane.clear();
         pendingPressure.clear();
@@ -277,7 +278,7 @@ public final class Viewer {
                 clearPass();
                 PhotoView.clear();
                 if (clock.getBoolean("Inside")) com.abovethememe.client.egg.EggHud.changeRoom();
-                GrayHorizon.clear(); lids.clear(); lidTracks.clear(); animals.clear(); ghosts.clear(); transfers=List.of(); clock=new CompoundTag();
+                GrayHorizon.clear(); lids.clear(); lidTracks.clear(); animals.clear(); unavailableActors.clear(); ghosts.clear(); transfers=List.of(); clock=new CompoundTag();
             }
             case "wall" -> {
                 if (mc.player==null) return;
@@ -303,7 +304,7 @@ public final class Viewer {
                     if (clock.getBoolean("Inside") || n.getBoolean("Inside"))
                         com.abovethememe.client.egg.EggHud.changeRoom();
                     ghosts.clear();
-                    animals.clear();
+                    animals.clear(); unavailableActors.clear();
                 }
                 PhotoMargin.update(n);
                 if (n.getBoolean("Lost")!=clock.getBoolean("Lost")) {
@@ -712,17 +713,18 @@ public final class Viewer {
                 var type=ResourceLocation.tryParse(row.getString("Mob"));
                 if (type==null) continue;
                 actor=animals.get(id);
-                if (row.getBoolean("RecordedModel") || row.getBoolean("FilmObject") || !BuiltInRegistries.ENTITY_TYPE.containsKey(type)) {
+                var kind=BuiltInRegistries.ENTITY_TYPE.containsKey(type)?BuiltInRegistries.ENTITY_TYPE.get(type):null;
+                if (row.getBoolean("RecordedModel") || row.getBoolean("FilmObject") || kind==null || unavailableActors.contains(kind)) {
                     actor=FilmDisplay.stand(photo,row,actor);
-                    animals.put(id,actor);
-                } else {
-                    var kind=BuiltInRegistries.ENTITY_TYPE.get(type);
-                    if (actor==null || actor.getType()!=kind) {
-                        if (!((kind==EntityType.HORSE?new RideDisplay.FilmHorse():kind.create(mc.level)) instanceof LivingEntity mob)) continue;
-                        animals.put(id,mob);
-                        actor=mob;
+                } else if (actor==null || actor.getType()!=kind) {
+                    var created=kind==EntityType.HORSE?new RideDisplay.FilmHorse():com.abovethememe.util.EntityFactory.create(kind,mc.level);
+                    if (created instanceof LivingEntity mob) actor=mob;
+                    else {
+                        unavailableActors.add(kind);
+                        actor=FilmDisplay.stand(photo,row,actor);
                     }
                 }
+                animals.put(id,actor);
                 mobs.add(id);
                 if (!row.getBoolean("PastAnimal") && actor instanceof Mob mob)
                     AvatarPlayer.appearance(mob,PhotoMotion.animalState(row));

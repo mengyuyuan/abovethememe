@@ -112,8 +112,8 @@ public record WorldCodexActionPacket(
                     feedback = "✦ 撤回地形 " + res.blocksRestored() + " 块 / 复苏 " + res.entitiesRevived() + " 只生物";
                 }
                 case CREATE_BOOKMARK -> {
-                    if (RealityLogRewriter.consumeTension(sp, 14)) {
-                        var bm = AuthorRollbackManager.createBookmark(sl, sp.blockPosition(), 8, msg.textA, sp);
+                    var bm = AuthorRollbackManager.createBookmark(sl, sp.blockPosition(), 8, msg.textA, sp);
+                    if (bm!=null) {
                         feedback = "✦ 已保存书签「" + bm.name() + "」(" + bm.blocks().size() + " 块)";
                     }
                 }

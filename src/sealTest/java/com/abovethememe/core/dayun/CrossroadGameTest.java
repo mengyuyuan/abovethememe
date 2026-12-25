@@ -60,7 +60,10 @@ public final class CrossroadGameTest {
                     h.assertTrue(level.addFreshEntity(pet),"Could not add protected flat");
                 }
                 case CUT -> {
-                    for (int x=-5; x<=6; x++) level.setBlockAndUpdate(base.offset(x,0,4),Blocks.STONE.defaultBlockState());
+                    // A one-block curb is traversable. Cut the entire exposed strip
+                    // with fluid, including the facade and the underside of the road.
+                    for (int x=-5; x<=6; x++) for (int y=-3; y<=22; y++)
+                        level.setBlockAndUpdate(base.offset(x,y,4),Blocks.WATER.defaultBlockState());
                 }
                 case DETOUR -> {
                     // Remove the rest of the facade. The same body must descend

@@ -41,6 +41,7 @@ public final class BrushElementTimingGameTest {
 
     @GameTest(template = "arena", batch = "brush_water_return", timeoutTicks = 80)
     public static void waterTransfersAndReturnsServerPlayer(GameTestHelper h) {
+        com.abovethememe.gametest.GameTestProfiles.install(h.getLevel().getServer());
         ServerLevel home = h.getLevel();
         var server = home.getServer();
         var ocean = server.getLevel(AbyssalOceanManager.ABYSSAL_OCEAN_KEY);

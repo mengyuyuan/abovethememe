@@ -117,6 +117,17 @@ public final class WaveCues implements RuleLayer {
         return null;
     }
 
+    static void restore(ItemStack original, CompoundTag data) {
+        if (!HAMMER.equals(BuiltInRegistries.ITEM.getKey(original.getItem()).toString())) return;
+        var cut=data.getCompound(CUT);
+        int missing=cut.getInt("missing") & BOTH;
+        if (missing==0 || !cut.hasUUID("origin")) return;
+        var holes=new CompoundTag();
+        holes.putUUID("origin",cut.getUUID("origin"));
+        holes.putInt("missing",missing);
+        ConceptRules.write(original).put(CUT,holes);
+    }
+
     static void transferred(ItemStack original) {
         // The snapshot on the power paper already owns the detached tracks' origin.
         var tag=ConceptRules.data(original);

@@ -81,7 +81,7 @@ final class SceneMachine {
         inspect(words,()->SceneTanks.words(be));
         inspect(words,()->{
             var raw=QuillPort.machineData(be);
-            if (unopened(raw)) return List.of();
+            if (raw==null || unopened(raw)) return List.of();
             var list=new ArrayList<String>();
             if (machineFields(be)) list.addAll(dataWords(raw,MACHINE));
             var view=slots(be);
@@ -140,7 +140,11 @@ final class SceneMachine {
                     throw error("机器的槽位已经发生变化");
                 view.put().accept(edit.index(),edit.after());
             }
-            if (data!=null) data.verify(new InkData(QuillPort.machineData(be),MACHINE));
+            if (data!=null) {
+                var written=QuillPort.machineData(be);
+                if (written==null) throw error("无法核对机器数据");
+                data.verify(new InkData(written,MACHINE));
+            }
             if (power!=null) {
                 var cell=battery(be,power);
                 if (cell==null || cell.stored()!=expected) throw error("机器没有保留写入的储能");
@@ -168,10 +172,11 @@ final class SceneMachine {
         var plans=new ArrayList<Plan>();
         targets.forEach((pos,desired)->{
             var state=level.getBlockState(pos);
-            var be=level.getBlockEntity(pos);
+            var be=com.abovethememe.photo.BlockSnapshots.find(level,pos);
             if (be==null || be.isRemoved() || state.getBlock()!=desired.getBlock())
                 throw error("请对准要改写的机器，先放好它再改内部数据");
             var before=AuthorRollbackManager.createSnapshotRecord(level,pos,state,"执笔");
+            if (before==null) throw error("无法保存原机器，这一笔未写入");
             var raw=before.oldBeTag();
             if (raw==null || unopened(raw)) throw error("先打开容器，让里面的物品生成");
             var fields=new LinkedHashMap<>(specific);

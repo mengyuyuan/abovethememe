@@ -365,9 +365,11 @@ public class ConceptKnifeDispatcher {
         ItemStack held = event.getItemStack();
         if (held.getItem() instanceof JsonTraitPaperItem paperItem) {
             InteractionResult res = paperItem.interactLivingEntity(held, p, target, event.getHand());
-            if (res.consumesAction()) {
+            // A rejected paper has already handled this click. Do not retry through generic
+            // entity interaction or expose the target's own UI under a stale relation.
+            if (res.consumesAction() || res == InteractionResult.FAIL) {
                 event.setCanceled(true);
-                event.setCancellationResult(res);
+                event.setCancellationResult(res == InteractionResult.FAIL ? InteractionResult.CONSUME : res);
                 return;
             }
         }

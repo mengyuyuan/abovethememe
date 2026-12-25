@@ -37,7 +37,9 @@ def translate(name,s,calls):
         if 'import net.fabricmc.fabric.api.gametest.v1.GameTest;' not in s:
             s=s.replace('\n','\nimport net.fabricmc.fabric.api.gametest.v1.GameTest;\n',1)
         s = re.sub(r'(@GameTest(?:\([^\)]*\))?\s+public )static (void )',r'\1\2',s)
-        # Fabric groups tests by environment. All legacy batches use the default overworld.
+        # The photo pig walks beyond the structure. Its destination can be inside
+        # another test's cleanup volume when legacy batches share an environment.
+        s = s.replace('batch="fabric_photo"', 'environment="abovethememe:photo"')
         s = re.sub(r'@GameTest\([^)]+\)',lambda m:
                    re.sub(r',\s*batch\s*=\s*"[^"]+"','',m[0]).replace('template','structure').replace('timeoutTicks','maxTicks'),s)
         s = s.replace('@GameTest(structure="abovethememe:arena")', '@GameTest(structure="abovethememe:arena",maxTicks=100)')

@@ -235,7 +235,8 @@ public final class OrdinaryShotGameTest {
         var p=player(h,start);
         var q=player(h,start.east(2));
         for (var at:java.util.List.of(start,start.east(2))) {
-            for (int i=0;i<=16;i++) h.getLevel().setBlockAndUpdate(at.south(i).below(),
+            // The Incinerator places strikes every 2.25 blocks, up to 22.5 blocks away.
+            for (int i=0;i<=23;i++) h.getLevel().setBlockAndUpdate(at.south(i).below(),
                     net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
         }
         var original=tool(id);
@@ -255,12 +256,14 @@ public final class OrdinaryShotGameTest {
 
     @GameTest(template="arena",batch="ordinary_shot",timeoutTicks=160)
     public static void syncedOwnersAndDelayedSpells(GameTestHelper h) {
-        ready(h,()->{
+        var start=h.absolutePos(new BlockPos(5,4,2));
+        var end=start.south(23);
+        com.abovethememe.gametest.CarrierArena.whenTracked(h,()->{
             transfer(h,"alexsmobs:squid_grapple","alexsmobs:squid_grapple",70,1);
             transfer(h,"cataclysm:void_core","cataclysm:void_rune",0,10);
             transfer(h,"cataclysm:the_incinerator","cataclysm:flame_strike",70,10);
             h.succeed();
-        });
+        },start,start.east(2),end,end.east(2));
     }
 
     @GameTest(template="arena",batch="ordinary_shot",timeoutTicks=160)

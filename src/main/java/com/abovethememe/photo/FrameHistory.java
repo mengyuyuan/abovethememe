@@ -139,8 +139,11 @@ public final class FrameHistory {
             BlockEntity be=chunk.getBlockEntities().get(pos);
             if (be!=null) {
                 var previous=history.changed.contains(be)?history.baseline.get(be):null;
-                event.put("Prev",previous==null?PhotoPort.save(be):previous);
-                if (state.is(before.getBlock())) event.put("Next",PhotoPort.save(be));
+                boolean same=state.is(before.getBlock());
+                var current=previous==null || same ? PhotoPort.save(be) : previous;
+                if (current==null) return;
+                event.put("Prev",previous==null?current:previous);
+                if (same) event.put("Next",current);
             }
         }
         history.pending.add(new Record(sl.getGameTime(),chunk.getPos().toLong(),false,event));
@@ -148,13 +151,14 @@ public final class FrameHistory {
 
     void watch(ServerLevel level,BlockPos pos) {
         if (level.dimension()==Photos.STUDIO) return;
-        remember(level.getBlockEntity(pos));
+        remember(BlockSnapshots.find(level,pos));
     }
 
     void handle(ServerPlayer player,BlockPos pos) {
         if (player.serverLevel().dimension()==Photos.STUDIO) return;
-        watch(player.serverLevel(),pos);
-        if (player.level().getBlockEntity(pos) instanceof net.minecraft.world.level.block.entity.ChestBlockEntity)
+        var block=BlockSnapshots.find(player.serverLevel(),pos);
+        remember(block);
+        if (block instanceof net.minecraft.world.level.block.entity.ChestBlockEntity)
             handles.put(player,pos.immutable());
     }
 
@@ -164,8 +168,13 @@ public final class FrameHistory {
         if (!(be instanceof net.minecraft.world.Container) || !(be.getLevel() instanceof ServerLevel sl) ||
                 !sl.getServer().isSameThread()) return;
         Photos m=Photos.current;
-        if (m!=null && m.server==sl.getServer() && sl.dimension()!=Photos.STUDIO && !be.isRemoved())
-            m.history(sl).baseline.computeIfAbsent(be,PhotoPort::save);
+        if (m!=null && m.server==sl.getServer() && sl.dimension()!=Photos.STUDIO && !be.isRemoved()) {
+            var baseline=m.history(sl).baseline;
+            if (baseline.containsKey(be)) return;
+            // A mod's serializer can register another container while this one is being saved.
+            var saved=PhotoPort.save(be);
+            if (saved!=null && !be.isRemoved()) baseline.putIfAbsent(be,saved);
+        }
     }
 
     public static void inventory(ServerLevel sl,BlockPos pos) {
@@ -189,6 +198,7 @@ public final class FrameHistory {
         for (var be:work) {
             if (be.isRemoved() || be.getLevel()==null) continue;
             var next=PhotoPort.save(be);
+            if (next==null) continue; // retain the last known contents, never manufacture an empty inventory
             var prev=baseline.put(be,next);
             if (prev==null || prev.equals(next)) continue;
             var event=new CompoundTag();
@@ -553,7 +563,7 @@ public final class FrameHistory {
                         // A moving piston is rendered from the playhead. A live piston tick would push visitors.
                         if (target.is(net.minecraft.world.level.block.Blocks.MOVING_PISTON))
                             target=net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
-                        project(sl.getChunkAt(at),at,target,true);
+                        Scene.projectBlock(f,sl.getChunkAt(at),at,target,true);
                     }
                     if (event.contains(forward?"Next":"Prev"))
                         Scene.restoreBe(f,sl.getChunkAt(at),at,event.getCompound(forward?"Next":"Prev"));

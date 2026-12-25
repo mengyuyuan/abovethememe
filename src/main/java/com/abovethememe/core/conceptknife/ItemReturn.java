@@ -18,6 +18,15 @@ import static com.abovethememe.item.JsonTraitPaperItem.*;
 /** Match the particular stack, including while a block moves between inventory and world. */
 final class ItemReturn {
     static final String CUTS = "abovethememe:missing_traits";
+    private static final String COOLING = "abovethememe:restored_ready";
+
+    static boolean cooling(ItemStack stack,net.minecraft.world.level.Level level) {
+        var tag=ConceptRules.data(stack);
+        if (tag==null || !tag.contains(COOLING)) return false;
+        if (tag.getLong(COOLING)>level.getGameTime()) return true;
+        if (!level.isClientSide) ConceptRules.clear(stack,COOLING);
+        return false;
+    }
     private static final Set<String> FLAGS = Set.of(
             TAG_SEVERED_FOOD, TAG_SEVERED_ALWAYS_EAT, TAG_SEVERED_FOIL, TAG_SEVERED_FIRE_RESIST,
             TAG_SEVERED_MAX_STACK, TAG_SEVERED_FUEL, TAG_SEVERED_PEARL_TP, TAG_SEVERED_PEARL_RECOIL,
@@ -61,7 +70,14 @@ final class ItemReturn {
         for (String flag : FLAGS) if (!saved.getBoolean(flag) && tag.getBoolean(flag)) {
             var record = register(item, paper, bits);
             record.putString("field", flag);
-            if (TAG_SEVERED_SPECIAL.equals(flag)) rememberPower(record,ConceptRules.data(paper));
+            if (TAG_SEVERED_SPECIAL.equals(flag)) {
+                var power=ConceptRules.data(paper);
+                if (power!=null && ItemPowerActivation.isPower(power) && tag.contains(COOLING)) {
+                    power.putLong(ItemPowerActivation.READY,Math.max(power.getLong(ItemPowerActivation.READY),tag.getLong(COOLING)));
+                    tag.remove(COOLING);
+                }
+                rememberPower(record,power);
+            }
             if (TAG_SEVERED_DURABILITY.equals(flag)) record.putBoolean("unbreakable", saved.getBoolean("unbreakable"));
             return paper;
         }
@@ -91,14 +107,17 @@ final class ItemReturn {
 
     // The portable payload is rebuilt for each host. Keep the precise cut, never
     // an arbitrary nested tag supplied by another paper or a different skill.
-    static void copyPowerOrigin(CompoundTag paper, CompoundTag clean) {
+    /** Keep only the origin of the exact item trait that survived sanitization. */
+    static void copySpecialOrigin(CompoundTag paper, CompoundTag clean) {
         var mark = CutOrigin.read(paper);
         if (mark == null || !mark.contains("cut", Tag.TAG_LONG) || mark.getInt("bit") != 0) return;
         String item = paper.getString(TAG_SOURCE_ITEM_ID);
         String id = paper.getString(TAG_KEY_ID);
         if (item.isEmpty() || !item.equals(mark.getString("item"))
                 || !KIND_ITEM_SPECIAL.equals(paper.getString(TAG_PAPER_KIND))
-                || !(id.equals("item_power:" + item) || id.equals(PlacementPower.KEY + item))) return;
+                || !KIND_ITEM_SPECIAL.equals(clean.getString(TAG_PAPER_KIND))
+                || !item.equals(clean.getString(TAG_SOURCE_ITEM_ID))
+                || id.isEmpty() || !id.equals(clean.getString(TAG_KEY_ID))) return;
         var copy = new CompoundTag();
         copy.putString("kind", KIND_ITEM_SPECIAL);
         copy.putString("id", id);
@@ -177,6 +196,11 @@ final class ItemReturn {
         for (String key:row.getCompound("powerKeys").getAllKeys())
             if (!state.contains(key) && powerField(key)) tag.remove(key);
         for (String key:state.getAllKeys()) if (powerField(key)) tag.put(key,state.get(key).copy());
+        // Restore the native ability with its remaining cooldown and only its own missing tracks.
+        // The source paper may have traversed several other hosts before coming back.
+        if (paper.getLong(ItemPowerActivation.READY)>0)
+            tag.putLong(COOLING,paper.getLong(ItemPowerActivation.READY));
+        WaveCues.restore(target,state);
         return true;
     }
 

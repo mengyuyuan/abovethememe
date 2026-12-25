@@ -219,7 +219,8 @@ final class SceneMatter {
         next.forEach((pos,state)->{
             var before=level.getBlockState(pos);
             original.put(pos,before);
-            previous.put(pos,AuthorRollbackManager.createSnapshotRecord(level,pos,before,"执笔"));
+            if (!AuthorRollbackManager.rememberBeforeChange(previous,level,pos,before,"执笔"))
+                throw error("无法保存原方块，这一笔未写入");
         });
         AuthorRollbackManager.withSuppressedHistory(()->next.forEach((pos,state)->{
             if (!level.setBlock(pos,state,3) || author==null || original.get(pos).is(state.getBlock()) || !state.hasBlockEntity()) return;

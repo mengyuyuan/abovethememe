@@ -58,13 +58,11 @@
 +        g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,texture(card,key,w,h), x, y, 0, 0, width, height, w, h, w, h);
      }
  
-@@ -671,5 +677,5 @@
-                     if (actor==null || actor.getType()!=kind) {
-                         if (!((kind==net.minecraft.world.entity.EntityTypes.HORSE?new RideDisplay.FilmHorse():kind.create(mc.level, net.minecraft.world.entity.EntitySpawnReason.TRIGGERED)) instanceof LivingEntity mob)) continue;
--                        animals.put(id,mob);
-+                        animals.put(id,Playback26.projection(mob));
-                         actor=mob;
-                     }
+@@ -726,3 +732,3 @@
+-                    if (created instanceof LivingEntity mob) actor=mob;
++                    if (created instanceof LivingEntity mob) actor=Playback26.projection(mob);
+                     else {
+                         unavailableActors.add(kind);
 @@ -684,5 +690,5 @@
                  var prior=ghosts.get(id);
                  if (prior==null || !profile.equals(prior.getGameProfile())) {

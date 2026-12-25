@@ -79,7 +79,8 @@ final class FilmObjects {
         revision++;
     }
     BlockState resolve(Level level,CompoundTag state) {
-        if (!absent(state.getString("Name"),BuiltInRegistries.BLOCK)) return PhotoPort.block(level,state);
+        if (!state.getBoolean("SnapshotUnavailable") && !absent(state.getString("Name"),BuiltInRegistries.BLOCK))
+            return PhotoPort.block(level,state);
         String key=blockKey(state);
         Integer slot=slots.get(key);
         if (slot==null) {
@@ -208,7 +209,7 @@ final class FilmObjects {
         for (Tag t:f.list(f.data.contains("Live")?"Live":"Creatures")) {
             var row=(CompoundTag)t;
             var body=row.getCompound("Body");
-            if (!missingMob(body)) continue;
+            if (!missingMob(body) && !f.unavailableResidents.contains(identity(row))) continue;
             UUID id=identity(row);
             if (!seen.add(id)) continue;
             var pose=new CompoundTag();

@@ -91,7 +91,7 @@ public final class KnifeRuleGameTest {
             h.assertTrue(rows.equals(java.util.List.of(body,item,skill,sample,offer,locked)),"Skill sample displaced a graft");
             var block=new java.util.ArrayList<>(java.util.List.of(offer,item));
             TraitOrder.sort(MODE_BLOCK,block,null);
-            h.assertTrue(block.get(0)==offer,"Block menu changed");
+            h.assertTrue(block.equals(java.util.List.of(item,offer)),"Attached block property must precede native offers");
         }
         h.succeed();
     }

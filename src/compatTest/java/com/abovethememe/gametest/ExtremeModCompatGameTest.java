@@ -207,7 +207,7 @@ public final class ExtremeModCompatGameTest {
 
         // 2. Concept Knife: bisect HP + peel JSON + time freeze
         float minionMaxBefore = minion.getMaxHealth();
-        ConceptKnifeDispatcher.bisectAndSeverLiving(player, minion, ConceptKnifeDispatcher.BorrowedForm.SHEARS_PRECISE);
+        ConceptKnifeDispatcher.cutEntityHealthBar(player, minion, ConceptKnifeDispatcher.BorrowedForm.SHEARS_PRECISE, 0.5f, true, true);
         h.assertTrue(minion.getMaxHealth() <= minionMaxBefore * 0.51f, "Spore minion MaxHealth not bisected");
         boolean hasSeveredJson = SeveredCapabilityProvider.get(minion)
                 .map(c -> c.getSeveredJsonMask() != 0).orElse(false);
@@ -241,7 +241,7 @@ public final class ExtremeModCompatGameTest {
 
         // Concept Knife sever on Sculk mob
         float firstMax = first.getMaxHealth();
-        ConceptKnifeDispatcher.bisectAndSeverLiving(player, first, ConceptKnifeDispatcher.BorrowedForm.LONG_REACH);
+        ConceptKnifeDispatcher.cutEntityHealthBar(player, first, ConceptKnifeDispatcher.BorrowedForm.LONG_REACH, 0.5f, true, true);
         h.assertTrue(first.getMaxHealth() <= firstMax * 0.51f, "Sculk mob MaxHealth not bisected");
 
         AboveTheMemeMod.LOGGER.info("COMPAT_SCULKHORDE_PASS first={} second={}",
@@ -287,10 +287,17 @@ public final class ExtremeModCompatGameTest {
             h.assertTrue(KindnessCapabilityProvider.get(dragonA).map(IKindnessCapability::isInfected).orElse(false),
                     "Fire Dragon not infected via PartEntity unwrap");
 
+            // The infected dragon may transmit kindness and heal the burn victim.
+            // Finish the infection scenario before testing damage on a different dragon.
+            dragonA.discard();
+
             // Test B: Concept Knife bisects Fire Dragon & strips immunities.json -> Fire Dragon actually burns!
             float dragonBMax = dragonB.getMaxHealth();
-            ConceptKnifeDispatcher.bisectAndSeverLiving(player, dragonB, ConceptKnifeDispatcher.BorrowedForm.SHEARS_PRECISE);
-            h.assertTrue(dragonB.getMaxHealth() <= dragonBMax * 0.51f, "Fire Dragon MaxHealth not bisected");
+            // A normal left click can execute this dragon outright. Ask for the
+            // half-bar cut explicitly so the second phase has a living target.
+            ConceptKnifeDispatcher.cutEntityHealthBar(player, dragonB, ConceptKnifeDispatcher.BorrowedForm.SHEARS_PRECISE, 0.5f, true, true);
+            h.assertTrue(dragonB.isAlive() && dragonB.getMaxHealth() <= dragonBMax * 0.51f,
+                    "Fire Dragon half cut before=" + dragonBMax + " after=" + dragonB.getMaxHealth() + " alive=" + dragonB.isAlive());
             h.assertTrue(SeveredCapabilityProvider.get(dragonB)
                     .map(c -> c.hasSeveredTrait(ISeveredCapability.TRAIT_IMMUNITIES)).orElse(false),
                     "Fire Dragon immunities.json not severed");
@@ -303,11 +310,24 @@ public final class ExtremeModCompatGameTest {
             paper.use(level, player, InteractionHand.MAIN_HAND);
             h.assertTrue(player.fireImmune(), "Player did not gain fireImmune from borrowed JSON trait paper!");
 
+            // Poison, moving into water, and later healing would all make a single
+            // end-of-window health sample ambiguous. Observe the actual burn.
+            dragonB.removeEffect(MobEffects.POISON);
+            h.assertTrue(!dragonB.fireImmune(), "Dragon retained fire immunity after cutting");
             float hpBeforeFire = dragonB.getHealth();
+            float[] lowest = {hpBeforeFire};
             dragonB.setSecondsOnFire(5);
-            h.runAfterDelay(25, () -> {
-                h.assertTrue(dragonB.getHealth() < hpBeforeFire || !dragonB.isAlive(),
-                        "Fire Dragon did not take fire burn damage after immunities.json was severed! before=" + hpBeforeFire + " after=" + dragonB.getHealth());
+            for (int tick = 1; tick <= 25; tick++) {
+                h.runAfterDelay(tick, () -> {
+                    var source = dragonB.getLastDamageSource();
+                    if (source != null && source.is(net.minecraft.world.damagesource.DamageTypes.ON_FIRE))
+                        lowest[0] = Math.min(lowest[0], dragonB.getHealth());
+                });
+            }
+            h.runAfterDelay(26, () -> {
+                h.assertTrue(lowest[0] < hpBeforeFire,
+                        "No burn damage after cutting fire immunity, before=" + hpBeforeFire + " low=" + lowest[0]
+                                + " wet=" + dragonB.isInWaterRainOrBubble() + " fire=" + dragonB.getRemainingFireTicks());
 
                 // Test C: Ice & Fire dragon skeleton corpse ("龙骨": isModelDead=true, deathStage<max, custom EntityDragonPart)
                 Mob corpseDragon = (Mob) dragonType.create(level);
@@ -434,7 +454,6 @@ public final class ExtremeModCompatGameTest {
 
                 AboveTheMemeMod.LOGGER.info("COMPAT_ICEANDFIRE_PASS partsCount={} dragonBMaxBefore={} after={} burnBefore={} burnAfter={}",
                         parts == null ? 0 : parts.length, dragonBMax, dragonB.getMaxHealth(), hpBeforeFire, dragonB.getHealth());
-                dragonA.discard();
                 dragonB.discard();
                 if (!corpseDragon.isRemoved()) {
                     corpseDragon.discard();
@@ -558,6 +577,14 @@ public final class ExtremeModCompatGameTest {
         ServerLevel level = h.getLevel();
         ServerPlayer player = tester(h);
 
+        // A normal strike executes bosses. A targeted half-bar cut still peels immunities.
+        AbusiveCheatBoss ordinary = new AbusiveCheatBoss(level);
+        ordinary.moveTo(net.minecraft.world.phys.Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(3, 2, 5))));
+        h.assertTrue(level.addFreshEntity(ordinary), "Failed to spawn the ordinary strike control");
+        ConceptKnifeDispatcher.bisectAndSeverLiving(player, ordinary, ConceptKnifeDispatcher.BorrowedForm.DEFAULT);
+        h.assertTrue(!ordinary.isAlive(), "The normal strike must still execute a damage-capped boss");
+        ordinary.discard();
+
         AbusiveCheatBoss cheatBoss = new AbusiveCheatBoss(level);
         BlockPos p = h.absolutePos(new BlockPos(5, 2, 5));
         cheatBoss.moveTo(p.getX() + 0.5, p.getY(), p.getZ() + 0.5);
@@ -582,7 +609,7 @@ public final class ExtremeModCompatGameTest {
                     "CheatBoss cleared Kindness infection via removeAllEffects()!");
 
             // 2. Concept Knife bisects CheatBoss despite 0.5f damage cap
-            ConceptKnifeDispatcher.bisectAndSeverLiving(player, cheatBoss, ConceptKnifeDispatcher.BorrowedForm.SHEARS_PRECISE);
+            ConceptKnifeDispatcher.cutEntityHealthBar(player, cheatBoss, ConceptKnifeDispatcher.BorrowedForm.SHEARS_PRECISE, 0.5f, true, true);
             h.assertTrue(cheatBoss.getMaxHealth() <= 500.5f, "CheatBoss MaxHealth bypassed bisect: " + cheatBoss.getMaxHealth());
             h.assertTrue(cheatBoss.getHealth() <= 500.5f, "CheatBoss Health bypassed bisect: " + cheatBoss.getHealth());
 
@@ -622,7 +649,7 @@ public final class ExtremeModCompatGameTest {
                 "Legendary Monsters boss failed sword binding");
 
         float maxBefore = other.getMaxHealth();
-        ConceptKnifeDispatcher.bisectAndSeverLiving(player, other, ConceptKnifeDispatcher.BorrowedForm.BARE_HAND);
+        ConceptKnifeDispatcher.cutEntityHealthBar(player, other, ConceptKnifeDispatcher.BorrowedForm.BARE_HAND, 0.5f, true, true);
         h.assertTrue(other.getMaxHealth() <= maxBefore * 0.51f, "Legendary Monster MaxHealth not bisected");
 
         AboveTheMemeMod.LOGGER.info("COMPAT_LEGENDARY_PASS boss={} other={} maxBefore={} after={}",
@@ -1847,13 +1874,15 @@ public final class ExtremeModCompatGameTest {
                 "Fully transformed Kindness progress must remain locked at 100%");
         h.assertTrue(!KindnessManager.cureKindness(level, kindMob),
                 "100% Kindness alienation must NOT be curable via cureKindness");
-        h.assertTrue(!ModMechanicInspector.severBioPassive(level, kindMob, kindSev, NativeMobMechanicEngine.BIO_KINDNESS_MEME, player),
-                "Concept Knife must NOT cure 100% Kindness alienation");
         var kindTraits = ModMechanicInspector.collectModTraitEntries(kindMob, kindSev);
-        h.assertTrue(kindTraits.stream().anyMatch(t -> "locked:kindness_irreversible".equals(t.keyId()) && t.severed())
-                        && kindTraits.stream().noneMatch(t -> NativeMobMechanicEngine.BIO_KINDNESS_MEME.equals(t.keyId())),
-                "100% Kindness inspector must show locked irreversible entry instead of severable");
+        h.assertTrue(kindTraits.stream().anyMatch(t -> NativeMobMechanicEngine.BIO_KINDNESS_MEME.equals(t.keyId())
+                && !t.severed()), "Full alienation must still appear as a cuttable infection");
+        h.assertTrue(ModMechanicInspector.severBioPassive(level, kindMob, kindSev, NativeMobMechanicEngine.BIO_KINDNESS_MEME, player)
+                && !kindCap.isInfected() && !kindCap.isFullyTransformed() && kindCap.getKindnessProgress()==0,
+                "A concept cut must remove full alienation, including its latch");
 
+        KindnessManager.infectEntity(kindMob, player);
+        kindCap.setKindnessProgress(100.0f);
         // Verify containing the Sword stops spread without reversing an already-100% victim
         var kindWorld = com.abovethememe.world.KindnessWorldData.get(level.getServer());
         kindCap.setSwordHost(true);

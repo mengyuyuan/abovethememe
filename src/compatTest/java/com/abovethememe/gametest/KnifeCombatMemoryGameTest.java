@@ -107,8 +107,9 @@ public final class KnifeCombatMemoryGameTest {
                         h.assertTrue(SeveredCapabilityProvider.get(recipient).orElseThrow().getBorrowedActiveSkills().contains(spec),
                                 "Recipient must learn the exact captured formation without any held item");
                     } else {
-                        ItemStack host = new ItemStack(Items.APPLE);
-                        h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(host,sample),"Ordinary apple rejected");
+                        // Food activates this volley when eaten. Use an ordinary non-food host for the held selector.
+                        ItemStack host = new ItemStack(Items.STICK);
+                        h.assertTrue(ConceptItemGrafting.graftTraitOntoItem(host,sample),"Ordinary stick rejected");
                         recipient.getInventory().setItem(12,ItemStack.of(host.save(new CompoundTag())));
                         h.assertTrue(!NativeMobMechanicEngine.collectAllAvailableActiveSkills(recipient).contains(spec),
                                 "Carrying in the backpack must not activate the graft");
@@ -122,7 +123,7 @@ public final class KnifeCombatMemoryGameTest {
                     h.assertTrue(replay.size()==count,"Replay must create identical registered shots with the new owner");
                     h.assertTrue(Math.abs(replay.get(0).getDeltaMovement().length()-speed)<.04,"Speed changed");
                     AboveTheMemeMod.LOGGER.info("KNIFE_TRANSFER source=spore:spitter skill={} holder={} count={} speed={} replay={} originalBlocked=true",
-                            id,mode==0?"player":"offhand_apple",count,speed,replay.get(0).getDeltaMovement().length());
+                            id,mode==0?"player":"offhand_stick",count,speed,replay.get(0).getDeltaMovement().length());
                     replay.forEach(Projectile::discard);
                     recipient.getInventory().clearContent();
                     sample.setCount(0);

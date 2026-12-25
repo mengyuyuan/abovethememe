@@ -153,7 +153,7 @@ public final class PowerLinksGameTest {
                                 var back=cut(h,frame);
                                 h.assertTrue(book.supplies(cell.key()).size()==1,"Power was lost in transit");
                                 attach(h,held(p,hammer),back);
-                                var actual=ConceptItemGrafting.createGraftedProxyStack(hammer);
+                                var actual=restored(hammer);
                                 h.assertTrue(!actual.isEmpty() && actual.getDamageValue()==0 && book.supplies(cell.key()).isEmpty(),
                                         "Charged wear and FE, or leaked connection "+actual.getDamageValue());
                                 level.removeBlock(base,false);

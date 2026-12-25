@@ -76,7 +76,10 @@ public final class PhotoPort {
     }
     static CompoundTag edit(ItemStack stack) { return stack.getOrCreateTag(); }
     static void name(ItemStack stack, Component name) { stack.setHoverName(name); }
-    static CompoundTag save(BlockEntity be) { return be.saveWithFullMetadata(); }
+    /** A missing snapshot is not an empty container. Callers must skip or cancel that edit. */
+    @javax.annotation.Nullable
+    public static CompoundTag save(BlockEntity be) { return BlockSnapshots.capture(be); }
+    static CompoundTag encodeBlock(BlockEntity be) { return be.saveWithFullMetadata(); }
     static void restore(BlockEntity be, CompoundTag data) {
         be.load(data);
     }

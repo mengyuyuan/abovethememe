@@ -34,7 +34,7 @@ public final class ActionCustody {
     }
     static void copyOrigin(CompoundTag paper,CompoundTag clean) {
         if (paper.hasUUID(SOURCE)) clean.putUUID(SOURCE,paper.getUUID(SOURCE));
-        ItemReturn.copyPowerOrigin(paper,clean);
+        ItemReturn.copySpecialOrigin(paper,clean);
     }
     static void reissue(CompoundTag entry,ItemStack sheet) {
         if (entry.hasUUID(SOURCE)) ConceptRules.write(sheet).putUUID(SOURCE,entry.getUUID(SOURCE));

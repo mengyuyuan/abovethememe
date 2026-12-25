@@ -68,6 +68,7 @@ def prepare = tasks.register('prepareFabric', Exec) {
 }
 sourceSets.main.java.srcDir(layout.buildDirectory.dir('generated/source'))
 if (tests) sourceSets.main.java.srcDir('src/gameTest/java')
+if (features) sourceSets.main.resources.srcDir('src/gameTest/resources')
 if (clientTest) sourceSets.main.java.srcDir('src/clientTest/java')
 
 tasks.withType(JavaCompile).configureEach {

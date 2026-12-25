@@ -60,7 +60,10 @@ public final class PhotoPort {
     }
     static CompoundTag edit(ItemStack stack) { return StackData.getOrCreateTag(stack); }
     static void name(ItemStack stack, Component name) { stack.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME,name); }
-    static CompoundTag save(BlockEntity be) { return be.saveWithFullMetadata(be.getLevel().registryAccess()); }
+    /** A missing snapshot is not an empty container. Callers must skip or cancel that edit. */
+    @javax.annotation.Nullable
+    public static CompoundTag save(BlockEntity be) { return BlockSnapshots.capture(be); }
+    static CompoundTag encodeBlock(BlockEntity be) { return be.saveWithFullMetadata(be.getLevel().registryAccess()); }
     static void restore(BlockEntity be, CompoundTag data) {
         be.loadWithComponents(data,be.getLevel().registryAccess());
     }

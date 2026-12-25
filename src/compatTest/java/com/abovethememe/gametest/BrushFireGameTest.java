@@ -38,6 +38,12 @@ public final class BrushFireGameTest {
                     cow.setNoAi(true);
                     cow.setNoGravity(true);
                     h.assertTrue(level.addFreshEntity(cow),"cannot spawn");
+                    // Phayriosis can randomly replace a low-health host mid-test.
+                    // This clock test needs the same body. The conversion case is tested separately.
+                    var infection=net.minecraftforge.registries.ForgeRegistries.ATTRIBUTES.getValue(
+                            net.minecraft.resources.ResourceLocation.tryParse("phayriosisreborn:phayriava"));
+                    if (infection!=null && cow.getAttribute(infection)!=null)
+                        cow.getAttribute(infection).setBaseValue(0);
                 }
                 var primary=herd[0];
                 for (int tick=0;tick<96;tick++) {

@@ -153,6 +153,15 @@ public final class AuthorFourthWallManager {
         }
     }
 
+    // Match the decoded NBT budget of the newer ports, including compressed lists and arrays.
+    static CompoundTag readClipboard(Path target) throws java.io.IOException {
+        try (var raw = Files.newInputStream(target);
+             var gzip = new java.util.zip.GZIPInputStream(raw);
+             var input = new java.io.DataInputStream(new java.io.BufferedInputStream(gzip))) {
+            return NbtIo.read(input, new net.minecraft.nbt.NbtAccounter(32L << 20));
+        }
+    }
+
     public static boolean importClipboard(MinecraftServer server, ServerPlayer actor, String filename) {
         if (!RealityLogRewriter.hasPermission(server, actor) || filename == null || filename.isBlank()) {
             return false;
@@ -163,7 +172,7 @@ public final class AuthorFourthWallManager {
             if (!target.startsWith(dir) || !Files.isRegularFile(target)) {
                 return false;
             }
-            CompoundTag root = NbtIo.readCompressed(target.toFile());
+            CompoundTag root = readClipboard(target);
             String kind = root.getString("kind");
             if ("ITEM".equals(kind) && root.contains("item", Tag.TAG_COMPOUND)) {
                 if (server.isDedicatedServer() && !actor.isCreative() && !actor.hasPermissions(4)) {

@@ -122,8 +122,10 @@ final class PhotoExits {
             if (be.isRemoved() || !(be.getLevel() instanceof ServerLevel sl) ||
                     !(be instanceof Container contents) || sl.dimension()==Photos.STUDIO) continue;
             // Do not unpack a village chest simply because its neighbours updated.
-            if (be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity loot &&
-                    PhotoPort.save(loot).contains("LootTable")) continue;
+            if (be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity loot) {
+                var saved=PhotoPort.save(loot);
+                if (saved==null || saved.contains("LootTable")) continue;
+            }
             var at=Vec3.atBottomCenterOf(be.getBlockPos().above());
             for (int i=0;i<contents.getContainerSize();i++) stack(contents.getItem(i),sl,at);
         }

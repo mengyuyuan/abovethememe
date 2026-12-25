@@ -37,7 +37,7 @@ public final class ExternalRealityLogWatcher {
 
     private static volatile boolean dirty = true;
     private static volatile String lastSelfWriteHash = "";
-    private static volatile long lastSelfWriteMtime = 0L;
+    private static final RealityLogFile FILE = new RealityLogFile();
     private static volatile String lastWrittenEnvLine = "";
     private static final Map<String, String> LAST_WRITTEN_LAWS = new LinkedHashMap<>();
     private static final Map<Integer, String> LAST_WRITTEN_ENTRIES = new LinkedHashMap<>();
@@ -53,7 +53,7 @@ public final class ExternalRealityLogWatcher {
     public static void onServerStopped(ServerStoppedEvent event) {
         dirty = false;
         lastSelfWriteHash = "";
-        lastSelfWriteMtime = 0L;
+        FILE.reset();
         lastWrittenEnvLine = "";
         LAST_WRITTEN_LAWS.clear();
         LAST_WRITTEN_ENTRIES.clear();
@@ -83,7 +83,7 @@ public final class ExternalRealityLogWatcher {
             return;
         }
         if (!dirty) {
-            pollExternalChangesNow(server, pickHostActor(server));
+            pollExternalChanges(server, pickHostActor(server), false);
         }
         if (dirty) {
             writeSnapshot(server);
@@ -107,6 +107,7 @@ public final class ExternalRealityLogWatcher {
         Path path = resolveRealityLogPath(server);
         try {
             Files.createDirectories(path.getParent());
+            if (!RealityLogFile.writable(path)) return;
             StringBuilder sb = new StringBuilder(4096);
             sb.append("# OOB-REALITY LOG [MEME-005 作者之笔实时映射]\n");
             sb.append("# 直接修改任意行并 Ctrl+S 保存即可篡改现实；删除整行=浓墨涂黑撤回；在末尾追加中文故事=立即演绎。\n");
@@ -114,31 +115,36 @@ public final class ExternalRealityLogWatcher {
             sb.append(envLine).append('\n');
             sb.append("\n[WORLD_LAW]\n");
 
-            LAST_WRITTEN_LAWS.clear();
+            Map<String,String> nextLaws = new LinkedHashMap<>();
             AuthorRealityWorldData data = AuthorRealityWorldData.get(server);
             for (var e : data.exportWorldLawMap().entrySet()) {
                 sb.append(e.getKey()).append('=').append(e.getValue()).append('\n');
-                LAST_WRITTEN_LAWS.put(e.getKey(), e.getValue());
+                nextLaws.put(e.getKey(), e.getValue());
             }
             for (AuthorWorldLawManager.GameRuleEntry gr : AuthorWorldLawManager.collectAllGameRules(server)) {
                 String k = "gamerule:" + gr.name();
                 sb.append(k).append('=').append(gr.value()).append('\n');
-                LAST_WRITTEN_LAWS.put(k, gr.value());
+                nextLaws.put(k, gr.value());
             }
 
             sb.append("\n[REALITY_LEDGER]\n");
-            LAST_WRITTEN_ENTRIES.clear();
+            Map<Integer,String> nextEntries = new LinkedHashMap<>();
             for (RealityLogEntry entry : RealityLogLedger.getEntriesSnapshot()) {
                 String line = entry.formattedLine();
                 sb.append(line).append('\n');
-                LAST_WRITTEN_ENTRIES.put(entry.id(), line);
+                nextEntries.put(entry.id(), line);
             }
 
             byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+            if (bytes.length > RealityLogFile.MAX_BYTES) return;
             Files.write(path, bytes, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE);
+            LAST_WRITTEN_LAWS.clear();
+            LAST_WRITTEN_LAWS.putAll(nextLaws);
+            LAST_WRITTEN_ENTRIES.clear();
+            LAST_WRITTEN_ENTRIES.putAll(nextEntries);
             lastWrittenEnvLine = envLine;
             lastSelfWriteHash = sha256(bytes);
-            lastSelfWriteMtime = Files.getLastModifiedTime(path).toMillis();
+            FILE.remember(path,bytes.length);
             dirty = false;
         } catch (IOException ignored) {
         }
@@ -149,6 +155,10 @@ public final class ExternalRealityLogWatcher {
      * Returns number of applied changes.
      */
     public static synchronized int pollExternalChangesNow(MinecraftServer server, @Nullable ServerPlayer actor) {
+        return pollExternalChanges(server,actor,true);
+    }
+
+    private static synchronized int pollExternalChanges(MinecraftServer server, @Nullable ServerPlayer actor, boolean force) {
         if (server == null || server.overworld() == null) {
             return 0;
         }
@@ -158,23 +168,17 @@ public final class ExternalRealityLogWatcher {
             return 0;
         }
         try {
-            long mtime = Files.getLastModifiedTime(path).toMillis();
-            byte[] bytes = Files.readAllBytes(path);
-            String hash = sha256(bytes);
-            if (mtime == lastSelfWriteMtime && hash.equals(lastSelfWriteHash)) {
-                return 0;
-            }
-            if (hash.equals(lastSelfWriteHash)) {
-                lastSelfWriteMtime = mtime;
-                return 0;
-            }
+            byte[] bytes = FILE.read(path,force);
+            if (bytes == null) return 0;
+            FILE.remember(path,bytes.length);
+            if (sha256(bytes).equals(lastSelfWriteHash)) return 0;
+            List<String> lines = RealityLogFile.lines(bytes);
             if (LAST_WRITTEN_ENTRIES.isEmpty() && LAST_WRITTEN_LAWS.isEmpty() && lastWrittenEnvLine.isEmpty()) {
                 // First sight without baseline -> adopt current snapshot instead of false diff
                 writeSnapshot(server);
                 return 0;
             }
 
-            List<String> lines = new String(bytes, StandardCharsets.UTF_8).lines().toList();
             int changes = 0;
             boolean inLaws = false;
             boolean inLedger = false;

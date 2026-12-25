@@ -138,7 +138,7 @@ public final class KnifeDeathMealGameTest {
             c.maker.moveTo(here);
             c.maker.setItemInHand(MAIN_HAND, sheet);
             c.maker.setShiftKeyDown(true);
-            for (var wrong : new ItemStack[]{new ItemStack(Items.STICK), new ItemStack(Items.APPLE, 2)}) {
+            for (var wrong : new ItemStack[]{new ItemStack(Items.STICK), new ItemStack(Items.STONE, 2)}) {
                 c.maker.setItemInHand(OFF_HAND, wrong);
                 c.maker.gameMode.useItem(c.maker, h.getLevel(), sheet, MAIN_HAND);
                 h.assertTrue(sheet.getCount() == 1 && !DeathMeal.has(wrong) && !DeathMeal.has(food),
@@ -151,6 +151,33 @@ public final class KnifeDeathMealGameTest {
             new Capture(c.maker, c.source, sheet).checkTransfer(h, c.maker.getOffhandItem());
             h.assertFalse(ConceptRules.apply(ConceptRules.item(c.maker, MODE_OFFHAND_ITEM,
                     new ItemStack(Items.BREAD)), copy), "Spent handle duplicated a death");
+            c.source.discard();
+            h.succeed();
+        });
+    }
+
+    @GameTest(template="arena", batch="knife_death_meal", timeoutTicks=100)
+    public static void onlyOneAppleInAStackReceivesTheDeath(GameTestHelper h) {
+        CarrierArena.whenTracking(h, () -> {
+            var c = arm(h);
+            c.trigger(h);
+            var sheet = take(h, ConceptRules.entity(c.maker, c.source), "process:recover");
+            c.maker.setItemInHand(MAIN_HAND, sheet);
+            c.maker.setItemInHand(OFF_HAND, new ItemStack(Items.APPLE, 2));
+            c.maker.setShiftKeyDown(true);
+            c.maker.gameMode.useItem(c.maker, h.getLevel(), sheet, MAIN_HAND);
+            var spare = c.maker.getOffhandItem();
+            h.assertTrue(spare.is(Items.APPLE) && spare.getCount() == 1 && !DeathMeal.has(spare),
+                    "An entire stack received one death");
+            var inventory = c.maker.getInventory();
+            var found = ItemStack.EMPTY;
+            for (int i = 0; i < inventory.getContainerSize(); i++) {
+                var item = inventory.getItem(i);
+                if (!DeathMeal.has(item)) continue;
+                h.assertTrue(found.isEmpty() && item.is(Items.APPLE), "One transfer produced multiple deaths");
+                found = item;
+            }
+            new Capture(c.maker, c.source, sheet).checkTransfer(h, found);
             c.source.discard();
             h.succeed();
         });

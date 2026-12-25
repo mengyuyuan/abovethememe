@@ -134,8 +134,8 @@ public record AuthorFeatureActionPacket(
                 }
                 case CREATE_BOOKMARK -> {
                     int radius = msg.intParam > 0 ? msg.intParam : 8;
-                    if (RealityLogRewriter.consumeTension(sp, 14)) {
-                        var bm = AuthorRollbackManager.createBookmark(sl, sp.blockPosition(), radius, msg.strA, sp);
+                    var bm = AuthorRollbackManager.createBookmark(sl, sp.blockPosition(), radius, msg.strA, sp);
+                    if (bm!=null) {
                         sp.displayClientMessage(Component.literal("✦ [章节书签] 已存档「" + bm.name() + "」(" + bm.blocks().size() + " 块)")
                                 .withStyle(ChatFormatting.GOLD), true);
                     }

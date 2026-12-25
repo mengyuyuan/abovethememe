@@ -3,7 +3,7 @@ plugins {
     id 'net.neoforged.moddev' version '2.0.143'
 }
 group = 'com.abovethememe'
-version = '1.2.0-preview.23'
+version = '1.2.0-preview.24'
 // Keep the 30-minute test independent of normal builds and their class loaders.
 if (project.hasProperty('photoLongTest')) {
     layout.buildDirectory.set(file('build/photoQA/timeline-classes'))
@@ -127,7 +127,9 @@ if (providers.gradleProperty('spineTest').isPresent()) {
     sourceSets.main.resources.srcDir 'src/compatTest/resources'
 } else if (providers.gradleProperty('photoTest').isPresent()) {
     def photoFixtures = tasks.register('syncPhotoTests', Sync) {
+        from('src/photoTest/java')
         from('../src/photoTest/java') {
+            exclude '**/WardrobeFixture.java', '**/SnapshotFixture.java'
             filter { line -> line.replace('net.minecraftforge.', 'net.neoforged.neoforge.') }
         }
         into(layout.buildDirectory.dir('generated/photoTests'))
@@ -144,6 +146,7 @@ if (providers.gradleProperty('spineTest').isPresent()) {
             def settings = [biome:'minecraft:plains', features:false, lakes:false, structure_overrides:[],
                             layers:[[height:3,block:'minecraft:stone'], [height:1,block:'minecraft:grass_block']]]
             def dimensions = ['minecraft:overworld':[type:'minecraft:overworld', generator:[type:'minecraft:flat',settings:settings]],
+                              'minecraft:the_nether':[type:'minecraft:the_nether',generator:[type:'minecraft:flat',settings:[biome:'minecraft:nether_wastes',features:false,lakes:false,structure_overrides:[],layers:[[height:1,block:'minecraft:netherrack']]]]],
                               'abovethememe:photo_studio':new groovy.json.JsonSlurper().parse(studio)]
             def out = output.get().asFile
             out.parentFile.mkdirs()

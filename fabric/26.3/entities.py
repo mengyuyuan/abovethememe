@@ -39,6 +39,9 @@ def translate(name,s,calls):
         s = s.replace('EntityDataAccessor<Vector3f>', 'EntityDataAccessor<org.joml.Vector3fc>')
     s = s.replace('EntityDataSerializers.COMPOUND_TAG', MODERN+'SLICE').replace('EntityDataSerializers.OPTIONAL_UUID',MODERN+'TARGET')
     if 'TicketType' in s:
+        if name in ('CarrierArena','InchDriveTest'):
+            # Keep the test structure active across chunk boundaries.
+            s = s.replace("TicketType.PORTAL",MODERN+"LENS")
         s = re.sub(r'((?:net\.minecraft\.server\.level\.)?TicketType)<(?:UUID|ChunkPos)>\s+(\w+)\s*=\s*(?:net\.minecraft\.server\.level\.)?TicketType.create\([^;]+;',
                    r'\1 \2 = '+MODERN+r'\2;',s)
         s = s.replace("TicketType.POST_TELEPORT",MODERN+"ARRIVAL")
