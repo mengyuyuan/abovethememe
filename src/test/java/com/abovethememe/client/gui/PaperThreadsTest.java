@@ -1,6 +1,7 @@
 package com.abovethememe.client.gui;
 
 import com.abovethememe.core.conceptknife.GraftWeave;
+import com.abovethememe.core.conceptknife.PaperContent;
 import com.abovethememe.core.conceptknife.PaperDrop;
 import com.abovethememe.core.conceptknife.GraftSlot;
 import io.netty.buffer.Unpooled;
@@ -12,6 +13,16 @@ import static com.abovethememe.network.OpenTraitSeverScreenPacket.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PaperThreadsTest {
+    @Test void aPaperHasStableEnchantmentScriptAndNoLiteralMetadata() {
+        var one=new PaperContent("鱿鱼外观","形貌","化身","鱿鱼","ThreadQA","minecraft:squid",3);
+        var two=new PaperContent("鱿鱼外观","形貌","化身","鱿鱼","另一个来源","minecraft:squid",3);
+        String[] script=PaperTitle.inscription(one);
+        assertArrayEquals(script,PaperTitle.inscription(one));
+        assertFalse(java.util.Arrays.equals(script,PaperTitle.inscription(two)));
+        for(String word:script) assertTrue(word.matches("[a-z ]+"));
+        assertEquals("鱿鱼外观",one.title());
+    }
+
     @Test void aLongInscriptionKeepsItsQualifierAndCodePoints() {
         String name="⚔ 龙脊的真龙虚影与九龙拉棺 · 第九重";
         String[] lines=PaperTitle.lines(name);
