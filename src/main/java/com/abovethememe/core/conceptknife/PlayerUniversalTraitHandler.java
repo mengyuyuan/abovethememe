@@ -572,10 +572,12 @@ public final class PlayerUniversalTraitHandler {
             }
 
             if (!actionResult.consumesAction()) {
-                InteractionResultHolder<ItemStack> useRes = proxy.use(sl, player, InteractionHand.MAIN_HAND);
-                if (useRes != null) {
-                    actionResult = useRes.getResult();
-                    resultStack = useRes.getObject();
+                try (var grip = WeaponUseProfile.grip(player,proxy)) {
+                    InteractionResultHolder<ItemStack> useRes = proxy.use(sl, player, InteractionHand.MAIN_HAND);
+                    if (useRes != null) {
+                        actionResult = useRes.getResult();
+                        resultStack = useRes.getObject();
+                    }
                 }
             }
             if (player.isUsingItem() && player.getUseItem() == proxy && !proxy.isEmpty()
@@ -637,7 +639,7 @@ public final class PlayerUniversalTraitHandler {
         BorrowedUseAccess access = (BorrowedUseAccess) player;
         IN_PLAYER_ITEM_POWER.set(Boolean.TRUE);
         int next = 0;
-        try {
+        try (var grip = WeaponUseProfile.grip(player,item)) {
             player.setItemInHand(InteractionHand.MAIN_HAND, item);
             access.abovethememe$channel(item, remaining);
             if (release) player.releaseUsingItem();

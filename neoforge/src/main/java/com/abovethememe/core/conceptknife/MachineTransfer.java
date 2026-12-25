@@ -18,6 +18,7 @@ import net.minecraft.world.level.block.entity.LecternBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.neoforge.capabilities.Capabilities;
+import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 
 import javax.annotation.Nullable;
@@ -84,6 +85,7 @@ final class MachineTransfer {
                 dirty = true;
                 payload = snapshot.copy();
                 if (!empty(be,payload)) return ItemStack.EMPTY;
+                if (!TransferBatches.balancesMatch(snapshot, () -> Port.saveWithFullMetadata(be),true)) return ItemStack.EMPTY;
                 if (cooking(be,snapshot) || be instanceof BrewingStandBlockEntity) {
                     // A fuel reserve, recipe experience and a brew in progress belong to the paper.
                     var blank = VirtualMachineScope.create(level,pos,state,null);
@@ -182,6 +184,8 @@ final class MachineTransfer {
             before = current;
             Port.load(be, payload);
             PortableMachineTicker.restore(be, payload);
+            if (!TransferBatches.balancesMatch(payload, () -> Port.saveWithFullMetadata(be),false))
+                throw new IllegalStateException("Machine did not restore stored energy");
             be.setChanged();
             if (cooking(be, payload) && state.hasProperty(BlockStateProperties.LIT))
                 level.setBlock(pos, state.setValue(BlockStateProperties.LIT, payload.getInt("BurnTime") > 0), 3);
@@ -207,12 +211,25 @@ final class MachineTransfer {
     /** A capability can expose an adjacent/shared network which is absent from its own NBT.
      * Check all nonempty ports against the restored instance before touching the donor. */
     private static boolean canMovePorts(BlockEntity source, BlockEntity trial) {
+        boolean holdsEnergy = false, hasOutput = false;
+        CompoundTag encoded = null, copyState = null;
         for (Direction side : PORTS) {
             var energy = Port.getCapability(source, net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK,side).orElse(null);
             if (energy != null && energy.getEnergyStored() > 0) {
                 var stored = Port.getCapability(trial, net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK,side).orElse(null);
-                if (stored == null || stored == energy || stored.getEnergyStored() != energy.getEnergyStored()
-                        || energy.extractEnergy(energy.getEnergyStored(),true) != energy.getEnergyStored()) return false;
+                int amount = energy.getEnergyStored();
+                if (stored == null || stored == energy) return false;
+                if (stored.getEnergyStored() != amount) {
+                    if (stored.getEnergyStored() != 0 || stored.getMaxEnergyStored() != 0) return false;
+                    if (encoded == null) {
+                        encoded = Port.saveWithFullMetadata(source);
+                        copyState = Port.saveWithFullMetadata(trial);
+                    }
+                    if (!TransferBatches.localCharge(encoded,copyState,amount)) return false;
+                }
+                holdsEnergy = true;
+                // Different faces can expose the same cell. Use its output, never write through a locked input.
+                if (TransferBatches.possible(amount, energy.extractEnergy(amount,true))) hasOutput = true;
             }
             var fluid = Port.getCapability(source, net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK,side).orElse(null);
             if (fluid != null) {
@@ -222,7 +239,7 @@ final class MachineTransfer {
                     if (content.isEmpty()) continue;
                     if (tanks == null || tanks == fluid || i >= tanks.getTanks()
                             || !content.isFluidStackIdentical(tanks.getFluidInTank(i))
-                            || !content.isFluidStackIdentical(fluid.drain(content.copy(),IFluidHandler.FluidAction.SIMULATE)))
+                            || !canDrain(content,fluid.drain(content.copy(),IFluidHandler.FluidAction.SIMULATE)))
                         return false;
                 }
             }
@@ -235,13 +252,32 @@ final class MachineTransfer {
                 if (item.isEmpty()) continue;
                 if (copy == null || copy == original || i >= copy.getSlots()
                         || !ItemStack.matches(item,copy.getStackInSlot(i))
-                        || !ItemStack.matches(item,original.extractItem(i,item.getCount(),true))) return false;
+                        || !canTake(item,original.extractItem(i,item.getCount(),true))) return false;
             }
         }
-        return true;
+        return !holdsEnergy || hasOutput;
+    }
+
+    private static boolean canTake(ItemStack sample, ItemStack taken) {
+        return TransferBatches.possible(sample.getCount(),taken.getCount())
+                && ItemStack.matches(sample.copyWithCount(taken.getCount()),taken);
+    }
+
+    private static FluidStack portion(FluidStack sample, int amount) {
+        return sample.copyWithAmount(amount);
+    }
+
+    private static boolean canDrain(FluidStack sample, FluidStack taken) {
+        // A full Fabric transfer retains even fractions of a millibucket. Only split
+        // a stack when the quantities on both sides of each step are exact.
+        return sample.isFluidStackIdentical(taken)
+                || TransferBatches.possible(sample.getAmount(),taken.getAmount())
+                && sample.isFluidStackIdentical(portion(sample,sample.getAmount()))
+                && taken.isFluidStackIdentical(portion(sample,taken.getAmount()));
     }
 
     private static boolean empty(BlockEntity be, CompoundTag payload) {
+        var batches = new TransferBatches();
         if (be instanceof Container container) {
             if (!container.isEmpty()) container.clearContent();
             if (!container.isEmpty()) return false;
@@ -257,25 +293,43 @@ final class MachineTransfer {
                     for (int i=0;i<items.getSlots();i++) {
                         var item = items.getStackInSlot(i);
                         if (item.isEmpty()) continue;
-                        int count = item.getCount();
-                        if (items.extractItem(i,count,false).getCount() != count
-                                || !items.getStackInSlot(i).isEmpty()) return false;
+                        int slot = i;
+                        var sample = item.copy();
+                        if (!batches.drain(sample.getCount(), () -> items.getStackInSlot(slot).getCount(), left -> {
+                            var taken = items.extractItem(slot,left,false);
+                            return !taken.isEmpty() && ItemStack.matches(sample.copyWithCount(taken.getCount()),taken)
+                                    ? taken.getCount() : 0;
+                        })) return false;
                     }
                 }
             }
             var energy = Port.getCapability(be, net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK,side).orElse(null);
             if (energy != null && energy.getEnergyStored() > 0) {
-                energy.extractEnergy(energy.getEnergyStored(),false);
-                if (energy.getEnergyStored() != 0) return false;
+                int amount = energy.getEnergyStored();
+                if (TransferBatches.possible(amount,energy.extractEnergy(amount,true))
+                        && !batches.drain(amount,energy::getEnergyStored,left -> energy.extractEnergy(left,false)))
+                    return false;
             }
             var fluid = Port.getCapability(be, net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK,side).orElse(null);
             if (fluid != null) for (int i=0;i<fluid.getTanks();i++) {
                 var contents = fluid.getFluidInTank(i);
                 if (contents.isEmpty()) continue;
-                int amount = contents.getAmount();
-                if (fluid.drain(contents.copy(),IFluidHandler.FluidAction.EXECUTE).getAmount() != amount
-                        || !fluid.getFluidInTank(i).isEmpty()) return false;
+                int tank = i;
+                var sample = contents.copy();
+                if (sample.isFluidStackIdentical(portion(sample,sample.getAmount()))) {
+                    if (!batches.drain(sample.getAmount(), () -> fluid.getFluidInTank(tank).getAmount(), left -> {
+                        var taken = fluid.drain(portion(sample,left),IFluidHandler.FluidAction.EXECUTE);
+                        return !taken.isEmpty() && taken.isFluidStackIdentical(portion(sample,taken.getAmount()))
+                                ? taken.getAmount() : 0;
+                    })) return false;
+                } else if (!sample.isFluidStackIdentical(fluid.drain(sample.copy(),IFluidHandler.FluidAction.EXECUTE)))
+                    return false;
+                if (!fluid.getFluidInTank(i).isEmpty()) return false;
             }
+        }
+        for (Direction side : PORTS) {
+            var energy = Port.getCapability(be, net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK,side).orElse(null);
+            if (energy != null && energy.getEnergyStored() != 0) return false;
         }
         if (!exposed && !(be instanceof Container) && !(be instanceof LecternBlockEntity)) {
             for (String key : new String[]{"Items","Inventory","inventory","Item","Bees","item"}) payload.remove(key);

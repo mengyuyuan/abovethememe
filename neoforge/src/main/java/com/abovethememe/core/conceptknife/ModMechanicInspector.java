@@ -458,9 +458,10 @@ public final class ModMechanicInspector {
 
         // 3. Dynamic Modded AI Goals across all selectors and brain behaviors. Reattached goals move to the end of a selector.
         if (target instanceof Mob mob) {
+            MotionClips.list(mob,cap,out);
             Set<String> seenGoalClasses = new HashSet<>();
             for (GoalSelector selector : ModEntityDeepInspector.collectAllGoalSelectors(mob)) {
-                collectGoalsFromSelector(selector, cap, seenGoalClasses, out);
+                collectGoalsFromSelector(mob, selector, cap, seenGoalClasses, out);
             }
             collectBrainBehaviors(mob, cap, seenGoalClasses, out);
         }
@@ -505,7 +506,7 @@ public final class ModMechanicInspector {
         return out;
     }
 
-    private static void collectGoalsFromSelector(GoalSelector selector, @Nullable ISeveredCapability cap,
+    private static void collectGoalsFromSelector(Mob mob, GoalSelector selector, @Nullable ISeveredCapability cap,
                                                  Set<String> seenClasses,
                                                  List<OpenTraitSeverScreenPacket.TraitEntry> out) {
         List<WrappedGoal> snapshot;
@@ -522,6 +523,8 @@ public final class ModMechanicInspector {
             if (className.startsWith("net.minecraft.") || className.startsWith("com.abovethememe.")) {
                 continue;
             }
+            // The full attack is already listed under skills. Avoid a second, inert AI paper for the same motion.
+            if (MotionClips.dedicated(mob,className) != null) continue;
             String simple = extractReadableGoalSimpleName(wg.getGoal().getClass(), className);
             String goalProbe = (simple + " " + className).toLowerCase(Locale.ROOT);
             if (isAmbientOrBasicAiGoal(goalProbe)) {
@@ -861,6 +864,15 @@ public final class ModMechanicInspector {
         if (!(target instanceof Mob mob) || goalClassName == null || goalClassName.isEmpty()) {
             return false;
         }
+        var animation = MotionClips.dedicated(mob,goalClassName);
+        if (animation != null) {
+            // A legacy entry must belong to this selector. Never turn a forged suffix into a different cut.
+            for (var selector : ModEntityDeepInspector.collectAllGoalSelectors(mob))
+                for (var wrapper : selector.getAvailableGoals())
+                    if (goalClassName.equals(wrapper.getGoal().getClass().getName()))
+                        return severNativeActiveSkill(level,target,cap,animation.spec(mob),receiver);
+            return false;
+        }
         String key = "goal:" + goalClassName;
         if (cap.hasSeveredKey(key)) {
             return false;
@@ -1093,15 +1105,25 @@ public final class ModMechanicInspector {
                 || !skillSpec.equals(NativeMobMechanicEngine.detectNativeActiveSkill(target))
                 || NativeMobMechanicEngine.hasSeveredActiveSkillPrefix(target,"dragon_breath|iceandfire:"))) return false;
         if (skillSpec.startsWith("ranged|") && !NativeRangedAttack.canCut(target, skillSpec)) return false;
+        if (skillSpec.startsWith(MotionClips.PREFIX) && skillSpec.contains(";@")
+                && (!(target instanceof Mob source) || !MotionClips.matches(source,skillSpec))) return false;
         if (skillSpec.startsWith("transfer_skill|")) {
             for (String skill : List.copyOf(cap.getBorrowedActiveSkills())) {
                 if (skill.startsWith("open_grafted_ui|") || !skillSpec.equals(transferKey(skill)) || ConceptKnifeDispatcher.isAutoBundledActiveSkill(cap, skill)) continue;
                 ItemStack paper = JsonTraitPaperItem.createNativeSkillPaper(skill, target.getDisplayName().getString());
                 if (paper.isEmpty()) return false;
+                String slot = "active_skill:" + skill;
+                EntityReturn.reissue(cap, slot, paper);
+                boolean delivered = false;
+                try {
+                    delivered = giveOrDrop(level, target, receiver, paper);
+                    if (!delivered) return false;
+                } finally {
+                    if (!delivered) EntityReturn.lend(cap, slot, ConceptRules.data(paper));
+                }
                 cap.removeBorrowedActiveSkill(skill);
                 com.abovethememe.capability.sever.SeveredCapabilityProvider.syncToPersistentData(target, cap);
                 ConceptKnifeDispatcher.syncSever(target);
-                giveOrDrop(level, target, receiver, paper);
                 emitSeverParticles(level, target);
                 return true;
             }
@@ -1116,6 +1138,20 @@ public final class ModMechanicInspector {
                 : skillSpec.startsWith("ranged|") ? NativeRangedAttack.freeze(target, skillSpec)
                 : KnifeCombatMemory.freezeSkill(target, skillSpec);
         if (capturedSpec.isEmpty()) return false;
+        if (skillSpec.startsWith(MotionClips.PREFIX) && skillSpec.contains(";@")) {
+            ItemStack paper = JsonTraitPaperItem.createNativeSkillPaper(capturedSpec, target.getDisplayName().getString());
+            if (paper.isEmpty()) return false;
+            boolean delivered = false;
+            try {
+                cap.addSeveredKey(key);
+                delivered = giveOrDrop(level,target,receiver,EntityReturn.mark(paper,target,key));
+                if (!delivered) return false;
+            } finally {
+                if (!delivered) cap.getSeveredKeys().remove(key);
+            }
+            emitSeverParticles(level,target);
+            return true;
+        }
         cap.addSeveredKey(key);
         if (skillSpec.startsWith("wither_storm_tractor|")) {
             EntityReturn.remember(target, key).putBoolean("linked", !cap.hasSeveredKey("bio:" + NativeMobMechanicEngine.BIO_WITHER_STORM_TRACTOR));

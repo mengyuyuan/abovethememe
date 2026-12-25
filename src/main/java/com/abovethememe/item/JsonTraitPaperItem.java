@@ -1568,13 +1568,14 @@ public class JsonTraitPaperItem extends Item {
             double val = tag.getDouble(TAG_MOD_VALUE);
             if (storageKey == null || !Double.isFinite(val) || val == 0.0
                     || !ForgeRegistries.ATTRIBUTES.containsKey(ResourceLocation.tryParse(attrId))) return null;
-            SeveredCapabilityProvider.get(target).ifPresent(cap -> {
-                double prev = cap.getBorrowedCustomAttributes().getOrDefault(storageKey, 0.0);
-                cap.putBorrowedCustomAttribute(storageKey, prev + val);
-                ModMechanicSeverHandler.refreshPermanentBorrowedAttributes(target);
-                SeveredCapabilityProvider.syncToPersistentData(target, cap);
-                ConceptKnifeDispatcher.syncSever(target);
-            });
+            var cap = SeveredCapabilityProvider.get(target).orElse(null);
+            if (cap == null) return null;
+            double sum = cap.getBorrowedCustomAttributes().getOrDefault(storageKey, 0.0) + val;
+            if (!Double.isFinite(sum)) return null;
+            cap.putBorrowedCustomAttribute(storageKey, sum);
+            ModMechanicSeverHandler.refreshPermanentBorrowedAttributes(target);
+            SeveredCapabilityProvider.syncToPersistentData(target, cap);
+            ConceptKnifeDispatcher.syncSever(target);
             return Component.literal(tag.getString(TAG_DISPLAY_LABEL));
         }
 
@@ -1628,7 +1629,10 @@ public class JsonTraitPaperItem extends Item {
             if (SkillAssessment.originalBreath(skillSpec,target)) {
                 // Names change on rename or on another language client. Match the source type.
                 if (!cap.getSeveredKeys().removeIf(k -> k.startsWith("active_skill:dragon_breath|iceandfire:"))) return null;
-            } else cap.addBorrowedActiveSkill(skillSpec);
+            } else {
+                cap.addBorrowedActiveSkill(skillSpec);
+                EntityReturn.lend(cap, "active_skill:" + skillSpec, tag);
+            }
             SeveredCapabilityProvider.syncToPersistentData(target, cap);
             ConceptKnifeDispatcher.syncSever(target);
             return Component.literal(tag.getString(TAG_DISPLAY_LABEL));

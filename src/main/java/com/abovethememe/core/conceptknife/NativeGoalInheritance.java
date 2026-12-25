@@ -26,7 +26,7 @@ import static com.abovethememe.core.conceptknife.NativeMobMechanicEngine.TAG_ALL
 /** Fallback for direct, targeted combat actions. Never attach a goal that still points at the donor. */
 public final class NativeGoalInheritance {
     public static final String KIND = "native_goal";
-    private static final int MAX_PARAM = 202;
+    static final int MAX_PARAM = 202;
     private static final double RANGE = 6;
 
     private NativeGoalInheritance() {}
@@ -60,33 +60,41 @@ public final class NativeGoalInheritance {
         public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] exceptions) {
             if (name.startsWith("<")) return null;
             boolean action = "()V".equals(descriptor) && switch (name) {
-                case "start", "tick", "m_8056_", "m_8037_" -> true;
+                case "start", "tick", "m_8056_", "m_8037_", "method_6269", "method_6268" -> true;
                 default -> false;
             };
             return new MethodVisitor(Opcodes.ASM9) {
                 @Override
                 public void visitMethodInsn(int opcode, String owner, String method, String desc, boolean isInterface) {
                     switch (method) {
-                        case "getTarget", "m_5448_" -> readsTarget = true;
-                        case "hurt", "m_6469_", "doHurtTarget", "m_7327_", "addEffect", "m_7292_", "m_147207_" -> {
+                        case "getTarget", "m_5448_", "method_5968" -> readsTarget = true;
+                        case "hurt", "m_6469_", "method_5643", "method_6121", "method_6092", "method_37222",
+                                "hurtServer", "doHurtTarget", "m_7327_", "addEffect", "m_7292_", "m_147207_" -> {
                             if (action && desc.endsWith(")Z")) active = true;
                             else unsuitable = true;
                         }
-                        case "addFreshEntity", "m_7967_", "explode", "setBlock", "m_7731_", "m_6933_",
+                        case "method_8649", "method_8501", "method_8651", "method_8652", "method_31472", "method_5768",
+                                "method_6033", "method_5859", "method_5804", "method_5873", "method_8333", "method_8335",
+                                "method_8390", "method_18467", "method_8348", "method_8437", "method_8454", "method_8537",
+                                "addFreshEntity", "m_7967_", "explode", "setBlock", "m_7731_", "m_6933_",
                                 "destroyBlock", "m_46961_", "discard", "m_146870_", "kill", "m_6074_",
                                 "setHealth", "m_21153_", "teleportTo", "m_6021_", "startRiding", "m_7998_",
                                 "getEntities", "getEntitiesOfClass", "m_45976_", "m_6443_", "m_45933_" -> unsuitable = true;
                         default -> {}
                     }
-                    if (desc.contains("/world/item/ItemStack;") || desc.contains("/world/level/Explosion;")
+                    if (desc.contains("/class_1799;") || desc.contains("/class_1927;")
+                            || desc.contains("/class_238;") && desc.contains("Ljava/util/List;")
+                            || desc.contains("/world/item/ItemStack;") || desc.contains("/world/level/Explosion;")
                             || desc.contains("/world/phys/AABB;") && desc.contains("Ljava/util/List;")) unsuitable = true;
                 }
             };
         }
     }
 
+    static boolean direct(Class<?> type) { return DIRECT_ACTION.get(type); }
+
     @Nullable
-    private static Goal locate(Mob mob, String name) {
+    static Goal locate(Mob mob, String name) {
         if (name.isBlank() || name.startsWith("net.minecraft.") || name.startsWith("com.abovethememe.")) return null;
         for (var selector : ModEntityDeepInspector.collectAllGoalSelectors(mob)) {
             if (selector == mob.targetSelector) continue;
@@ -98,7 +106,7 @@ public final class NativeGoalInheritance {
         return null;
     }
 
-    private static boolean eligible(@Nullable ResourceLocation id) {
+    static boolean eligible(@Nullable ResourceLocation id) {
         return id != null && !"minecraft".equals(id.getNamespace()) && !AboveTheMemeMod.MOD_ID.equals(id.getNamespace())
                 && !NativeMobMechanicEngine.isUnsafeWitherStormInternalEntity(id.toString());
     }
@@ -132,7 +140,8 @@ public final class NativeGoalInheritance {
     public static boolean cast(ServerLevel level, LivingEntity caster, @Nullable LivingEntity target,
                                String param, Vec3 eye, Vec3 look) {
         if (param == null || param.length() > MAX_PARAM || !level.getServer().isSameThread()
-                || !valid(level, caster, target) || NativeGoalRun.busy(level, caster)) return false;
+                || caster.level() != level || !caster.isAlive() || caster.isRemoved() || caster.isSpectator()
+                || NativeGoalRun.busy(level, caster)) return false;
         var owner = LivingSkillActivation.ownerOrSelf(caster);
         int split = param.indexOf(';');
         if (split <= 0 || split == param.length() - 1 || split != param.lastIndexOf(';')) return false;
@@ -141,14 +150,23 @@ public final class NativeGoalInheritance {
         var type = ForgeRegistries.ENTITY_TYPES.getValue(id);
         if (type == null) return false;
         String className = param.substring(split + 1);
+        boolean animation = className.startsWith("@");
+        if (!animation && !valid(level,caster,target)) return false;
         Entity proxy = null;
         Goal started = null;
         boolean pending = false;
-        float health = target.getHealth() + target.getAbsorptionAmount();
-        List<MobEffectInstance> effects = target.getActiveEffects().stream().map(MobEffectInstance::new).toList();
+        float health = animation ? 0 : target.getHealth() + target.getAbsorptionAmount();
+        List<MobEffectInstance> effects = animation ? List.of() : target.getActiveEffects().stream().map(MobEffectInstance::new).toList();
         try {
             proxy = type.create(level);
             if (!(proxy instanceof Mob mob) || proxy.isAddedToWorld() || proxy.getType() != type) return false;
+            if (animation) {
+                var clip = MotionClips.find(mob,className.substring(1));
+                if (clip == null || !clip.task().isEmpty() && locate(mob,clip.task()) == null) return false;
+                mob.getPersistentData().putUUID(TAG_ALLIED_OWNER, owner);
+                pending = NativeGoalRun.swing(level,caster,mob,clip,param,id,look);
+                return pending;
+            }
             Goal goal = locate(mob, className);
             if (goal == null) return false;
             mob.getPersistentData().putUUID(TAG_ALLIED_OWNER, owner);

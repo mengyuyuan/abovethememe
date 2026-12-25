@@ -85,6 +85,11 @@ public abstract class LivingEntityMixin implements LivingEntityJumpAccessor, Bor
     // A locally animated item can predict another status on the same frame as
     // the server removes it. Keep effect mutations authoritative without disabling
     // the source mod's render, sound, and particle callbacks.
+    @com.llamalad7.mixinextras.injector.ModifyReturnValue(method="getMainHandItem",at=@At("RETURN"))
+    private ItemStack above$combatItem(ItemStack held) {
+        return com.abovethememe.core.conceptknife.PlayerMeleeSkill.eventHand((LivingEntity)(Object)this,held);
+    }
+
     @Inject(method="addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
             at=@At("HEAD"),cancellable=true)
     private void abovethememe$serverStatus(MobEffectInstance effect, Entity source, CallbackInfoReturnable<Boolean> cir) {

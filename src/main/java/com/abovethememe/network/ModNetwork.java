@@ -23,7 +23,7 @@ import javax.annotation.Nullable;
 import java.util.Optional;
 
 public class ModNetwork {
-    private static final String PROTOCOL_VERSION = "44";
+    private static final String PROTOCOL_VERSION = "45";
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             ResourceLocation.fromNamespaceAndPath(AboveTheMemeMod.MOD_ID, "main"),
             () -> PROTOCOL_VERSION,
@@ -296,6 +296,12 @@ public class ModNetwork {
                 (receipt,ctx)->{
                     ctx.get().enqueueWork(()->net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
                             net.minecraftforge.api.distmarker.Dist.CLIENT,()->()->com.abovethememe.client.dayun.FoldBridgeRenderer.cuts(receipt)));
+                    ctx.get().setPacketHandled(true);
+                },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(nextId(),StrikeCue.class,StrikeCue::encode,StrikeCue::decode,
+                (receipt,ctx)->{
+                    ctx.get().enqueueWork(()->net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
+                            net.minecraftforge.api.distmarker.Dist.CLIENT,()->()->com.abovethememe.client.vfx.StrikeProjection.accept(receipt)));
                     ctx.get().setPacketHandled(true);
                 },Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }

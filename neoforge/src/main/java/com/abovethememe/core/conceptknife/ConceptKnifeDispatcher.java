@@ -2887,6 +2887,8 @@ public class ConceptKnifeDispatcher {
                 } else {
                     backPaper = JsonTraitPaperItem.createNativeSkillPaper(spec, srcName);
                 }
+                if (backPaper.isEmpty()) return;
+                if (keySpec.startsWith("transfer_skill|")) EntityReturn.reissue(cap, "active_skill:" + spec, backPaper);
                 cap.removeBorrowedActiveSkill(spec);
             }
         } else if (keySpec.startsWith("bio:")) {
