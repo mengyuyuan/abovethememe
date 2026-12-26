@@ -76,6 +76,10 @@ public record EggFrame(float yaw, float pitch, float x, float y, float z, int sk
     }
 
     public static EggFrame capture(LivingEntity host) {
+        return capture(host,BlockPos.containing(host.getEyePosition()));
+    }
+
+    static EggFrame capture(LivingEntity host, BlockPos origin) {
         ServerLevel level = (ServerLevel)host.level();
         Vec3 eye = host.getEyePosition();
         float yaw = host instanceof Player ? host.getYRot() : host.getYHeadRot();
@@ -85,7 +89,7 @@ public record EggFrame(float yaw, float pitch, float x, float y, float z, int sk
         Vec3 forward = Vec3.directionFromRotation(pitch, yaw);
         Vec3 right = Vec3.directionFromRotation(0, yaw + 90);
         Vec3 up = right.cross(forward);
-        var sampler = new Sampler(level, eye);
+        var sampler = new Sampler(level, eye, origin);
         double slope = Math.tan(Math.toRadians(FOV / 2));
         Vec3 horizontal = right.scale(slope * 16.0 / 9.0), vertical = up.scale(slope);
         // Centre-out sampling keeps the subject intact if the surface budget is reached.
@@ -121,7 +125,8 @@ public record EggFrame(float yaw, float pitch, float x, float y, float z, int sk
         int sky = level.dimensionType().hasCeiling() ? 0x481E22 : !level.dimensionType().hasSkyLight() ? 0x211A2C :
                 level.isDay() ? (level.isRaining() ? 0x7B8C97 : 0x83B2EB) : 0x10182F;
         if (host.isUnderWater()) sky = 0x103252;
-        return new EggFrame(yaw, pitch, (float)sampler.fx, (float)sampler.fy, (float)sampler.fz,
+        return new EggFrame(yaw, pitch, (float)(eye.x - origin.getX()), (float)(eye.y - origin.getY()),
+                (float)(eye.z - origin.getZ()),
                 sky, vision, sampler.cells, figures);
     }
 
@@ -131,14 +136,15 @@ public record EggFrame(float yaw, float pitch, float x, float y, float z, int sk
         final byte[] mask = new byte[EDGE * EDGE * EDGE];
         final List<Cell> cells = new ArrayList<>();
         final ServerLevel level;
-        final int x, y, z;
+        final int x, y, z, ox, oy, oz;
         final double fx, fy, fz;
         final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         final LevelChunk[] chunks = new LevelChunk[25];
 
-        Sampler(ServerLevel level, Vec3 eye) {
+        Sampler(ServerLevel level, Vec3 eye, BlockPos origin) {
             this.level = level;
             x = Mth.floor(eye.x); y = Mth.floor(eye.y); z = Mth.floor(eye.z);
+            ox = x-origin.getX(); oy = y-origin.getY(); oz = z-origin.getZ();
             fx = eye.x - x; fy = eye.y - y; fz = eye.z - z;
             for (int a = -2; a <= 2; a++) for (int b = -2; b <= 2; b++)
                 chunks[(a+2)*5+b+2] = level.getChunkSource().getChunkNow((x>>4)+a, (z>>4)+b);
@@ -172,7 +178,7 @@ public record EggFrame(float yaw, float pitch, float x, float y, float z, int sk
                 at.set(x+a, y+b, z+c);
                 int light = Math.max(state.getLightEmission(), Math.max(level.getBrightness(LightLayer.BLOCK, at),
                         level.getBrightness(LightLayer.SKY, at) - level.getSkyDarken()));
-                cells.add(new Cell(i,j,k, Block.getId(state), Mth.clamp(light, 0, 15)));
+                cells.add(new Cell(i+ox,j+oy,k+oz, Block.getId(state), Mth.clamp(light, 0, 15)));
                 if (opaque) return;
             }
         }

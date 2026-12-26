@@ -23,11 +23,13 @@ import java.util.*;
 final class EggScene {
     private static TextureTarget image;
     private static EggFrame previous;
+    private static EggMotion motion = new EggMotion();
     private static final Map<String,LivingEntity> models = new HashMap<>();
     private static final Set<String> skipped = new HashSet<>();
 
     static void clear() {
         previous = null;
+        motion = new EggMotion();
         models.clear();
         skipped.clear();
         if (image != null) {
@@ -37,6 +39,10 @@ final class EggScene {
     }
 
     static void show(GuiGraphics gui, EggFrame frame, int x, int y, int w, int h, float age) {
+        draw(gui,motion.sample(frame,System.nanoTime()),x,y,w,h,age);
+    }
+
+    private static void draw(GuiGraphics gui, EggFrame frame, int x, int y, int w, int h, float age) {
         var mc = Minecraft.getInstance();
         if (frame != previous) {
             gui.flush();

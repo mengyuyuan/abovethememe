@@ -70,7 +70,7 @@ def translate(name,s,calls):
     s = re.sub(r'\b(\w+) instanceof (?:FlyingMob|net\.minecraft\.world\.entity\.animal\.FlyingAnimal)\b', GAME+r'flies(\1)',s)
     s = re.sub(r'\b(\w+)\.get(Hand|Armor)Slots\(\)',lambda m:GAME+m[2].lower()+'('+m[1]+')',s)
     if name not in ('BorrowedItemCallbacks','ItemCallbacks') and '.hurt(' in s:
-        s = re.sub(r'(?<!super)\.hurt\(','.hurtOrSimulate(',s)
+        s = re.sub(r'(?<!super)\.hurt\((?!\s*\))','.hurtOrSimulate(',s)
     if name in ('ConceptKnifeDispatcher','NativeMealUse','PlacementPower','RightClickBinding','UseGrants','PlacementCommitMixin'):
         s = re.sub(r'(?<!event)\.getResult\(\)', '',s)
     s = re.sub(r'\b(?:net\.minecraft\.nbt\.)?NbtUtils.createUUID\(', GAME+'uuidTag(',s)

@@ -43,6 +43,8 @@ public final class EggBond {
         final EggPhoto.Assembly[] uploads = {new EggPhoto.Assembly(), new EggPhoto.Assembly()};
         final int[] uploading = new int[2], sent = new int[2], seen = new int[2];
         final long[] lastFrame = {-1,-1};
+        final int[] frameCount = new int[2], frameBytes = new int[2];
+        final BlockPos[] origins = new BlockPos[2];
         final long[] nextFrame = new long[2], freshUntil = new long[2];
         final int[] last = {-1,-1};
         final boolean[] paper = new boolean[2];
@@ -63,6 +65,7 @@ public final class EggBond {
             Arrays.fill(sent,0);
             Arrays.fill(seen,0);
             Arrays.fill(lastFrame,-1);
+            Arrays.fill(origins,null);
             Arrays.fill(nextFrame, 0);
             Arrays.fill(freshUntil, 0);
             Arrays.fill(last, -1);
@@ -431,6 +434,7 @@ public final class EggBond {
         s.seen[i] = s.sent[i];
         s.freshUntil[i] = s.nextFrame[i] = 0;
         s.lastFrame[i] = -1;
+        s.origins[i] = null;
         s.last[0] = s.last[1] = -1;
     }
 
@@ -555,9 +559,15 @@ public final class EggBond {
         if (s.uploading[i] != packet.serial()) return;
         var photo = s.uploads[i].accept(packet.session(),packet.menu(),packet.total(),packet.offset(),packet.part(),now);
         if (photo == null) return;
-        // Two frames may arrive in the same server tick at 30 fps.
-        s.nextFrame[i] = s.lastFrame[i] == now ? now + 1 : now;
-        s.lastFrame[i] = now;
+        // A 60 Hz client normally sends three frames per server tick. Allow a fourth for
+        // jitter while keeping the previous two-maximum-frames byte ceiling per seat.
+        if (s.lastFrame[i] != now) {
+            s.lastFrame[i] = now;
+            s.frameCount[i] = s.frameBytes[i] = 0;
+        }
+        s.frameBytes[i] += photo.bytes().length;
+        if (++s.frameCount[i] >= 4 || s.frameBytes[i] >= 2 * EggPhoto.MAX_BYTES) s.nextFrame[i] = now + 1;
+        if (s.frameBytes[i] > 2 * EggPhoto.MAX_BYTES) return;
         if (!(find(sender.server,book.seats[1-i],false) instanceof ServerPlayer peer)
                 || !available(peer) || sender == peer) return;
         s.sent[i] = packet.serial();
@@ -639,6 +649,15 @@ public final class EggBond {
                 && SEALED.equals(ContainmentBoxItem.getSealedType(stack));
     }
 
+    private static EggFrame sampleView(Session s, int seat, LivingEntity peer, boolean changed) {
+        // The anchor never goes on the wire. Share one local coordinate system for successive
+        // poses so sprinting over a block edge cannot look like a sudden step backwards.
+        var anchor = s.origins[seat];
+        if (changed || anchor == null || !anchor.closerToCenterThan(peer.getEyePosition(),72))
+            anchor = s.origins[seat] = BlockPos.containing(peer.getEyePosition());
+        return EggFrame.capture(peer,anchor);
+    }
+
     public static void tick(MinecraftServer server) {
         var book = EggLedger.get(server);
         var s = book.session;
@@ -688,7 +707,9 @@ public final class EggBond {
                 book.setDirty();
             }
             boolean answer = mode == OPEN && !human && (interaction.answer(now,player,peer,other) || reunion);
-            boolean sample = mode == OPEN && sendsView(book,1-i) && (changed || now % 4 == 2*i)
+            // Stagger the two viewers. Animal memories keep their original four-tick clock.
+            boolean due = human ? now % 2 == i : now % 4 == 2*i;
+            boolean sample = mode == OPEN && sendsView(book,1-i) && (changed || due)
                     && (!human || changed || now >= s.freshUntil[1-i]);
             boolean listen = mode == OPEN && (changed || answer || now % 10 == 0 || peer.hurtTime == 9);
             if (!changed && !sample && !listen && now % 80 != 0) continue;
@@ -710,7 +731,7 @@ public final class EggBond {
             if (changed || sample || vitalChange || !line.isEmpty() || now % 80 == 0) {
                 String partner = peer instanceof ServerPlayer target ? target.getGameProfile().getName() : "";
                 ModNetwork.sendToPlayer(player,new EggSignal(s.epoch,mode,human,line,answer,
-                        sample ? EggFrame.capture(peer) : null,
+                        sample ? sampleView(s,1-i,peer,changed) : null,
                         access(book,i) | (paper?EggResonance.IN_PRINT:0),partner,state,null));
                 s.last[i] = mode;
             }

@@ -1,6 +1,6 @@
 --- a/com/abovethememe/client/egg/EggSurface.java
 +++ b/com/abovethememe/client/egg/EggSurface.java
-@@ -2,64 +2,38 @@
+@@ -2,64 +2,40 @@
  
  import com.abovethememe.client.shader.ModShaders;
 -import com.mojang.blaze3d.systems.RenderSystem;
@@ -67,12 +67,14 @@
 -            
 -        }
 +    private EggSurface() {}
-+    static void blit(GuiGraphicsExtractor gui,int tex,int vision,float age,int x,int y,int w,int h) {
++    static void blit(GuiGraphicsExtractor gui,java.util.function.Supplier<?> texture,int vision,float age,int x,int y,int w,int h) {
 +        var matrix=GuiMeshes.matrix(gui);
 +        var projection=new Matrix4f().setOrtho(0,gui.guiWidth(),gui.guiHeight(),0,1,-1,Frames.zeroToOne());
 +        GuiMeshes.after(gui,()->{
-+            var view=TextureRefs.lookup(tex);
++            // Extraction and drawing can straddle a stream resize. Resolve only live resources.
++            var view=texture.get();
 +            if (view==null) return;
++            int tex=TextureRefs.id(view);
 +            Frames.project(Minecraft.getInstance().gameRenderer.mainRenderTarget(),projection,()->{
 +                Effects.setShaderTexture(0,tex);
 +                var shader=ModShaders.eggVision;

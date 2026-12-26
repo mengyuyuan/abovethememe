@@ -27,8 +27,10 @@ com/abovethememe/client/egg/EggEcho.java
 com/abovethememe/client/egg/EggFlow.java
 com/abovethememe/client/egg/EggHud.java
 com/abovethememe/client/egg/EggLens.java
+com/abovethememe/client/egg/EggMotion.java
 com/abovethememe/client/egg/EggMouth.java
 com/abovethememe/client/egg/EggScene.java
+com/abovethememe/client/egg/EggStream.java
 com/abovethememe/client/gui/FutureQuill.java
 com/abovethememe/client/gui/ActionRouteScreen.java
 com/abovethememe/client/gui/AuthorBrushClientHooks.java
