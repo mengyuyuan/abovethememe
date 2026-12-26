@@ -19,7 +19,7 @@
 -import java.nio.ByteBuffer;
  import java.util.ArrayList;
  import java.util.Arrays;
-@@ -28,7 +25,4 @@
+@@ -31,7 +28,4 @@
  import java.util.concurrent.Executors;
  import java.util.List;
 -import org.lwjgl.opengl.GL15;
@@ -27,33 +27,52 @@
 -import org.lwjgl.opengl.GL32;
  
  
-@@ -51,7 +45,5 @@
-     private static boolean encoding, decoding;
-     private static Capture pending;
--    private static long fence;
--    private static int pbo, pboSize, remoteW, remoteH;
+@@ -59,20 +53,7 @@
+     private static EggCodec.Decoder decoder = new EggCodec.Decoder();
+     private static EggStream stream = new EggStream();
+-    // A busy GPU may finish a read two or three frames later. Keep submitting newer
+-    // captures without waiting on an earlier fence or reusing a buffer still in flight.
+-    private static final class Readback {
+-        int buffer, size;
+-        long fence;
+-        Capture area;
+-        void close() {
+-            if (fence != 0) GL32.glDeleteSync(fence);
+-            if (buffer != 0) GL15.glDeleteBuffers(buffer);
+-            fence = buffer = size = 0;
+-            area = null;
+-        }
+-    }
+-    private static final Readback[] reads = {new Readback(),new Readback(),new Readback()};
+-    private static int head, queued, remoteW, remoteH;
 -    private static ByteBuffer pixels;
++    private static final ArrayList<Capture> pending = new ArrayList<>(3);
++    private static long sequence;
 +    private static int remoteW, remoteH;
      private static TextureTarget small;
      private static DynamicTexture remote;
-@@ -67,5 +59,4 @@
+@@ -88,5 +69,4 @@
          stopSending();
          stopReceiving();
 -        pixels = null;
      }
  
-@@ -79,6 +70,4 @@
-         encoding = false;
+@@ -97,8 +77,7 @@
+         inputs.clear();
+         codec = new EggCodec.Encoder();
++        pending.clear();
+         ENCODE.getQueue().clear();
          flow.reset();
--        if (fence != 0) { GL32.glDeleteSync(fence); fence = 0; }
--        if (pbo != 0) { GL15.glDeleteBuffers(pbo); pbo = pboSize = 0; }
+-        for (var read : reads) read.close();
+-        head = queued = 0;
          if (small != null) { small.destroyBuffers(); small = null; }
      }
-@@ -103,10 +92,10 @@
+@@ -123,10 +102,11 @@
  
      static void show(GuiGraphicsExtractor g, int x, int y, int w, int h) {
 -        EggSurface.blit(g,remote.getId(),-1,1,x,y,w,h);
-+        EggSurface.blit(g,com.abovethememe.fabric.client.render.TextureRefs.id(remote),-1,1,x,y,w,h);
++        int stamp = receiveGeneration;
++        EggSurface.blit(g,()->stamp == receiveGeneration && live() ? remote : null,-1,1,x,y,w,h);
      }
  
      private static boolean safe(Minecraft mc) {
@@ -62,24 +81,24 @@
 +                && mc.gui.overlay() == null && !mc.gui.hud.isHidden() && !DesktopWalkController.isActive()
                  && !DesktopTearPass.isActive() && !DesktopTearPass.eggViewBlocked()
                  && !ClientSharedDesktopState.isVisitingRemote();
-@@ -119,5 +108,4 @@
- 
-     static void beginFrame() {
--        if (pending != null) poll();
+@@ -149,5 +129,4 @@
+             finally { decoder.release(picture.pixels()); }
+         }
+-        if (queued != 0) poll();
          guarded = null;
          inputs.clear();
-@@ -140,5 +128,5 @@
+@@ -170,5 +149,5 @@
      public static void input(GuiGraphicsExtractor g, EditBox field) {
          if (guarded == null || !field.isVisible()) return;
 -        var matrix = g.pose().last().pose();
 +        var matrix = GuiMeshes.matrix(g);
          var a = matrix.transformPosition(new org.joml.Vector3f(field.getX(),field.getY(),0));
          var b = matrix.transformPosition(new org.joml.Vector3f(field.getX()+field.getWidth(),field.getY()+field.getHeight(),0));
-@@ -168,9 +156,9 @@
+@@ -198,9 +177,9 @@
          long now = System.nanoTime();
          var mc = Minecraft.getInstance();
--        if (pending != null || !flow.ready(now)) return;
-+        if (pending != null || encoding || !flow.ready(now)) return;
+-        if (queued == reads.length || !flow.ready(now)) return;
++        if (pending.size() >= 3 || !flow.ready(now)) return;
          try {
              g.nextStratum();
              var target = mc.gameRenderer.mainRenderTarget();
@@ -87,7 +106,7 @@
 +            int srcW = target.width, srcH = target.height;
              if (srcW < 4 || srcH < 2) return;
              int limit = flow.width(screen != null);
-@@ -178,14 +166,7 @@
+@@ -208,19 +187,12 @@
              int w = Math.max(4,(int)(scale*srcW)&~3);
              int h = Math.max(2,(int)Math.round(scale*srcH));
 -            if (small != null && (small.width != w || small.height != h)) {
@@ -98,13 +117,20 @@
 -                small = new TextureTarget(w,h,false,Minecraft.ON_OSX);
 -                target.bindWrite(true);
 -            }
-             var area = new Capture(screen,w,h,srcW,srcH,mc.getWindow().getGuiScale(),List.copyOf(inputs));
+-            var area = new Capture(screen,w,h,srcW,srcH,mc.getWindow().getGuiScale(),List.copyOf(inputs));
 -            read(mc,area);
-+            pending=area;
-+            GuiMeshes.after(g,()->read(mc,area));
++            var area = new Capture(++sequence,screen,w,h,srcW,srcH,mc.getWindow().getGuiScale(),List.copyOf(inputs));
++            int stamp = sendGeneration;
++            GuiMeshes.after(g,()->{ if (stamp == sendGeneration) read(mc,area); });
              flow.sampled(now);
          } catch (RuntimeException ex) { failed(ex); }
-@@ -208,64 +189,35 @@
+     }
+ 
+-    private record Capture(Screen screen,int width,int height,int srcW,int srcH,double scale,List<Mask> masks) {
++    private record Capture(long serial,Screen screen,int width,int height,int srcW,int srcH,double scale,List<Mask> masks) {
+         int size() { return width*height*3; }
+ 
+@@ -238,76 +210,32 @@
      }
  
 -    // Queue the GPU copy. Poll its fence on a later render frame, never wait for a busy GPU.
@@ -118,12 +144,9 @@
 -        int skipX = GL11.glGetInteger(GL11.GL_PACK_SKIP_PIXELS);
 -        int skipY = GL11.glGetInteger(GL11.GL_PACK_SKIP_ROWS);
 -        int alignment = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT);
-+        if (pending!=area) return;
 +        var main=mc.gameRenderer.mainRenderTarget();
-+        if (!safe(mc) || mc.gui.screen()!=area.screen || main.width!=area.srcW || main.height!=area.srcH) {
-+            pending=null;
-+            return;
-+        }
++        if (pending.size() >= 3 || !safe(mc) || mc.gui.screen()!=area.screen
++                || main.width!=area.srcW || main.height!=area.srcH) return;
          try {
 -            if (scissor) GL11.glDisable(GL11.GL_SCISSOR_TEST);
 -            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER,mc.gameRenderer.mainRenderTarget().frameBufferId);
@@ -135,18 +158,21 @@
 -            GL11.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS,0);
 -            GL11.glPixelStorei(GL11.GL_PACK_SKIP_ROWS,0);
 -            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT,1);
--            if (pbo == 0) pbo = GL15.glGenBuffers();
--            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pbo);
--            if (pboSize < area.size()) {
+-            var slot = reads[(head+queued)%reads.length];
+-            if (slot.buffer == 0) slot.buffer = GL15.glGenBuffers();
+-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,slot.buffer);
+-            if (slot.size < area.size()) {
 -                GL15.glBufferData(GL21.GL_PIXEL_PACK_BUFFER,area.size(),GL15.GL_STREAM_READ);
--                pboSize = area.size();
+-                slot.size = area.size();
 +            if (small!=null && (small.width!=area.width || small.height!=area.height)) {
 +                small.destroyBuffers();
 +                small=null;
              }
 -            GL11.glReadPixels(0,0,area.width,area.height,GL12.GL_BGR,GL11.GL_UNSIGNED_BYTE,0L);
--            fence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
--            pending = area;
+-            slot.fence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+-            if (slot.fence == 0) { slot.close(); return; }
+-            slot.area = area;
+-            queued++;
 -        } finally {
 -            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pack);
 -            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT,alignment);
@@ -160,30 +186,42 @@
 -    }
 -
 -    private static void poll() {
--        if (pending == null) return;
--        int status = GL32.glClientWaitSync(fence,0,0);
--        if (status == GL32.GL_TIMEOUT_EXPIRED) return;
--        GL32.glDeleteSync(fence);
--        fence = 0;
--        var area = pending;
--        pending = null;
 -        var mc = Minecraft.getInstance();
--        if (status == GL32.GL_WAIT_FAILED || !safe(mc) || mc.gui.screen() != area.screen || encoding) return;
+-        while (queued > 0) {
+-            var slot = reads[head];
+-            int status = GL32.glClientWaitSync(slot.fence,0,0);
+-            if (status == GL32.GL_TIMEOUT_EXPIRED) return;
+-            GL32.glDeleteSync(slot.fence);
+-            slot.fence = 0;
+-            var area = slot.area;
+-            slot.area = null;
+-            head = (head+1)%reads.length;
+-            queued--;
+-            if (status == GL32.GL_WAIT_FAILED) { slot.close(); continue; }
+-            if (safe(mc) && mc.gui.screen() == area.screen) copy(mc,area,slot.buffer);
+-        }
+-    }
+-
+-    private static void copy(Minecraft mc,Capture area,int pbo) {
 -        var data = buffer(area.size());
 -        int pack = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
 -        try {
 -            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pbo);
 -            GL15.glGetBufferSubData(GL21.GL_PIXEL_PACK_BUFFER,0,data);
 -        } finally { GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pack); }
--        byte[] raw = new byte[area.size()];
+-        byte[] raw = codec.borrow(area.size());
 -        data.get(raw);
+-        encode(mc,area,raw);
 +            if (small==null) small=Frames.target("OOB egg stream",area.width,area.height,false);
 +            Frames.copy(main,small,0,0,1,1,-1);
++            pending.add(area);
 +            Frames.readLater(small,bytes->{
-+                if (pending!=area) return;
-+                pending=null;
-+                if (!safe(mc) || mc.gui.screen()!=area.screen || encoding) return;
-+                var raw=new byte[area.size()];
++                // Ignore retired sessions and any older transfer that completes out of order.
++                int index = pending.indexOf(area);
++                if (index < 0) return;
++                pending.subList(0,index+1).clear();
++                if (!safe(mc) || mc.gui.screen()!=area.screen) return;
++                var raw=codec.borrow(area.size());
 +                for (int i=0,j=0;i<raw.length;i+=3,j+=4) {
 +                    raw[i]=bytes.get(j+2);
 +                    raw[i+1]=bytes.get(j+1);
@@ -191,13 +229,10 @@
 +                }
 +                encode(mc,area,raw);
 +            });
-+        } catch (RuntimeException ex) { pending=null;failed(ex); }
-+    }
-+
-+    private static void encode(Minecraft mc,Capture area,byte[] raw) {
-         area.mask(raw);
-         int epoch = EggHud.session(), stamp = sendGeneration;
-@@ -339,9 +291,4 @@
++        } catch (RuntimeException ex) { pending.remove(area); failed(ex); }
+     }
+ 
+@@ -368,9 +296,4 @@
      }
  
 -    private static ByteBuffer buffer(int size) {
@@ -207,7 +242,7 @@
 -
      private static void upload(EggCodec.Pixels frame) {
          int w = frame.width(), h = frame.height();
-@@ -352,33 +299,10 @@
+@@ -381,33 +304,10 @@
              remoteH = h;
          }
 -        int stride = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);

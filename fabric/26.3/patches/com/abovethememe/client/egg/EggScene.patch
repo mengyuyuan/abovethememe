@@ -6,7 +6,7 @@
 +import com.abovethememe.fabric.client.render.GuiMeshes;
  import com.abovethememe.fabric.client.render.MultiBufferSource;
  
-@@ -42,11 +44,15 @@
+@@ -48,14 +50,19 @@
          if (frame != previous) {
              gui.nextStratum();
 -            if (image == null) image = new TextureTarget(768, 432, true, Minecraft.ON_OSX);
@@ -29,13 +29,18 @@
 +            });
              previous = frame;
          }
-@@ -59,5 +65,4 @@
+-        EggSurface.blit(gui,com.abovethememe.fabric.client.render.TextureRefs.id(image),frame.vision(),age,x,y,w,h);
++        var source = image;
++        EggSurface.blit(gui,()->image == source ? source : null,frame.vision(),age,x,y,w,h);
+     }
+ 
+@@ -65,5 +72,4 @@
          pose.rotate(Axis.YP.rotationDegrees(f.yaw()+180));
          var buffers = com.abovethememe.fabric.client.render.MultiBufferSource.current();
 -        var blocks = mc.getBlockRenderer();
          var faces = buffers.getBuffer(net.minecraft.client.renderer.rendertype.RenderTypes.entityCutout(TextureAtlas.LOCATION_BLOCKS));
          try {
-@@ -76,8 +81,5 @@
+@@ -82,8 +88,5 @@
                          EggWater.draw(mc, faces, pose, state, packed);
                      } else {
 -                        int tint = mc.getBlockColors().getColor(state, null, null, 0);
@@ -45,10 +50,10 @@
 +                        com.abovethememe.fabric.client.render.Scene.block(state,pose,buffers,packed,OverlayTexture.NO_OVERLAY);
                      }
                  } catch (RuntimeException | LinkageError ex) {
-@@ -119,5 +121,5 @@
-             actor.yHeadRot = actor.yHeadRotO = f.head();
-             actor.tickCount = mc.player.tickCount;
--            actor.hurtTime = f.hurtOrSimulate() ? 5 : 0;
-+            actor.hurtTime = f.hurt() ? 5 : 0;
-             actor.setPose(f.crouch() ? Pose.CROUCHING : Pose.STANDING);
-             if (actor instanceof Mob mob && mob.isBaby()!=f.baby()) mob.setBaby(f.baby());
+@@ -115,4 +118,6 @@
+                 } else if (type != null && type.create(mc.level, net.minecraft.world.entity.EntitySpawnReason.TRIGGERED) instanceof LivingEntity mob) actor = mob;
+                 else { skipped.add(key); return; }
++                // Preview actors never get spawn packets. 26.3 render state extraction requires an ID.
++                actor.setId(-1_500_000 - models.size());
+                 actor.setSilent(true);
+                 models.put(key,actor);

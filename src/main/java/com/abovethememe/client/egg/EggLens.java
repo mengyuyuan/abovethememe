@@ -24,7 +24,10 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
 import java.util.List;
 import org.lwjgl.opengl.GL15;
@@ -42,16 +45,34 @@ public final class EggLens {
         });
     }
 
-    private static final Executor ENCODE = worker("ATM egg sender"), DECODE = worker("ATM egg viewer");
+    // One active encode plus the freshest unread capture. Never block a frame on compression.
+    private static final ThreadPoolExecutor ENCODE = new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(1), job -> {
+                var t = new Thread(job,"ATM egg sender");
+                t.setDaemon(true);
+                return t;
+            },new ThreadPoolExecutor.DiscardOldestPolicy());
+    private static final Executor DECODE = worker("ATM egg viewer");
     private static final ArrayList<Mask> inputs = new ArrayList<>();
     private static final EggFlow flow = new EggFlow();
     private static EggCodec.Encoder codec = new EggCodec.Encoder();
     private static EggCodec.Decoder decoder = new EggCodec.Decoder();
-    private static EggPhoto latest, reference;
-    private static boolean encoding, decoding;
-    private static Capture pending;
-    private static long fence;
-    private static int pbo, pboSize, remoteW, remoteH;
+    private static EggStream stream = new EggStream();
+    // A busy GPU may finish a read two or three frames later. Keep submitting newer
+    // captures without waiting on an earlier fence or reusing a buffer still in flight.
+    private static final class Readback {
+        int buffer, size;
+        long fence;
+        Capture area;
+        void close() {
+            if (fence != 0) GL32.glDeleteSync(fence);
+            if (buffer != 0) GL15.glDeleteBuffers(buffer);
+            fence = buffer = size = 0;
+            area = null;
+        }
+    }
+    private static final Readback[] reads = {new Readback(),new Readback(),new Readback()};
+    private static int head, queued, remoteW, remoteH;
     private static ByteBuffer pixels;
     private static TextureTarget small;
     private static DynamicTexture remote;
@@ -75,11 +96,10 @@ public final class EggLens {
         guarded = null;
         inputs.clear();
         codec = new EggCodec.Encoder();
-        pending = null;
-        encoding = false;
+        ENCODE.getQueue().clear();
         flow.reset();
-        if (fence != 0) { GL32.glDeleteSync(fence); fence = 0; }
-        if (pbo != 0) { GL15.glDeleteBuffers(pbo); pbo = pboSize = 0; }
+        for (var read : reads) read.close();
+        head = queued = 0;
         if (small != null) { small.destroyBuffers(); small = null; }
     }
 
@@ -88,8 +108,8 @@ public final class EggLens {
         menu = false;
         lastImage = 0;
         decoder = new EggCodec.Decoder();
-        latest = reference = null;
-        decoding = false;
+        stream.clear();
+        stream = new EggStream();
         if (remote != null) { remote.close(); remote = null; }
     }
 
@@ -118,7 +138,17 @@ public final class EggLens {
     }
 
     static void beginFrame() {
-        if (pending != null) poll();
+        if (EggHud.receiving()) {
+            long now = System.nanoTime();
+            var picture = stream.present(now);
+            if (picture != null) try {
+                upload(picture.pixels());
+                menu = picture.menu();
+                lastImage = now;
+            } catch (RuntimeException ex) { failed(ex); }
+            finally { decoder.release(picture.pixels()); }
+        }
+        if (queued != 0) poll();
         guarded = null;
         inputs.clear();
     }
@@ -167,7 +197,7 @@ public final class EggLens {
     private static void capture(GuiGraphics g, Screen screen) {
         long now = System.nanoTime();
         var mc = Minecraft.getInstance();
-        if (pending != null || !flow.ready(now)) return;
+        if (queued == reads.length || !flow.ready(now)) return;
         try {
             g.flush();
             var target = mc.getMainRenderTarget();
@@ -228,15 +258,18 @@ public final class EggLens {
             GL11.glPixelStorei(GL11.GL_PACK_SKIP_PIXELS,0);
             GL11.glPixelStorei(GL11.GL_PACK_SKIP_ROWS,0);
             GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT,1);
-            if (pbo == 0) pbo = GL15.glGenBuffers();
-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pbo);
-            if (pboSize < area.size()) {
+            var slot = reads[(head+queued)%reads.length];
+            if (slot.buffer == 0) slot.buffer = GL15.glGenBuffers();
+            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,slot.buffer);
+            if (slot.size < area.size()) {
                 GL15.glBufferData(GL21.GL_PIXEL_PACK_BUFFER,area.size(),GL15.GL_STREAM_READ);
-                pboSize = area.size();
+                slot.size = area.size();
             }
             GL11.glReadPixels(0,0,area.width,area.height,GL12.GL_BGR,GL11.GL_UNSIGNED_BYTE,0L);
-            fence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
-            pending = area;
+            slot.fence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+            if (slot.fence == 0) { slot.close(); return; }
+            slot.area = area;
+            queued++;
         } finally {
             GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pack);
             GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT,alignment);
@@ -250,37 +283,51 @@ public final class EggLens {
     }
 
     private static void poll() {
-        if (pending == null) return;
-        int status = GL32.glClientWaitSync(fence,0,0);
-        if (status == GL32.GL_TIMEOUT_EXPIRED) return;
-        GL32.glDeleteSync(fence);
-        fence = 0;
-        var area = pending;
-        pending = null;
         var mc = Minecraft.getInstance();
-        if (status == GL32.GL_WAIT_FAILED || !safe(mc) || mc.screen != area.screen || encoding) return;
+        while (queued > 0) {
+            var slot = reads[head];
+            int status = GL32.glClientWaitSync(slot.fence,0,0);
+            if (status == GL32.GL_TIMEOUT_EXPIRED) return;
+            GL32.glDeleteSync(slot.fence);
+            slot.fence = 0;
+            var area = slot.area;
+            slot.area = null;
+            head = (head+1)%reads.length;
+            queued--;
+            if (status == GL32.GL_WAIT_FAILED) { slot.close(); continue; }
+            if (safe(mc) && mc.screen == area.screen) copy(mc,area,slot.buffer);
+        }
+    }
+
+    private static void copy(Minecraft mc,Capture area,int pbo) {
         var data = buffer(area.size());
         int pack = GL11.glGetInteger(GL21.GL_PIXEL_PACK_BUFFER_BINDING);
         try {
             GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pbo);
             GL15.glGetBufferSubData(GL21.GL_PIXEL_PACK_BUFFER,0,data);
         } finally { GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER,pack); }
-        byte[] raw = new byte[area.size()];
+        byte[] raw = codec.borrow(area.size());
         data.get(raw);
+        encode(mc,area,raw);
+    }
+
+    private static void encode(Minecraft mc,Capture area,byte[] raw) {
         area.mask(raw);
         int epoch = EggHud.session(), stamp = sendGeneration;
         var current = codec;
-        encoding = true;
+        int targetBytes = flow.targetBytes(area.screen != null);
         ENCODE.execute(() -> {
+            long start = System.nanoTime();
             EggPhoto photo = null;
             try {
                 photo = current.next(epoch,area.screen != null,
-                        new EggCodec.Pixels(area.width,area.height,raw),System.nanoTime());
+                        new EggCodec.Pixels(area.width,area.height,raw),System.nanoTime(),targetBytes);
             } catch (RuntimeException | IOException ex) { failed(ex); }
             EggPhoto result = photo;
+            long elapsed = System.nanoTime()-start;
             mc.execute(() -> {
                 if (stamp != sendGeneration) return;
-                encoding = false;
+                flow.encoded(area.screen != null,area.width,elapsed,result == null ? 0 : result.bytes().length);
                 if (result != null && safe(mc) && mc.screen == area.screen && EggHud.session() == epoch)
                     EggUpload.send(result,flow.sent(System.nanoTime(),result.bytes().length));
             });
@@ -292,44 +339,26 @@ public final class EggLens {
     }
 
     static void receive(EggPhoto photo) {
-        if (decoding) {
-            if (photo.reference()) {
-                reference = photo;
-                latest = null;
-            } else latest = photo;
-            return;
-        }
+        var queue = stream;
+        if (!queue.offer(photo)) return;
         var current = decoder;
-        decoding = true;
         int stamp = receiveGeneration;
         var mc = Minecraft.getInstance();
         DECODE.execute(() -> {
-            EggCodec.Pixels decoded = null;
-            try { decoded = current.next(photo); }
-            catch (RuntimeException | IOException ex) { failed(ex); }
-            var result = decoded;
-            mc.execute(() -> {
-                if (stamp != receiveGeneration) return;
+            // Decode the next pending image immediately, even if the render thread is between frames.
+            EggPhoto frame;
+            while ((frame = queue.take()) != null) {
                 try {
-                    if (result != null && EggHud.receiving() && EggHud.session() == photo.session()) {
-                        upload(result);
-                        menu = photo.menu();
-                        lastImage = System.nanoTime();
-                    }
-                } catch (RuntimeException ex) { failed(ex); }
-                finally {
-                    decoding = false;
-                    if (reference != null) {
-                        var next = reference;
-                        reference = null;
-                        receive(next);
-                    } else if (latest != null) {
-                        var next = latest;
-                        latest = null;
-                        receive(next);
-                    }
-                }
-            });
+                    var pixels = current.next(frame);
+                    if (pixels == null) continue;
+                    int session = frame.session();
+                    boolean panel = frame.menu();
+                    mc.execute(() -> {
+                        if (stamp == receiveGeneration && EggHud.receiving() && EggHud.session() == session)
+                            queue.decoded(pixels,panel);
+                    });
+                } catch (RuntimeException | IOException ex) { failed(ex); }
+            }
         });
     }
 
